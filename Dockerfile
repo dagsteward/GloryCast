@@ -46,6 +46,12 @@ COPY --from=build /app/apps/backend/package.json ./apps/backend/
 COPY --from=build /app/apps/backend/prisma ./apps/backend/prisma
 COPY --from=build /app/apps/backend/scripts ./apps/backend/scripts
 COPY --from=build /app/apps/backend/public ./apps/backend/public
+# The seed is TypeScript, run through ts-node at first boot. Without a
+# tsconfig in the image ts-node falls back to defaults, Node's ESM loader
+# gets the .ts file and refuses it with "Unknown file extension", and a new
+# database comes up with the right schema and no data in it.
+COPY --from=build /app/apps/backend/tsconfig.json ./apps/backend/
+COPY --from=build /app/tsconfig.base.json ./
 
 WORKDIR /app/apps/backend
 
