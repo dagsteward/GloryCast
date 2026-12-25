@@ -88,6 +88,16 @@ export interface GraphicDef {
   targetAt?: number
   /** What a finished countdown reads. */
   completeText?: string
+  /**
+   * Nudge away from the kind's default position, as a fraction of the frame.
+   * 0,0 is where the graphic normally sits. A fixed position is wrong often
+   * enough — a strap over the speaker's face, a bug where the platform puts
+   * its own badge — that this has to be adjustable per graphic, and it is a
+   * fraction rather than pixels so it holds at any output resolution.
+   */
+  offsetX?: number
+  offsetY?: number
+
   /** Theme key from GRAPHIC_THEMES. Unknown keys fall back to worship. */
   theme?: string
   /** Shape. Defaults to 'panel'. */
@@ -230,6 +240,11 @@ export class GraphicsRenderer {
     // Author against 1920x1080 regardless of the real backing size.
     ctx.save()
     ctx.scale(this.canvas.width / W, this.canvas.height / H)
+    // Applied once here rather than inside each draw, so every kind honours
+    // it and none can forget to.
+    if (this.def.offsetX || this.def.offsetY) {
+      ctx.translate((this.def.offsetX ?? 0) * W, (this.def.offsetY ?? 0) * H)
+    }
 
     const theme = GRAPHIC_THEMES[this.def.theme ?? 'worship'] ?? GRAPHIC_THEMES.worship
     switch (this.def.kind) {

@@ -99,8 +99,8 @@ export function TBar({ onBegin, onProgress, onComplete, onCancel, disabled, heig
         onPointerCancel={up}
         className={cn(
           'relative w-9 rounded-md border touch-none',
-          disabled ? 'cursor-not-allowed opacity-40 border-white/[0.06] bg-black/40'
-                   : 'cursor-ns-resize border-white/[0.10] bg-black/50',
+          disabled ? 'cursor-not-allowed opacity-40 border-white/[0.06] bg-well'
+                   : 'cursor-ns-resize border-white/[0.10] bg-well',
         )}
         style={{ height }}
         role="slider"
@@ -120,9 +120,9 @@ export function TBar({ onBegin, onProgress, onComplete, onCancel, disabled, heig
         <div
           className={cn(
             'absolute left-0.5 right-0.5 h-3.5 rounded-[3px] border shadow-lg transition-colors',
-            active ? 'bg-purple-400 border-purple-200' : 'bg-[#2a2a38] border-white/25',
+            active ? 'bg-purple-400 border-purple-200' : 'border-white/25',
           )}
-          style={handleStyle}
+          style={{ ...handleStyle, background: active ? undefined : 'var(--gc-control)' }}
         >
           <div className="absolute inset-x-1.5 top-1/2 -translate-y-1/2 h-px bg-white/30" />
         </div>

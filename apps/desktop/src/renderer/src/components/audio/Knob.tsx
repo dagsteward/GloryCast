@@ -107,7 +107,7 @@ export function Knob({
         {Math.abs(angle - fillFrom) > 0.5 && (
           <path d={arc(fillFrom, angle)} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" />
         )}
-        <circle cx={r} cy={r} r={track - 6} fill="#0d0d16" stroke="rgba(255,255,255,0.08)" />
+        <circle cx={r} cy={r} r={track - 6} fill="var(--gc-control)" stroke="rgba(128,128,128,0.25)" />
         <line
           x1={r} y1={r}
           x2={r + (track - 7) * Math.cos(((angle - 90) * Math.PI) / 180)}

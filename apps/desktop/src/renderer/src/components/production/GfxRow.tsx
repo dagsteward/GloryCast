@@ -104,7 +104,7 @@ export function GfxRow() {
                 title={p ? `${p.label} — ${p.def.kind}. Right-click to edit.` : 'Empty — save a preset on the Graphics page'}
                 className={cn(
                   'w-[94px] h-[34px] px-2 rounded-md border text-left transition-colors relative',
-                  !p && 'border-white/[0.05] bg-black/20 cursor-default',
+                  !p && 'border-white/[0.05] bg-well cursor-default',
                   p && !liveNow && 'border-white/[0.09] bg-well hover:bg-white/[0.08]',
                   liveNow && 'border-red-500/60 bg-red-600/25',
                 )}
@@ -138,7 +138,7 @@ export function GfxRow() {
       >Clear</button>
 
       {draft && edited && (
-        <div className="absolute left-3 right-3 top-full mt-1.5 z-30 rounded-xl bg-[#13131d] border border-white/[0.12] shadow-2xl p-3">
+        <div className="absolute left-3 right-3 top-full mt-1.5 z-30 rounded-xl bg-chrome border border-white/[0.12] shadow-2xl p-3">
           <div className="flex items-center justify-between mb-2.5">
             <div className="flex items-baseline gap-2 min-w-0">
               <span className="text-[11px] font-semibold text-white/85">Edit slot {(editing ?? 0) + 1}</span>

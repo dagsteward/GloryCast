@@ -47,7 +47,11 @@ const SEED: Record<GraphicKind, Partial<GraphicDef>> = {
  * A second instance rather than mirroring the on-air one: the operator must
  * be able to build the next graphic without it appearing on the projector.
  */
-function Preview({ def }: { def: GraphicDef | null }) {
+function Preview({ def, onMove }: {
+  def: GraphicDef | null
+  /** Drag moved the graphic. Offsets are fractions of the frame. */
+  onMove?: (offsetX: number, offsetY: number) => void
+}) {
   const host = useRef<HTMLDivElement>(null)
   const renderer = useRef<GraphicsRenderer | null>(null)
   // Latest def, readable from the setup effect without making it a dependency.
@@ -84,8 +88,46 @@ function Preview({ def }: { def: GraphicDef | null }) {
     else r.hide()
   }, [def])
 
+  // Drag the graphic where it should sit, rather than typing coordinates.
+  // Positioning is a judgement about the picture, so it belongs on the
+  // picture.
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+
+  const onDown = (e: React.PointerEvent) => {
+    if (!def || !onMove) return
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    drag.current = { x: e.clientX, y: e.clientY, ox: def.offsetX ?? 0, oy: def.offsetY ?? 0 }
+    setDragging(true)
+  }
+
+  const onMovePointer = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || !onMove) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    // Fractions of the frame, so the position holds at any output size.
+    // Clamped to a frame either way, or a graphic can be dragged off screen
+    // with no way to find it again.
+    const nx = Math.max(-1, Math.min(1, d.ox + (e.clientX - d.x) / r.width))
+    const ny = Math.max(-1, Math.min(1, d.oy + (e.clientY - d.y) / r.height))
+    onMove(nx, ny)
+  }
+
+  const onUp = () => { drag.current = null; setDragging(false) }
+
   return (
-    <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/[0.08]">
+    <div
+      onPointerDown={onDown}
+      onPointerMove={onMovePointer}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onDoubleClick={() => onMove?.(0, 0)}
+      className={cn(
+        'relative w-full aspect-video rounded-xl overflow-hidden bg-black border touch-none',
+        onMove && def ? 'cursor-move' : '',
+        dragging ? 'border-purple-500/60' : 'border-white/[0.08]',
+      )}
+    >
       {/* A still behind the graphic: legibility over a picture is the only
           thing worth judging, and a graphic always looks fine on flat black. */}
       <div
@@ -97,7 +139,14 @@ function Preview({ def }: { def: GraphicDef | null }) {
             'linear-gradient(160deg, #1b1033 0%, #0a0a14 60%)',
         }}
       />
-      <div ref={host} className="absolute inset-0" />
+      <div ref={host} className="absolute inset-0 pointer-events-none" />
+      {onMove && def && (
+        <span className="absolute bottom-1.5 right-2 text-[9.5px] text-white/35 pointer-events-none">
+          {(def.offsetX || def.offsetY)
+            ? 'Double-click to reset position'
+            : 'Drag the graphic to reposition it'}
+        </span>
+      )}
     </div>
   )
 }
@@ -117,6 +166,7 @@ export function GraphicsPage() {
   const [secondary, setSecondary] = useState(SEED['lower-third'].secondary ?? '')
   const [minutes, setMinutes] = useState(5)
   const [speed, setSpeed] = useState(120)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
 
   // Switching kind swaps in that kind's seed content rather than carrying a
   // preacher's name over into a ticker.
@@ -129,13 +179,14 @@ export function GraphicsPage() {
 
   const def: GraphicDef = useMemo(() => ({
     kind, style, theme,
+    offsetX: offset.x, offsetY: offset.y,
     primary,
     secondary: secondary || undefined,
     speed,
     // Recomputed on every edit so the countdown preview stays truthful.
     targetAt: Date.now() + minutes * 60_000,
     completeText: SEED.countdown.completeText,
-  }), [kind, style, theme, primary, secondary, minutes, speed])
+  }), [kind, style, theme, primary, secondary, minutes, speed, offset])
 
   const isLive = live?.kind === kind && live?.primary === primary
   const supportsStyle = kind === 'lower-third'
@@ -175,7 +226,7 @@ export function GraphicsPage() {
         <div className="grid gap-5" style={{ gridTemplateColumns: 'minmax(0,1fr) 330px' }}>
           {/* ── Preview + kinds ── */}
           <div className="space-y-4 min-w-0">
-            <Preview def={def} />
+            <Preview def={def} onMove={(x, y) => setOffset({ x, y })} />
 
             <div className="flex flex-wrap gap-2">
               {KINDS.map(k => (

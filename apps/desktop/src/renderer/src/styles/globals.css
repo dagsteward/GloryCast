@@ -50,6 +50,8 @@
      been remapped to near-black. A token is the only way one class can be a
      shadow on dark and a tint on light. */
   --gc-well: rgba(0, 0, 0, 0.30);
+  /* --gc-control: the solid face of a knob cap or T-bar handle. */
+  --gc-control: #0d0d16;
 }
 
 * {
@@ -226,6 +228,7 @@ body,
   /* Lighter than dark's well: on Dim's raised canvas a 0.30 shadow reads as a
      hole rather than a recess. */
   --gc-well: rgba(0, 0, 0, 0.22);
+  --gc-control: #16161f;
 }
 
 /* ─── Theme: Light ────────────────────────────────────────────────────────── */
@@ -247,6 +250,7 @@ body,
   /* A faint grey tint, not a shadow — on white, any real darkness reads as a
      bug rather than depth. */
   --gc-well: rgba(0, 0, 0, 0.045);
+  --gc-control: #ffffff;
 }
 
 .theme-light html,

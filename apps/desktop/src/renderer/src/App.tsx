@@ -19,6 +19,7 @@ import { ErrorBoundary } from './components/shell/ErrorBoundary'
 import { StageControlPage } from './pages/StageControl'
 import { AudioMixerPage } from './pages/AudioMixerPage'
 import { GraphicsPage } from './pages/Graphics'
+import { MediaLibraryPage } from './pages/MediaLibrary'
 
 export function App() {
   return (
@@ -69,12 +70,7 @@ export function App() {
             } />
 
             {/* Advertised in the sidebar, not yet built. */}
-            <Route path="/media" element={
-              <ModulePlaceholder
-                title="Media Library"
-                description="Central store for videos, images, backgrounds and stingers, with tagging and quick assignment to sources."
-              />
-            } />
+            <Route path="/media" element={<MediaLibraryPage />} />
             <Route path="/graphics" element={<GraphicsPage />} />
             <Route path="/audio" element={<AudioMixerPage />} />
             <Route path="/playback" element={
