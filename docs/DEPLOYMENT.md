@@ -114,6 +114,15 @@ own JWT auth and talks to Postgres through Prisma.
 1. New project → deploy from this GitHub repo.
 2. Leave the root directory as `/` — this is an npm-workspaces monorepo and the
    `Dockerfile` at the root is what builds correctly.
+
+   Setting it to `apps/backend` looks reasonable and breaks the deploy in a way
+   that is hard to read: Railway then builds from that folder, `railway.json`
+   at the repo root is no longer read, so the start command and health check
+   settings silently come from the dashboard instead. The symptom is a build
+   and deploy that both go green followed by `Healthcheck failure` after the
+   full retry window, because the container died on its first line and the
+   platform spent five minutes polling a corpse. If a deploy fails that way,
+   check this setting before anything else.
 3. Add a **Redis** service (Supabase has no Redis; Bull queues and caching need
    it).
 4. Set variables:
