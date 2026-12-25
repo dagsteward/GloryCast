@@ -31,9 +31,44 @@ interface GraphicsState {
   removePreset: (id: string) => void
 }
 
+/**
+ * Slots a church needs on day one. Real, working graphics — firing one puts
+ * it on air — so the bank is useful before anyone opens the editor, and
+ * each doubles as a worked example of a kind and a palette.
+ */
+const DEFAULT_PRESETS: GraphicPreset[] = [
+  { id: 'p-speaker',  label: 'Speaker',      def: { kind: 'lower-third', style: 'panel', theme: 'worship', primary: 'Pastor James Wilson', secondary: 'Senior Pastor' } },
+  { id: 'p-worship',  label: 'Worship Lead', def: { kind: 'lower-third', style: 'stack', theme: 'dawn',    primary: 'Sarah Mensah', secondary: 'Worship Leader' } },
+  { id: 'p-welcome',  label: 'Welcome',      def: { kind: 'message',     theme: 'grace',   primary: 'Welcome', secondary: 'We are glad you are here' } },
+  { id: 'p-stand',    label: 'Please Stand', def: { kind: 'message',     theme: 'still',   primary: 'Please stand', secondary: 'as we worship together' } },
+  { id: 'p-notices',  label: 'Notices',      def: { kind: 'ticker',      theme: 'news',    primary: 'Youth meets Wednesday 7pm · Baptism class Sunday after service · Prayer meeting Friday 6pm', speed: 120 } },
+  { id: 'p-countdown',label: 'Starting Soon',def: { kind: 'countdown',   theme: 'midnight',primary: 'Service begins in', completeText: 'Welcome' } },
+  { id: 'p-bug',      label: 'Logo Bug',     def: { kind: 'bug',         theme: 'royal',   primary: 'GRACE COMMUNITY' } },
+  { id: 'p-giving',   label: 'Giving',       def: { kind: 'lower-third', style: 'bar',     theme: 'gold',  primary: 'Give online', secondary: 'grace.church/give' } },
+]
+
+/** Presets the operator saved, kept across restarts. */
+const STORE_KEY = 'gc-graphics-presets'
+
+function loadPresets(): GraphicPreset[] {
+  try {
+    const raw = localStorage.getItem(STORE_KEY)
+    if (!raw) return DEFAULT_PRESETS
+    const saved = JSON.parse(raw) as GraphicPreset[]
+    return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PRESETS
+  } catch {
+    // A corrupt entry must not take the Production page down with it.
+    return DEFAULT_PRESETS
+  }
+}
+
+function persist(presets: GraphicPreset[]) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(presets)) } catch { /* quota or private mode */ }
+}
+
 export const useGraphicsStore = create<GraphicsState>((set, get) => ({
   live: null,
-  presets: [],
+  presets: loadPresets(),
 
   show: (def) => {
     getGraphicsRenderer()?.show(def)
@@ -52,16 +87,22 @@ export const useGraphicsStore = create<GraphicsState>((set, get) => ({
     set({ live: null })
   },
 
-  savePreset: (label, def) => set(s => ({
-    presets: [
+  savePreset: (label, def) => set(s => {
+    const presets = [
       { id: `preset-${Date.now()}`, label, def },
       // Replace a preset of the same name rather than accumulating duplicates
       // every time an operator re-saves the one they are tuning.
       ...s.presets.filter(p => p.label !== label),
-    ],
-  })),
+    ]
+    persist(presets)
+    return { presets }
+  }),
 
-  removePreset: (id) => set(s => ({ presets: s.presets.filter(p => p.id !== id) })),
+  removePreset: (id) => set(s => {
+    const presets = s.presets.filter(p => p.id !== id)
+    persist(presets)
+    return { presets }
+  }),
 }))
 
 /** True while anything is on the graphics layer — drives the compositor. */

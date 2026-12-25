@@ -87,6 +87,13 @@ export class Compositor {
     spec: TransitionSpec
     incoming: Scene
     startedAt: number
+    /**
+     * Set when the operator is driving the transition by hand on a T-bar.
+     * The render loop then reads this instead of the clock, so the mix sits
+     * exactly where the bar is — including held part-way, which is a real
+     * shot on a switcher, not just a step on the way to one.
+     */
+     manual?: number
   } | null = null
 
   private rafHandle = 0
@@ -238,6 +245,46 @@ export class Compositor {
     this.transition = { spec: full, incoming, startedAt: performance.now() }
   }
 
+  /**
+   * Begin a transition the operator drives by hand, held at the bar's current
+   * position. Unlike take(), nothing moves until setTransitionProgress is
+   * called, so the mix can be parked mid-dissolve for as long as wanted.
+   */
+  beginManualTransition(spec: Partial<TransitionSpec> = {}): boolean {
+    if (!this.previewScene || this.transition) return false
+    const full: TransitionSpec = { ...DEFAULT_TRANSITION, ...spec }
+    // A cut has no midpoint to sit in, so a T-bar on one is meaningless.
+    if (full.kind === 'cut') { this.cut(); return false }
+    this.transition = {
+      spec: full, incoming: this.previewScene,
+      startedAt: performance.now(), manual: 0,
+    }
+    return true
+  }
+
+  /**
+   * Move a hand-driven transition. At 1 the scenes swap and the transition
+   * ends, exactly as a timed one does; below that it simply holds.
+   */
+  setTransitionProgress(progress: number): void {
+    if (!this.transition || this.transition.manual === undefined) return
+    this.transition.manual = Math.min(1, Math.max(0, progress))
+  }
+
+  /**
+   * Abandon a hand-driven transition and stay on the current program. For an
+   * operator who starts a mix and changes their mind — the bar returns and
+   * nothing reaches air.
+   */
+  cancelTransition(): void {
+    if (this.transition?.manual !== undefined) this.transition = null
+  }
+
+  /** True while the operator, not the clock, owns the transition. */
+  get isManualTransition(): boolean {
+    return this.transition?.manual !== undefined
+  }
+
   /** Hard cut: preview becomes program instantly, and they swap places. */
   cut(): void {
     if (!this.previewScene) return
@@ -382,8 +429,8 @@ export class Compositor {
       return
     }
 
-    const { spec, incoming, startedAt } = this.transition
-    const raw = (now - startedAt) / spec.durationMs
+    const { spec, incoming, startedAt, manual } = this.transition
+    const raw = manual ?? (now - startedAt) / spec.durationMs
     const progress = Math.min(1, Math.max(0, raw))
 
     this.drawScene(incoming, this.toTarget)

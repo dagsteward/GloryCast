@@ -20,6 +20,8 @@ import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { cn } from '../lib/utils'
+import { TBar } from '../components/production/TBar'
+import { GfxRow } from '../components/production/GfxRow'
 import { Knob } from '../components/audio/Knob'
 import { Meter } from '../components/audio/Meter'
 
@@ -201,6 +203,9 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
           <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
           <PreviewMonitor compositor={compositor} />
         </div>
+        {/* Between the monitors and the sources: a graphic is fired against
+            what is on air, so it belongs beside the thing being watched. */}
+        <GfxRow />
         <SourcesPanel />
       </div>
       <div className="col-span-2"><AiAssistant onLive={setLiveGraphic} onStage={setStageGraphic} liveRef={liveGraphic?.ref} stageRef={stageGraphic?.ref} /></div>
@@ -349,18 +354,36 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
           ))}
         </div>
 
-        <button
-          onClick={take}
-          disabled={!previewId || busy}
-          className={cn(
-            'w-full py-2 rounded-lg text-[13px] font-bold tracking-wider transition-colors',
-            !previewId || busy
-              ? 'bg-white/[0.05] text-white/25 cursor-not-allowed'
-              : 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-500 hover:to-fuchsia-500',
-          )}
-        >
-          {busy ? `${trans.label}…` : 'TAKE'}
-        </button>
+        <div className="flex items-start gap-3">
+          <div className="flex-1 min-w-0">
+            <button
+              onClick={take}
+              disabled={!previewId || busy}
+              className={cn(
+                'w-full py-2 rounded-lg text-[13px] font-bold tracking-wider transition-colors',
+                !previewId || busy
+                  ? 'bg-white/[0.05] text-white/25 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-500 hover:to-fuchsia-500',
+              )}
+            >
+              {busy ? `${trans.label}…` : 'TAKE'}
+            </button>
+            <p className="text-[9.5px] text-white/30 mt-2 leading-relaxed">
+              TAKE runs the set duration. Drag the bar to mix by hand and hold
+              part-way.
+            </p>
+          </div>
+
+          {/* A cut has no midpoint, so there is nothing for a bar to sit in. */}
+          <TBar
+            disabled={!previewId || busy || trans.kind === 'cut'}
+            height={104}
+            onBegin={() => compositor.beginManual(trans.kind, duration * 1000)}
+            onProgress={compositor.setProgress}
+            onComplete={compositor.completeManual}
+            onCancel={compositor.cancelManual}
+          />
+        </div>
       </div>
     </div>
   )

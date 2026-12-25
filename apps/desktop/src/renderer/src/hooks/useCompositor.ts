@@ -155,6 +155,15 @@ export interface CompositorController {
   cut: () => void
   /** True while a transition is animating — TAKE should be disabled. */
   isTransitioning: () => boolean
+
+  /** Start a transition the operator drives by hand. False if none can start. */
+  beginManual: (kind: TransitionKind, durationMs: number) => boolean
+  /** Move a hand-driven transition, 0..1. */
+  setProgress: (p: number) => void
+  /** The bar reached the far end: bring app state in step with the swap. */
+  completeManual: () => void
+  /** Released short of the end: abandon and stay on air. */
+  cancelManual: () => void
 }
 
 /**
@@ -268,6 +277,22 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     },
 
     isTransitioning: () => getCompositor()?.isTransitioning ?? false,
+
+    // ── Hand-driven transition, for the T-bar ────────────────────────────
+    beginManual: (kind: TransitionKind, durationMs: number) =>
+      getCompositor()?.beginManualTransition({ kind, durationMs }) ?? false,
+
+    setProgress: (p: number) => getCompositor()?.setTransitionProgress(p),
+
+    completeManual: () => {
+      // The compositor swaps its own scenes at progress 1; this brings the
+      // media engine's idea of program along, so labels and source badges
+      // do not keep pointing at the shot that just left air.
+      const engine = useMediaEngine.getState()
+      if (engine.previewId) engine.cutToProgram()
+    },
+
+    cancelManual: () => getCompositor()?.cancelTransition(),
   }
 }
 
