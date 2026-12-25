@@ -15,9 +15,10 @@
     "build:renderer": "vite build",
     "electron": "electron .",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder",
+    "dist": "npm run icons && electron-builder",
     "type-check": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
-    "verify:stream": "node scripts/verify-stream.mjs"
+    "verify:stream": "node scripts/verify-stream.mjs",
+    "icons": "node scripts/build-icons.cjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -54,7 +55,9 @@
     "cross-env": "^10.1.0",
     "electron": "^29.0.0",
     "electron-builder": "^24.13.0",
+    "png-to-ico": "^3.0.2",
     "postcss": "^8.5.15",
+    "sharp": "^0.35.6",
     "vite": "^5.4.21",
     "wait-on": "^9.1.0"
   },
@@ -83,7 +86,8 @@
             "!*.bin"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -91,13 +95,18 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "GloryCast"
+      "shortcutName": "GloryCast",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "icon": "build/icon.png"
     },
     "linux": {
-      "target": "AppImage"
+      "target": "AppImage",
+      "icon": "build/icon.png"
     },
     "extraResources": [
       {

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Brand purple, deep at the top-left so the mark reads on a light taskbar
+         and the tile still carries weight on a dark one. -->
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0"   stop-color="#5b21b6"/>
+      <stop offset="0.55" stop-color="#7c3aed"/>
+      <stop offset="1"   stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e9e3f7"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#tile)"/>
+
+  <!-- The two shapes the product exists to produce: one wide feed and one
+       tall feed, live at the same time. Kept apart rather than overlapped,
+       because a separating gap of a few pixels disappears at 16px and the
+       two would merge into one blob. -->
+  <rect x="150" y="391" width="430" height="242" rx="30" fill="url(#screen)"/>
+  <circle cx="226" cy="464" r="30" fill="#ef4444"/>
+  <rect x="690" y="342" width="184" height="340" rx="30" fill="url(#screen)"/>
+</svg>

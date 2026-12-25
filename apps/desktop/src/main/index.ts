@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { app, BrowserWindow, ipcMain, screen, shell, Menu, session, desktopCapturer } from 'electron'
 import { join } from 'path'
 import { createIPCHandlers } from './ipc-handlers'
@@ -28,6 +29,19 @@ process.env.DIST = join(__dirname, '..')
 process.env.VITE_PUBLIC = app.isPackaged
   ? process.env.DIST
   : join(process.env.DIST, '../public')
+
+/**
+ * The window icon, which Windows and Linux use for the title bar, the task
+ * switcher and the taskbar while the app runs unpackaged. Both layouts are
+ * tried rather than assumed: in development the file sits in public/, and a
+ * packaged build has it where Vite copied it. Left unset if neither exists,
+ * because an icon path that points at nothing makes Electron fall back to its
+ * own logo without saying so.
+ */
+const windowIcon = [
+  join(process.env.VITE_PUBLIC!, 'icon.png'),
+  join(process.env.DIST!, 'renderer', 'icon.png'),
+].find((p) => existsSync(p))
 
 // In development, always load the live Vite dev server so the window never
 // serves stale hashed bundles from a previous `vite build`. Falls back to the
@@ -130,7 +144,7 @@ function createMainWindow(): BrowserWindow {
     },
     frame: process.platform !== 'darwin',
     show: false,
-    icon: join(process.env.VITE_PUBLIC!, 'icon.png'),
+    ...(windowIcon ? { icon: windowIcon } : {}),
   })
 
   mainWindow.once('ready-to-show', () => {
