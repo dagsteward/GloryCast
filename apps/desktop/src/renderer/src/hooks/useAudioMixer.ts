@@ -16,6 +16,9 @@ export function getAudioMixer(): AudioMixer | null {
   if (_mixer) return _mixer
   try {
     _mixer = new AudioMixer()
+    // Same debug hook the compositor has: lets the desk be exercised against
+    // the real graph in dev, which is how the delay line was verified.
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__gcAudioMixer = _mixer
   } catch (err) {
     console.error('[AudioMixer] unavailable:', err)
     _mixer = null

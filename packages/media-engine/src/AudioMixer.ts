@@ -23,6 +23,8 @@ export interface ChannelState {
   hasSignal: boolean
   /** Stereo position, -1 (hard left) .. 1 (hard right). */
   pan: number
+  /** Lip-sync delay in milliseconds, 0..1000. */
+  delayMs: number
   /**
    * Follow video: the channel is heard only while its source is on
    * programme, and silent otherwise.
@@ -73,6 +75,7 @@ class Channel {
   readonly mid: BiquadFilterNode
   readonly high: BiquadFilterNode
   readonly panner: StereoPannerNode
+  readonly delay: DelayNode
 
   // Explicit ArrayBuffer backing: getFloatTimeDomainData rejects a
   // SharedArrayBuffer-backed view, which is what the bare Float32Array type
@@ -114,14 +117,32 @@ class Channel {
 
     this.panner = context.createStereoPanner()
 
+    // Per-channel delay, for lip-sync. A camera down an SDI or NDI path
+    // arrives later than the desk feed taken straight off the stage, and
+    // without this the preacher's voice runs ahead of their mouth. The
+    // maximum is generous: a long encode chain can be most of a second.
+    this.delay = context.createDelay(1.0)
+
     // EQ sits BEFORE the fader so a gain change does not alter the tonal
     // balance, and the meter reads post-fader — what actually reaches the bus.
     this.source.connect(this.low)
     this.low.connect(this.mid)
     this.mid.connect(this.high)
     this.high.connect(this.panner)
-    this.panner.connect(this.gainNode)
+    // Delay sits after the tone shaping and before the fader, so holding a
+    // channel back does not change how it sounds or what the meter reads.
+    this.panner.connect(this.delay)
+    this.delay.connect(this.gainNode)
     this.gainNode.connect(this.analyser)
+  }
+
+  /**
+   * Ramped: jumping a delay line resamples it and clicks, which on air is
+   * worse than the sync error being corrected.
+   */
+  applyDelay(context: AudioContext): void {
+    this.delay.delayTime.setTargetAtTime(
+      Math.max(0, Math.min(1, this.state.delayMs / 1000)), context.currentTime, 0.03)
   }
 
   /** Ramped, like gain — a stepped filter change is audible on air. */
@@ -273,6 +294,7 @@ export class AudioMixer {
     const channel = new Channel(this.context, stream, {
       id, label, gain: 1, muted: false, soloed: false, hasSignal: true,
       pan: 0, eq: { low: 0, mid: 0, high: 0 }, followVideo: false,
+      delayMs: 0,
     })
     channel.gainNode.connect(this.master)
     this.channels.set(id, channel)
@@ -336,6 +358,14 @@ export class AudioMixer {
   }
 
   /** Make a channel follow programme, or stop following. */
+  /** Hold a channel back to match a late picture. */
+  setDelay(id: string, ms: number): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.delayMs = Math.max(0, Math.min(1000, ms))
+    channel.applyDelay(this.context)
+  }
+
   setFollowVideo(id: string, follow: boolean): void {
     const channel = this.channels.get(id)
     if (!channel) return
