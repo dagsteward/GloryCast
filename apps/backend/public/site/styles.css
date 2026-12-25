@@ -495,3 +495,155 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
   .nav-cta .btn-ghost { display: none; }
   .nav-cta .btn-primary { padding-left: 14px; padding-right: 14px; }
 }
+
+/* ── The scripture graphic ──────────────────────────────────────────── */
+/* A programme frame mid-service: the speaker's words, the reference being
+   recognised, and the verse arriving on air. Drawn rather than screenshotted
+   so it stays true when the UI moves on. */
+.gfx-scripture { aspect-ratio: 16 / 9; background: var(--night); }
+.gfx-scripture svg { width: 100%; height: 100%; display: block; }
+
+.gfx-scripture .scr-chip {
+  font: 600 12px ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .14em; fill: var(--night-text);
+}
+.gfx-scripture .scr-dim   { fill: var(--night-faint); font-weight: 500; }
+.gfx-scripture .scr-acc   { fill: #a78bfa; }
+.gfx-scripture .scr-label {
+  font: 600 11px ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .18em; fill: var(--night-faint);
+}
+.gfx-scripture .scr-said  { font: 400 25px ui-sans-serif, system-ui, sans-serif; }
+.gfx-scripture .scr-fade  { fill: var(--night-faint); }
+.gfx-scripture .scr-hit   { fill: var(--night-text); font-weight: 600; }
+.gfx-scripture .scr-ref   {
+  font: 700 19px ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .04em; fill: #fff;
+}
+.gfx-scripture .scr-l3ref {
+  font: 700 15px ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .12em; fill: #c4b5fd;
+}
+.gfx-scripture .scr-l3txt {
+  font: 500 23px ui-sans-serif, system-ui, sans-serif; fill: #fff;
+}
+.gfx-scripture .wv { fill: #8b5cf6; fill-opacity: .85; }
+
+/* The sequence: a voice runs, the reference is picked out, the strap rises.
+   One loop is a single detection, so it reads as a thing happening rather
+   than as decoration. */
+.gfx-scripture .scr-tally { animation: scrTally 2.4s ease-in-out infinite; }
+.gfx-scripture .scr-wave rect { animation: scrWave 1.1s ease-in-out infinite; }
+.gfx-scripture .wv.w0 { animation-delay: 0s }
+.gfx-scripture .wv.w1 { animation-delay: .08s }
+.gfx-scripture .wv.w2 { animation-delay: .16s }
+.gfx-scripture .wv.w3 { animation-delay: .24s }
+.gfx-scripture .wv.w4 { animation-delay: .32s }
+.gfx-scripture .wv.w5 { animation-delay: .40s }
+.gfx-scripture .wv.w6 { animation-delay: .48s }
+.gfx-scripture .wv.w7 { animation-delay: .56s }
+
+.gfx-scripture .scr-hit   { animation: scrHit   7s ease-in-out infinite; }
+.gfx-scripture .scr-found { animation: scrFound 7s ease-in-out infinite; }
+.gfx-scripture .scr-l3    { animation: scrL3    7s ease-in-out infinite; }
+
+@keyframes scrTally { 0%,45% { opacity: 1 } 60%,100% { opacity: .35 } }
+@keyframes scrWave  { 0%,100% { transform: scaleY(.45) } 50% { transform: scaleY(1) } }
+@keyframes scrHit {
+  0%, 16%  { fill: rgba(255,255,255,.42); font-weight: 400 }
+  24%, 92% { fill: #fff; font-weight: 600 }
+  100%     { fill: rgba(255,255,255,.42); font-weight: 400 }
+}
+@keyframes scrFound {
+  0%, 20%  { opacity: 0; transform: translate(34px, 282px) }
+  30%, 92% { opacity: 1; transform: translate(34px, 272px) }
+  100%     { opacity: 0; transform: translate(34px, 282px) }
+}
+@keyframes scrL3 {
+  0%, 34%  { opacity: 0; transform: translate(0, 388px) }
+  46%, 90% { opacity: 1; transform: translate(0, 348px) }
+  100%     { opacity: 0; transform: translate(0, 388px) }
+}
+
+/* The waveform scales about its own middle, not the group's corner. */
+.gfx-scripture .scr-wave rect { transform-box: fill-box; transform-origin: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gfx-scripture .scr-tally,
+  .gfx-scripture .scr-wave rect,
+  .gfx-scripture .scr-hit,
+  .gfx-scripture .scr-found,
+  .gfx-scripture .scr-l3 { animation: none }
+  /* Settled on the state worth seeing: the verse on air. */
+  .gfx-scripture .scr-found { opacity: 1; transform: translate(34px, 272px) }
+  .gfx-scripture .scr-l3    { opacity: 1; transform: translate(0, 348px) }
+  .gfx-scripture .scr-hit   { fill: #fff; font-weight: 600 }
+}
+
+/* This figure's caption sits on its own plate: the gradient the photographs
+   use would fall straight across the verse, which is the point of the frame. */
+.gfx-scripture figcaption {
+  background: linear-gradient(to top, rgba(10,9,16,.92) 40%, transparent);
+  padding-top: 40px;
+}
+
+/* ── The switcher ───────────────────────────────────────────────────── */
+/* Drawn rather than screenshotted: a screenshot of a product still being
+   built goes stale the week after it is taken, and a stock photograph of
+   somebody else's console says nothing about this one. */
+.gfx-ui { aspect-ratio: 1400 / 600; background: #0c0b13; }
+.gfx-ui svg { width: 100%; height: 100%; display: block; }
+
+.gfx-ui text { font-family: ui-sans-serif, system-ui, sans-serif; }
+.gfx-ui .ui-t     { font: 700 14px ui-sans-serif, system-ui, sans-serif; fill: #fff; letter-spacing: .01em }
+.gfx-ui .ui-s     { font: 600 11.5px ui-sans-serif, system-ui, sans-serif; fill: #fff; letter-spacing: .08em }
+.gfx-ui .ui-dim   { fill: rgba(255,255,255,.46) }
+.gfx-ui .ui-lab   { font: 600 10.5px ui-sans-serif, system-ui, sans-serif; fill: rgba(255,255,255,.44); letter-spacing: .20em }
+.gfx-ui .ui-thumb { font: 600 11px ui-sans-serif, system-ui, sans-serif; fill: rgba(255,255,255,.90); letter-spacing: .10em }
+.gfx-ui .ui-mon   { font: 700 11px ui-sans-serif, system-ui, sans-serif; fill: #fff; letter-spacing: .14em }
+.gfx-ui .ui-btn   { font: 700 13px ui-sans-serif, system-ui, sans-serif; fill: #fff; letter-spacing: .10em }
+.gfx-ui .ui-ch    { font: 600 10.5px ui-sans-serif, system-ui, sans-serif; fill: rgba(255,255,255,.80); letter-spacing: .10em }
+.gfx-ui .ui-db    { font: 500 10px ui-sans-serif, system-ui, sans-serif; fill: rgba(255,255,255,.44) }
+.gfx-ui .ui-strap    { font: 700 13px ui-sans-serif, system-ui, sans-serif; fill: #fff; letter-spacing: .10em }
+.gfx-ui .ui-strapsub { font: 500 11px ui-sans-serif, system-ui, sans-serif; fill: #c4b5fd }
+
+/* Only the things that genuinely move on a desk move here: the tally, the
+   meters and the T-bar. Animating the rest would be a toy. */
+.gfx-ui .ui-live  { animation: uiLive 2.2s ease-in-out infinite }
+.gfx-ui .ui-meter { transform-box: fill-box; transform-origin: bottom; animation: uiMeter 1.6s ease-in-out infinite }
+.gfx-ui .ui-meter.m1 { animation-duration: 1.9s; animation-delay: .2s }
+.gfx-ui .ui-meter.m2 { animation-duration: 1.4s; animation-delay: .5s }
+.gfx-ui .ui-meter.m3 { animation-duration: 2.1s; animation-delay: .8s }
+.gfx-ui .ui-tbar  { animation: uiTbar 5s ease-in-out infinite }
+
+@keyframes uiLive  { 0%,50% { opacity: 1 } 70%,100% { opacity: .3 } }
+@keyframes uiMeter { 0%,100% { transform: scaleY(.55) } 45% { transform: scaleY(1) } }
+@keyframes uiTbar  { 0%,100% { transform: translateY(0) } 50% { transform: translateY(42px) } }
+
+@media (prefers-reduced-motion: reduce) {
+  .gfx-ui .ui-live, .gfx-ui .ui-meter, .gfx-ui .ui-tbar { animation: none }
+}
+
+/* The desk's own readouts must stay readable under the caption. */
+.gfx-ui figcaption {
+  background: linear-gradient(to top, rgba(10,9,16,.94) 46%, transparent);
+  padding-top: 44px;
+}
+
+/* On a phone the whole desk is 320px wide, where every label is mush. Rather
+   than shrink an unreadable picture, drop the parts that cannot survive and
+   enlarge the three monitors, which are the point: wide and vertical, side by
+   side, going out at once. */
+@media (max-width: 760px) {
+  .gfx-ui { aspect-ratio: 16 / 9; }
+  /* The rail, the transition column and the audio desk are all label-sized
+     detail; at this width they are noise, so they go rather than shrink. */
+  .gfx-ui .ui-rail,
+  .gfx-ui .ui-trans,
+  .gfx-ui .ui-desk { display: none; }
+  /* What is left is the thing worth seeing on a phone: two wide frames and a
+     tall one, all live at once. Moved, not scaled -- three monitors across
+     320px are 100px each whatever the scale, so the shapes and the tally
+     colours carry it, not the type. */
+  .gfx-ui .ui-mons { transform: translate(-110px, -34px); }
+}
