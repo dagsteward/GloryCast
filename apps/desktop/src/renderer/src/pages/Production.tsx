@@ -1,4 +1,8 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
+import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
+import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/production/VerticalMonitor'
+import { monitorFrame } from '../lib/monitorFrame'
+import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
 import { useNavigate } from 'react-router-dom'
 import {
   Crown, Menu, Bell, MessageSquare, HelpCircle, ChevronDown, Cpu, Wifi,
@@ -34,28 +38,6 @@ import { FormatPicker } from '../components/production/FormatPicker'
  * within this instead.
  */
 const MONITOR_MAX_H = '42vh'
-
-/**
- * Size a monitor so the whole frame is visible at any output shape.
- *
- * aspect-ratio alone is not enough. These boxes sit in a flex column, where
- * mx-auto suppresses the cross-axis stretch, so with no width basis the
- * element resolved to zero and the programme monitor rendered as a black
- * rectangle — the compositor was drawing correctly the whole time, into a
- * box 0px wide.
- *
- * Giving it a width basis fixes 16:9 and breaks every tall format, which
- * then overflows the height cap and is clamped to the wrong shape; sizing
- * from the height instead does the reverse. Width has to be whichever of
- * the two actually binds, and aspect-ratio derives a height from it that
- * cannot exceed the cap. Measured across 2.39, 16:9, 1:1, 4:5 and 9:16.
- */
-function monitorFrame(ratio: number): CSSProperties {
-  return {
-    aspectRatio: ratio,
-    width: `min(100%, calc(${MONITOR_MAX_H} * ${ratio}))`,
-  }
-}
 import { Knob } from '../components/audio/Knob'
 import { Meter } from '../components/audio/Meter'
 
@@ -230,12 +212,27 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
   stageGraphic: Graphic | null
   setStageGraphic: (v: Graphic | null) => void
 }) {
+  const verticalOn = useVerticalStore(s => s.enabled)
   return (
     <div className="grid grid-cols-12 gap-3">
       <div className="col-span-7 space-y-3">
-        <div className="grid grid-cols-2 gap-3">
+        {/* All three feeds in one row. The vertical one belongs beside the
+            others, not below: it is judged by comparison with the wide
+            picture, and stacking it pushed the sources and mixer off the
+            bottom of a 1000px screen, which clips rather than scrolls. */}
+        <div className={cn('grid gap-3', verticalOn ? 'grid-cols-[1fr_1fr_210px]' : 'grid-cols-2')}>
           <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
           <PreviewMonitor compositor={compositor} />
+          {verticalOn && <VerticalMonitor streaming={streaming} />}
+        </div>
+        <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <ClipButton feed={PRIMARY_OUTPUT} label="wide" live={streaming} />
+          {verticalOn && <ClipButton feed={VERTICAL_FEED} label="vertical" live={streaming} />}
+          {!verticalOn && <VerticalToggle />}
+          <p className="text-[9.5px] text-white/30 leading-snug basis-full">
+            Clips save what already happened, from a rolling buffer of the last
+            few minutes. No re-encode, so it will not disturb the stream.
+          </p>
         </div>
         {/* Between the monitors and the sources: a graphic is fired against
             what is on air, so it belongs beside the thing being watched. */}
@@ -274,7 +271,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
           layer, never a DOM overlay sitting on top of it. */}
       <div
         className="relative bg-black group mx-auto"
-        style={monitorFrame(outputRatio)}
+        style={monitorFrame(outputRatio, MONITOR_MAX_H)}
       >
         <div ref={hostRef} className="absolute inset-0" />
 
@@ -389,7 +386,7 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
         onPointerUp={gfxUp}
         onPointerCancel={gfxUp}
         onDoubleClick={() => liveGfx && nudgeGfx(0, 0)}
-        style={monitorFrame(outputRatio)}
+        style={monitorFrame(outputRatio, MONITOR_MAX_H)}
         className={cn('relative bg-black touch-none mx-auto',
           liveGfx && 'cursor-move')}
       >

@@ -811,6 +811,18 @@ export class Compositor {
     return Math.min(1, Math.abs(r.width * r.height))
   }
 
+  /**
+   * A source's real pixel dimensions, once a frame has been uploaded.
+   *
+   * The UI needs this to say how much detail survives a crop: filling 9:16
+   * from a 16:9 camera keeps about a third of its width, and an operator
+   * should be told that rather than wondering why the phone feed is soft.
+   */
+  sourceSize(id: string): { width: number; height: number } | null {
+    const t = this.textures.get(id)
+    return t?.ready ? { width: t.width, height: t.height } : null
+  }
+
   /** Every feed, primary first. */
   get programOutputs(): ProgramOutput[] {
     return [...this.outputs.values()]
