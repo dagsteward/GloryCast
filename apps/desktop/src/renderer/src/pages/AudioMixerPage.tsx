@@ -32,6 +32,7 @@ const dbLabel = (gain: number) =>
 
 export function AudioMixerPage() {
   const sources = useMediaEngine(s => s.sources)
+  const programId = useMediaEngine(s => s.programId)
   const [strips, setStrips] = useState<Strip[]>([])
   const [masterGain, setMasterGain] = useState(1)
   const [levels, setLevels] = useState<Record<string, number>>({})
@@ -100,6 +101,7 @@ export function AudioMixerPage() {
   }
   const toggleMute = (id: string, muted: boolean) => { ensureRunning(); mixer?.setMuted(id, muted); update(id, { muted }) }
   const toggleSolo = (id: string, soloed: boolean) => { ensureRunning(); mixer?.setSoloed(id, soloed); update(id, { soloed }) }
+  const toggleFollow = (id: string, followVideo: boolean) => { ensureRunning(); mixer?.setFollowVideo(id, followVideo); update(id, { followVideo }) }
   const resetStrip = (id: string) => {
     mixer?.resetChannel(id)
     update(id, { pan: 0, eq: { low: 0, mid: 0, high: 0 } })
@@ -209,6 +211,14 @@ export function AudioMixerPage() {
                     className={cn('flex-1 py-1.5 rounded-md text-[10px] font-bold transition-colors',
                       strip.soloed ? 'bg-yellow-500 text-black' : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]')}
                   ><Headphones size={11} className="mx-auto" /></button>
+                  <button
+                    onClick={() => toggleFollow(strip.id, !strip.followVideo)}
+                    title="AUTO — heard only while this source is on programme"
+                    className={cn('flex-1 py-1.5 rounded-md text-[9px] font-bold transition-colors',
+                      strip.followVideo
+                        ? (strip.id === programId ? 'bg-green-500 text-black' : 'bg-green-500/25 text-green-300')
+                        : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]')}
+                  >AUTO</button>
                   <button
                     onClick={() => resetStrip(strip.id)}
                     title="Flatten EQ and centre pan"

@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
 import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/production/VerticalMonitor'
 import { monitorFrame } from '../lib/monitorFrame'
+import { SafeAreas, GuideToggle, useGuideStore } from '../components/production/SafeAreas'
+import { ReplayBar } from '../components/production/Replay'
 import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -226,6 +228,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
           {verticalOn && <VerticalMonitor streaming={streaming} />}
         </div>
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <ReplayBar streaming={streaming} />
           <ClipButton feed={PRIMARY_OUTPUT} label="wide" live={streaming} />
           {verticalOn && <ClipButton feed={VERTICAL_FEED} label="vertical" live={streaming} />}
           {!verticalOn && <VerticalToggle />}
@@ -253,6 +256,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   const sources   = useMediaEngine(s => s.sources)
   const prog = sources.find(s => s.id === programId)
 
+  const guides = useGuideStore(s => s.mode)
   const hostRef = useRef<HTMLDivElement>(null)
   useProgramCanvas(hostRef)
 
@@ -264,7 +268,10 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
           <span className={streaming ? 'text-red-400' : 'text-white/60'}>PROGRAM</span>
           <span className="text-white/45 font-medium">{streaming ? '(LIVE)' : '(STANDBY)'}</span>
         </span>
-        <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? 'No Program'}</span>
+        <span className="flex items-center gap-2">
+          <GuideToggle />
+          <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? 'No Program'}</span>
+        </span>
       </div>
       {/* The composited program frame. This canvas IS the output — what the
           congregation and the stream see — so any graphic must be a compositor
@@ -274,6 +281,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
         style={monitorFrame(outputRatio, MONITOR_MAX_H)}
       >
         <div ref={hostRef} className="absolute inset-0" />
+        <SafeAreas mode={guides} />
 
         {!programId && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -323,6 +331,7 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
   const [duration, setDuration] = useState(1.0)
   const [busy, setBusy]         = useState(false)
 
+  const guides = useGuideStore(s => s.mode)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   usePreviewCanvas(canvasRef)
 
@@ -391,6 +400,9 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
           liveGfx && 'cursor-move')}
       >
         <canvas ref={canvasRef} className="w-full h-full object-cover" />
+        {/* Guides belong on preview most of all: this is where a shot is
+            framed before anyone decides to put it on air. */}
+        <SafeAreas mode={guides} />
         {!previewId && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <span className="text-[11px] text-white/30">Select a source below</span>

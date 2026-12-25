@@ -24,6 +24,16 @@ export interface ChannelState {
   /** Stereo position, -1 (hard left) .. 1 (hard right). */
   pan: number
   /**
+   * Follow video: the channel is heard only while its source is on
+   * programme, and silent otherwise.
+   *
+   * This is the setting that stops a camera's open microphone leaking the
+   * gallery, a side conversation or a backing track into the mix the whole
+   * time it is merely in preview. Off by default — a desk feed or a lapel
+   * mic is not tied to a camera and should stay up whatever is on screen.
+   */
+  followVideo: boolean
+  /**
    * Three-band EQ in dB, -12..12.
    *
    * Chosen over a parametric EQ deliberately: a volunteer at a church desk
@@ -128,8 +138,11 @@ class Channel {
    * Ramped rather than stepped — an abrupt gain change is an audible click on
    * air.
    */
-  applyGain(context: AudioContext, anySoloed: boolean): void {
-    const audible = !this.state.muted && (!anySoloed || this.state.soloed)
+  applyGain(context: AudioContext, anySoloed: boolean, onProgram?: boolean): void {
+    // Solo wins over follow: soloing a channel is an explicit instruction to
+    // hear it now, and it would be useless if the feature silenced it again.
+    const followed = !this.state.followVideo || onProgram === true || this.state.soloed
+    const audible = !this.state.muted && followed && (!anySoloed || this.state.soloed)
     const target = audible ? this.state.gain : 0
     this.gainNode.gain.setTargetAtTime(target, context.currentTime, 0.015)
   }
@@ -180,6 +193,8 @@ export class AudioMixer {
   private limiter: DynamicsCompressorNode
   private masterAnalyser: AnalyserNode
   private destination: MediaStreamAudioDestinationNode
+  /** Which source is on programme, for channels that follow video. */
+  private programSource: string | null = null
 
   private readonly channels = new Map<string, Channel>()
   private readonly masterBuffer: Float32Array<ArrayBuffer>
@@ -257,7 +272,7 @@ export class AudioMixer {
 
     const channel = new Channel(this.context, stream, {
       id, label, gain: 1, muted: false, soloed: false, hasSignal: true,
-      pan: 0, eq: { low: 0, mid: 0, high: 0 },
+      pan: 0, eq: { low: 0, mid: 0, high: 0 }, followVideo: false,
     })
     channel.gainNode.connect(this.master)
     this.channels.set(id, channel)
@@ -320,6 +335,27 @@ export class AudioMixer {
     this.refreshGains()
   }
 
+  /** Make a channel follow programme, or stop following. */
+  setFollowVideo(id: string, follow: boolean): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.followVideo = follow
+    this.refreshGains()
+  }
+
+  /**
+   * Tell the mixer which source is on programme.
+   *
+   * Call it on every take. Channels that follow video are faded rather than
+   * switched, by the same ramp as any other gain change — a hard cut in the
+   * audio on every camera change is audible as a click.
+   */
+  setProgramSource(sourceId: string | null): void {
+    if (this.programSource === sourceId) return
+    this.programSource = sourceId
+    this.refreshGains()
+  }
+
   setSoloed(id: string, soloed: boolean): void {
     const channel = this.channels.get(id)
     if (!channel) return
@@ -336,7 +372,7 @@ export class AudioMixer {
   private refreshGains(): void {
     const anySoloed = [...this.channels.values()].some(c => c.state.soloed)
     for (const channel of this.channels.values()) {
-      channel.applyGain(this.context, anySoloed)
+      channel.applyGain(this.context, anySoloed, channel.state.id === this.programSource)
     }
   }
 
