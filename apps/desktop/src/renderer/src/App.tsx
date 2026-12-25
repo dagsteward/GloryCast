@@ -19,6 +19,7 @@ import { ErrorBoundary } from './components/shell/ErrorBoundary'
 import { StageControlPage } from './pages/StageControl'
 import { AudioMixerPage } from './pages/AudioMixerPage'
 import { GraphicsPage } from './pages/Graphics'
+import { PlaybackPage } from './pages/Playback'
 import { MediaLibraryPage } from './pages/MediaLibrary'
 
 export function App() {
@@ -73,12 +74,7 @@ export function App() {
             <Route path="/media" element={<MediaLibraryPage />} />
             <Route path="/graphics" element={<GraphicsPage />} />
             <Route path="/audio" element={<AudioMixerPage />} />
-            <Route path="/playback" element={
-              <ModulePlaceholder
-                title="Playback"
-                description="Playlist-driven media playback with transport controls and auto-advance into program."
-              />
-            } />
+            <Route path="/playback" element={<PlaybackPage />} />
             <Route path="/stage" element={<StageControlPage />} />
           </Route>
         </Routes>

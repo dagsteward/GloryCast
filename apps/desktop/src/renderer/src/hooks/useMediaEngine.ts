@@ -92,6 +92,16 @@ let _uid = 0
 function uid(prefix: string) { return `${prefix}-${++_uid}` }
 
 /** Get the actual MediaStream for a source id (null if not started) */
+/**
+ * The <video> element behind an imported clip, for transport UI that needs
+ * the things an element knows and the store does not — position, duration,
+ * and when it ends. Read it; drive it through the store's transport methods
+ * so state stays in step.
+ */
+export function getMediaElement(id: string | null | undefined): HTMLVideoElement | null {
+  return id ? _mediaVideos.get(id) ?? null : null
+}
+
 export function getStream(id: string | null | undefined): MediaStream | null {
   if (!id) return null
   return _streams.get(id) ?? null
@@ -338,6 +348,12 @@ interface MediaEngineState {
   setMediaVolume:    (id: string, volume: number) => void
   setMediaMuted:     (id: string, muted: boolean) => void
   setMediaLoop:      (id: string, loop: boolean) => void
+  /**
+   * Record that a clip started or stopped on its own — reaching its end,
+   * say. Transport methods already do this; this is for the element
+   * changing state without being asked.
+   */
+  setMediaPlaying:   (id: string, playing: boolean) => void
   addCountdownSource:(minutes: number, label?: string) => string
   addClockSource:    () => string
   addTextSource:     (text: string, label?: string) => string
@@ -604,6 +620,10 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       const video = _mediaVideos.get(id)
       if (video) video.loop = loop
       set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, loop } : x) }))
+    },
+
+    setMediaPlaying: (id, playing) => {
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, playing } : x) }))
     },
 
     // ── addTestPattern ──────────────────────────────────────────────────────
