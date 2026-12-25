@@ -60,11 +60,16 @@ export interface ProgramGraphic {
 /** The live compositor, created on first use. Null if WebGL2 is unavailable. */
 export function getCompositor(): Compositor | null {
   if (_compositor) return _compositor
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   try {
     // The producer's chosen output shape, not a fixed 16:9 — a vertical
     // programme has to be rendered vertical, not cropped from a wide one.
     const { width, height } = useFormatStore.getState().format
     _compositor = new Compositor(undefined, { width, height, fps: 60 })
+
+    // A handle for driving the compositor from devtools while building and
+    // diagnosing the feeds. Development only: never exposed in a shipped app.
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__gcCompositor = _compositor
 
     _textRenderer = new TextRenderer(width, height)
     _compositor.registerSource(GRAPHIC_SOURCE_ID, _textRenderer.canvas)
@@ -341,7 +346,9 @@ export function useProgramCanvas(container: React.RefObject<HTMLDivElement>): vo
     const host = container.current
     if (!compositor || !host) return
 
-    const canvas = compositor.canvas
+    // The primary feed's own surface, not the GL canvas — that is scratch
+    // shared by every feed, so it holds whichever was drawn last.
+    const canvas = compositor.programCanvas
     canvas.style.width = '100%'
     canvas.style.height = '100%'
     canvas.style.display = 'block'

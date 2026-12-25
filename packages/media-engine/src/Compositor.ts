@@ -76,8 +76,12 @@ export class Compositor {
   private copyProgram: Program
 
   /** Ping-pong targets: `from` holds the outgoing scene, `to` the incoming. */
-  private fromTarget: RenderTarget
-  private toTarget: RenderTarget
+  /**
+   * Programme feeds, primary first. The GL canvas is scratch: each output is
+   * presented into a viewport on it and copied to its own 2D surface, so the
+   * shapes are independent of each other and of the GL drawing buffer.
+   */
+  private outputs = new Map<string, OutputInternal>()
   private previewTarget: RenderTarget
 
   private readonly sources = new Map<string, TextureSource>()
@@ -154,10 +158,12 @@ export class Compositor {
     this.blendProgram = createProgram(gl, QUAD_VERT, BLEND_FRAG)
     this.copyProgram = createProgram(gl, QUAD_VERT, COPY_FRAG)
 
-    this.fromTarget = new RenderTarget(gl, this.config.width, this.config.height)
-    this.toTarget = new RenderTarget(gl, this.config.width, this.config.height)
     this.previewTarget = new RenderTarget(gl, this.previewWidth, this.previewHeight)
     this.sizePreview(this.config.width, this.config.height)
+
+    // The primary feed is an output like any other; nothing downstream should
+    // need to know which one came first.
+    this.addOutput(PRIMARY_OUTPUT, this.config.width, this.config.height)
 
     // Layers are drawn premultiplied, so this is the correct blend function.
     gl.enable(gl.BLEND)
@@ -424,34 +430,69 @@ export class Compositor {
     }
   }
 
+  /**
+   * Render every programme feed, then settle the transition once.
+   *
+   * Order matters: the transition must advance exactly once per frame, not
+   * once per output, or a second feed would make every mix run at double
+   * speed and the scene swap would fire before the slower feed had drawn its
+   * last frame.
+   */
   private renderProgram(now: number): void {
-    const gl = this.gl
-    gl.bindVertexArray(this.vao)
+    this.gl.bindVertexArray(this.vao)
 
-    // Outgoing (or steady-state) scene.
-    this.drawScene(this.programScene, this.fromTarget)
-
-    if (!this.transition) {
-      this.present(this.fromTarget)
-      return
+    let progress = 1
+    if (this.transition) {
+      const { spec, startedAt, manual } = this.transition
+      const raw = manual ?? (now - startedAt) / spec.durationMs
+      progress = Math.min(1, Math.max(0, raw))
     }
 
-    const { spec, incoming, startedAt, manual } = this.transition
-    const raw = manual ?? (now - startedAt) / spec.durationMs
-    const progress = Math.min(1, Math.max(0, raw))
+    const gl = this.gl
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.clearColor(0, 0, 0, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
 
-    this.drawScene(incoming, this.toTarget)
-    this.presentBlend(spec, progress)
+    for (const out of this.outputs.values()) this.renderOutput(out, progress)
 
-    if (progress >= 1) {
+    if (this.transition && progress >= 1) {
       // Swap: the scene that just arrived is program, and what was program
       // drops back to preview so the operator can cut back to it.
+      const incoming = this.transition.incoming
       const outgoing = this.programScene
       this.programScene = incoming
       if (this.previewScene === incoming) this.previewScene = outgoing
       this.transition = null
       this.emit('transitionEnd', incoming.id)
     }
+  }
+
+  /** Compose one feed at its own shape and copy it to its own surface. */
+  private renderOutput(out: OutputInternal, progress: number): void {
+    this.drawScene(this.programScene, out.from)
+
+    if (!this.transition) {
+      this.present(out.from, out)
+    } else {
+      this.drawScene(this.transition.incoming, out.to)
+      this.presentBlend(this.transition.spec, progress, out)
+    }
+
+    // Force this feed's draw to complete before it is copied off. Without
+    // it every feed showed whichever one was composited last: the copy reads
+    // the drawing buffer, and with a desynchronised context the GL commands
+    // are still queued when drawImage samples it. Harmless with one feed,
+    // which is why it only appeared when a second was added.
+    this.gl.flush()
+
+    // The GL viewport starts at the bottom-left of the drawing buffer, while
+    // a 2D canvas is read top-down, so the live region sits at the bottom of
+    // the scratch surface.
+    out.ctx.drawImage(
+      this.canvas,
+      out.originX, this.canvas.height - out.height, out.width, out.height,
+      0, 0, out.width, out.height,
+    )
   }
 
   /** Render one scene's layer stack into `target`. */
@@ -503,16 +544,16 @@ export class Compositor {
   }
 
   /** Copy a finished scene target to the visible canvas. */
-  private present(target: RenderTarget): void {
+  private present(target: RenderTarget, out: OutputInternal): void {
     const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height)
-    gl.clearColor(0, 0, 0, 1)
-    gl.clear(gl.COLOR_BUFFER_BIT)
+    // Into this feed's own column. No clear here: gl.clear ignores the
+    // viewport and would wipe the columns the other feeds just drew.
+    gl.viewport(out.originX, 0, out.width, out.height)
 
     this.copyProgram.use()
     this.copyProgram.setVec4('u_rect', FULL_FRAME.x, FULL_FRAME.y, FULL_FRAME.width, FULL_FRAME.height)
-    // fromTarget is an FBO-rendered texture, which OpenGL stores bottom-up —
+    // The scene target is an FBO-rendered texture, which OpenGL stores bottom-up —
     // the opposite of the top-down convention used for directly-uploaded
     // camera/image sources (see SourceTexture.update's disabled FLIP_Y).
     // Sampling it with the same unflipped rect as a normal source renders the
@@ -524,10 +565,10 @@ export class Compositor {
   }
 
   /** Composite the two scene targets through the transition shader. */
-  private presentBlend(spec: TransitionSpec, progress: number): void {
+  private presentBlend(spec: TransitionSpec, progress: number, out: OutputInternal): void {
     const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height)
+    gl.viewport(out.originX, 0, out.width, out.height)
 
     const p = this.blendProgram
     p.use()
@@ -541,8 +582,8 @@ export class Compositor {
     p.setInt('u_direction', DIRECTION_INDEX[spec.direction])
     p.setFloat('u_softness', Math.max(0.0001, spec.softness))
     p.setVec3('u_dipColor', spec.dipColor[0], spec.dipColor[1], spec.dipColor[2])
-    p.setTexture('u_from', this.fromTarget.texture, 0)
-    p.setTexture('u_to', this.toTarget.texture, 1)
+    p.setTexture('u_from', out.from.texture, 0)
+    p.setTexture('u_to', out.to.texture, 1)
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
@@ -630,7 +671,115 @@ export class Compositor {
    * independent clock — this keeps encoder timestamps aligned with composition.
    */
   captureProgramStream(fps = this.config.fps): MediaStream {
-    return this.canvas.captureStream(fps)
+    // The GL canvas is scratch now — every feed is presented into a viewport
+    // on it and copied off — so capturing it would hand the encoder whatever
+    // output happened to be drawn last.
+    return this.outputs.get(PRIMARY_OUTPUT)!.canvas.captureStream(fps)
+  }
+
+  /** The primary feed's surface: what the programme monitor shows. */
+  get programCanvas(): HTMLCanvasElement {
+    return this.outputs.get(PRIMARY_OUTPUT)!.canvas
+  }
+
+
+  // ─── Programme feeds ───────────────────────────────────────────────────────
+
+  /**
+   * Add a programme feed at its own shape, composed from the same scene.
+   *
+   * This is what lets one production serve a wide stream and a phone-shaped
+   * one at the same time, each properly framed, instead of posting a letter-
+   * boxed crop to one of them.
+   */
+  addOutput(id: string, width: number, height: number): ProgramOutput {
+    const existing = this.outputs.get(id)
+    if (existing) {
+      if (existing.width !== width || existing.height !== height) {
+        this.resizeOutput(id, width, height)
+        return this.outputs.get(id)!
+      }
+      return existing
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    // Reading back the composed frame every tick is the one thing that would
+    // make a second feed cost real CPU, so this context never does.
+    const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: false })
+    if (!ctx) throw new Error(`Could not create a 2D surface for output "${id}"`)
+
+    const out: OutputInternal = {
+      id, width, height, canvas, ctx, originX: 0,
+      from: new RenderTarget(this.gl, width, height),
+      to: new RenderTarget(this.gl, width, height),
+    }
+    this.outputs.set(id, out)
+    this.growScratch()
+    return out
+  }
+
+  removeOutput(id: string): void {
+    if (id === PRIMARY_OUTPUT) {
+      throw new Error('The primary programme feed cannot be removed.')
+    }
+    const out = this.outputs.get(id)
+    if (!out) return
+    out.from.dispose()
+    out.to.dispose()
+    this.outputs.delete(id)
+    // The scratch surface is deliberately not shrunk: a feed is usually
+    // removed and re-added while the operator experiments, and reallocating
+    // the drawing buffer mid-show drops frames on the feeds that stayed up.
+  }
+
+  resizeOutput(id: string, width: number, height: number): void {
+    const out = this.outputs.get(id)
+    if (!out || (out.width === width && out.height === height)) return
+    const next: OutputInternal = { ...out, width, height }
+    next.canvas.width = width
+    next.canvas.height = height
+    next.from.resize(width, height)
+    next.to.resize(width, height)
+    this.outputs.set(id, next)
+    this.growScratch()
+  }
+
+  /** Every feed, primary first. */
+  get programOutputs(): ProgramOutput[] {
+    return [...this.outputs.values()]
+  }
+
+  getOutput(id: string): ProgramOutput | null {
+    return this.outputs.get(id) ?? null
+  }
+
+  /** Capture one feed for its own encoder. */
+  captureOutputStream(id: string, fps = this.config.fps): MediaStream | null {
+    return this.outputs.get(id)?.canvas.captureStream(fps) ?? null
+  }
+
+  /**
+   * Keep the scratch drawing buffer big enough for the largest feed in each
+   * axis. A vertical feed is taller than a wide one and narrower, so this is
+   * a per-axis maximum, not the largest feed.
+   */
+  private growScratch(): void {
+    // Feeds sit side by side in their own columns rather than sharing one
+    // region. They were overlapping, so each frame every feed copied off
+    // whichever had been composited last — the wide programme showed the
+    // vertical crop. Separate columns make the copies order-independent,
+    // which matters because they all read the one drawing buffer.
+    let w = 0
+    let h = 0
+    for (const o of this.outputs.values()) {
+      o.originX = w
+      w += o.width
+      h = Math.max(h, o.height)
+    }
+    if (this.canvas.width !== Math.max(1, w)) this.canvas.width = Math.max(1, w)
+    if (this.canvas.height !== Math.max(1, h)) this.canvas.height = Math.max(1, h)
   }
 
   // ─── Lifecycle ─────────────────────────────────────────────────────────────
@@ -639,10 +788,8 @@ export class Compositor {
   resize(width: number, height: number): void {
     this.config.width = width
     this.config.height = height
-    this.canvas.width = width
-    this.canvas.height = height
-    this.fromTarget.resize(width, height)
-    this.toTarget.resize(width, height)
+    this.resizeOutput(PRIMARY_OUTPUT, width, height)
+    this.growScratch()
     this.sizePreview(width, height)
   }
 
@@ -655,8 +802,11 @@ export class Compositor {
     this.textures.clear()
     this.sources.clear()
 
-    this.fromTarget.dispose()
-    this.toTarget.dispose()
+    for (const out of this.outputs.values()) {
+      out.from.dispose()
+      out.to.dispose()
+    }
+    this.outputs.clear()
     this.previewTarget.dispose()
     this.layerProgram.dispose()
     this.blendProgram.dispose()
@@ -679,6 +829,38 @@ export class Compositor {
  * past 0..1, and the fragment shader discards those out-of-range samples,
  * producing letterbox bars that show the layers beneath.
  */
+/**
+ * One finished programme feed, at one shape.
+ *
+ * The point of the whole dual-format design: a 9:16 feed is NOT a crop of a
+ * finished 16:9 frame. Each output renders the same scene at its own shape,
+ * so every layer's fit is recomputed against that frame — a vertical feed
+ * fills the phone rather than sitting in bars, and a shot framed for wide
+ * can be re-framed for tall without disturbing the wide one.
+ *
+ * Each output owns its own from/to targets so a transition renders natively
+ * at every shape. Sharing them would make the vertical feed cut while the
+ * horizontal faded.
+ */
+/** Id of the feed every installation has: the main, usually-wide programme. */
+export const PRIMARY_OUTPUT = 'primary'
+
+export interface ProgramOutput {
+  readonly id: string
+  readonly width: number
+  readonly height: number
+  /** 2D surface the encoder captures and the UI can show. */
+  readonly canvas: HTMLCanvasElement
+}
+
+interface OutputInternal extends ProgramOutput {
+  ctx: CanvasRenderingContext2D
+  from: RenderTarget
+  to: RenderTarget
+  /** Left edge of this feed's own column on the shared scratch surface. */
+  originX: number
+}
+
 export function fitTextureRect(
   fit: FitMode,
   texWidth: number,
