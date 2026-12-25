@@ -121,6 +121,53 @@ export class CallService {
 
   /** Remove a guest. The producer's only hard control over a call. */
   /**
+   * How many rooms a trial machine may open, and how often.
+   *
+   * A trial has no key to check -- it is bookkeeping on the operator's own
+   * disk, and a fingerprint is a claim, not proof. Holding calls back during
+   * the trial was the alternative, and it would make the trial prove nothing
+   * about the product, so the limit is here instead: enough for a church to
+   * run several real services while deciding, far too little to be worth
+   * abusing. A licensed machine passes none of this.
+   *
+   * In memory on purpose for now: it resets when the server restarts, which
+   * is a weaker bound than a table would give. It is bounded abuse of a
+   * room-naming endpoint rather than access to anything, and a persistent
+   * counter can replace it without changing the shape of this.
+   */
+  private static readonly TRIAL_ROOMS_PER_DAY = 12
+  private static readonly TRIAL_DEVICES_PER_DAY = 200
+  private readonly trialUse = new Map<string, number[]>()
+
+  /** True when this trial machine may open one more room. */
+  allowTrial(deviceId: string): boolean {
+    if (!deviceId || deviceId.length < 8) return false
+
+    const now = Date.now()
+    const day = 24 * 60 * 60 * 1000
+    const fresh = (times: number[]) => times.filter(t => now - t < day)
+
+    for (const [id, times] of this.trialUse) {
+      const kept = fresh(times)
+      if (kept.length === 0) this.trialUse.delete(id)
+      else this.trialUse.set(id, kept)
+    }
+
+    const mine = fresh(this.trialUse.get(deviceId) ?? [])
+    if (mine.length >= CallService.TRIAL_ROOMS_PER_DAY) return false
+    // A new machine turning up when the day's roster is already full is
+    // refused; one already on it is not, or a service in progress could be
+    // stopped by somebody else's traffic.
+    if (!this.trialUse.has(deviceId) && this.trialUse.size >= CallService.TRIAL_DEVICES_PER_DAY) {
+      return false
+    }
+
+    mine.push(now)
+    this.trialUse.set(deviceId, mine)
+    return true
+  }
+
+  /**
    * Drop a guest.
    *
    * A guest who has already left is not an error: the operator asked for

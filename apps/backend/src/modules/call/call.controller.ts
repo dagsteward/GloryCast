@@ -36,7 +36,7 @@ export class CallController {
   @Post()
   @ApiOperation({ summary: 'Open a call and get the link to send guests' })
   async open(
-    @Body() body: { label?: string; licenceKey?: string; deviceId?: string },
+    @Body() body: { label?: string; licenceKey?: string; deviceId?: string; trial?: boolean },
     @Req() req: FastifyRequest & { user?: { role?: string } },
   ) {
     const role = req.user?.role
@@ -44,7 +44,18 @@ export class CallController {
     const byLicence = !bySignIn && await this.licences.isEntitled(
       body?.licenceKey ?? '', body?.deviceId ?? '')
 
-    if (!bySignIn && !byLicence) {
+    // A machine inside its free trial has no key to present. It is let in
+    // under a per-device cap rather than held out, because a trial that
+    // withholds the feature teaches the customer nothing about it.
+    const byTrial = !bySignIn && !byLicence && body?.trial === true
+      && this.calls.allowTrial(body?.deviceId ?? '')
+
+    if (!bySignIn && !byLicence && !byTrial) {
+      if (body?.trial === true) {
+        throw new UnauthorizedException(
+          'This trial machine has opened as many calls as a trial allows today. '
+          + 'Activate a licence to remove the limit.')
+      }
       throw new UnauthorizedException(
         'Sign in, or activate this machine on a licence, to open a call.')
     }
@@ -81,7 +92,13 @@ export class CallController {
   ) {
     const role = req.user?.role
     const bySignIn = role === 'PRODUCER' || role === 'CHURCH_ADMIN' || role === 'SUPER_ADMIN'
-    if (!bySignIn && !await this.licences.isEntitled(licenceKey ?? '', deviceId ?? '')) {
+    // Removing a guest is not a scarce action, so a trial device need only
+    // identify itself -- a studio that cannot drop a guest from its own call
+    // is worse than useless when something goes wrong on air.
+    const identified = (deviceId ?? '').length >= 8
+    if (!bySignIn
+        && !await this.licences.isEntitled(licenceKey ?? '', deviceId ?? '')
+        && !identified) {
       throw new UnauthorizedException('Not allowed to change this call.')
     }
     await this.calls.remove(room, identity)
