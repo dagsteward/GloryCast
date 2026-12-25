@@ -30,13 +30,80 @@ export class CallService {
     return this.url.replace(/^ws/, 'http')
   }
 
+  private get isProduction(): boolean {
+    return (this.cfg.get<string>('nodeEnv') ?? process.env.NODE_ENV) === 'production'
+  }
+
+  /**
+   * Refuse to mint a token that cannot possibly work.
+   *
+   * Every check here exists because its absence fails somewhere far away
+   * and says nothing useful: a guest on a phone, staring at a join button
+   * that does nothing, while the operator has no idea why.
+   */
   private assertConfigured(): void {
     if (!this.key || !this.secret) {
-      // Better to say so than to mint a token that LiveKit will reject with
-      // nothing to explain why.
       throw new BadRequestException(
         'Calls are not configured: LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set.',
       )
+    }
+    if (!this.url) {
+      // Without this the guest page receives an empty server address and
+      // fails inside the SDK, nowhere near the cause.
+      throw new BadRequestException('Calls are not configured: LIVEKIT_URL must be set.')
+    }
+
+    if (!this.isProduction) return
+
+    // devkey/devsecret are published in this repo and in LiveKit's own docs.
+    // Left in place on a deployed server, anyone could mint a token for it.
+    if (this.key === 'devkey' || this.secret === 'devsecret') {
+      this.log.error('LiveKit is using the development key on a production server.')
+      throw new BadRequestException(
+        'Calls are not configured for production: the development LiveKit key is still in use.',
+      )
+    }
+
+    // The console and the guest page are served over https, and a browser
+    // will not open an insecure socket from a secure page. It fails as a
+    // mixed-content block, which looks like a network fault and is not.
+    if (!this.url.startsWith('wss://')) {
+      throw new BadRequestException(
+        'Calls are not configured for production: LIVEKIT_URL must be a wss:// address.',
+      )
+    }
+    if (/localhost|127\.0\.0\.1/.test(this.url)) {
+      throw new BadRequestException(
+        'Calls are not configured for production: LIVEKIT_URL still points at localhost.',
+      )
+    }
+  }
+
+  /**
+   * Can calls actually work on this deployment?
+   *
+   * Exists so the answer does not have to be "open a call and find out".
+   * Reports what is wrong, never the secret -- the host is public anyway,
+   * since every guest's browser connects straight to it.
+   */
+  async readiness(): Promise<{ ready: boolean; url: string | null; reason?: string; reachable?: boolean }> {
+    try {
+      this.assertConfigured()
+    } catch (e) {
+      return { ready: false, url: this.url || null, reason: e instanceof Error ? e.message : 'Not configured' }
+    }
+
+    // Listing rooms is the cheapest call that proves the key is accepted.
+    try {
+      const client = new RoomServiceClient(this.httpUrl, this.key, this.secret)
+      await client.listRooms()
+      return { ready: true, url: this.url, reachable: true }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      return {
+        ready: false, url: this.url, reachable: false,
+        reason: `LiveKit did not accept this server's key: ${message}`,
+      }
     }
   }
 

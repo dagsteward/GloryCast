@@ -70,6 +70,20 @@ export class CallController {
     }
   }
 
+  /**
+   * Is this deployment able to run calls at all?
+   *
+   * Public and deliberately dull: it answers yes or no and names what is
+   * missing. Checking after a deploy should not require a licence, a
+   * guest, or a phone.
+   */
+  @Public()
+  @Get('health')
+  @ApiOperation({ summary: 'Whether calls are configured and LiveKit is reachable' })
+  health() {
+    return this.calls.readiness()
+  }
+
   @Get(':room/participants')
   @ApiOperation({ summary: 'Who is in the call' })
   participants(@Param('room') room: string) {

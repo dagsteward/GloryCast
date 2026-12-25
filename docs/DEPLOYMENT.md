@@ -6,10 +6,17 @@ Three pieces, deployed differently:
 |---|---|---|
 | API (`apps/backend`) | Railway | Long-lived HTTP service |
 | Database | Supabase Postgres | Managed, with pooling and backups |
+| Remote guests | LiveKit Cloud | Needs TURN servers in several regions |
 | Desktop app | Installer via GitHub Releases | Native binary; needs the operator's GPU and devices |
 
-Video never touches your infrastructure. The desktop app pushes RTMP **directly**
-to YouTube/Facebook, so adding churches costs you no bandwidth.
+Your **outgoing** video never touches your infrastructure. The desktop app pushes
+RTMP **directly** to YouTube/Facebook, so adding churches costs you no bandwidth.
+
+Remote guests are the one exception, and only on the way **in**: a guest's camera
+has to reach the operator's machine somehow, and a browser cannot be dialled
+directly. That traffic goes through LiveKit, and it is per-guest-minute rather
+than per-viewer — a service with 2,000 watching and two remote speakers pays for
+the two.
 
 ---
 
@@ -121,6 +128,13 @@ JWT_REFRESH_SECRET=...  # 32+ random chars, different
 LICENSE_PRIVATE_KEY=... # full PEM including BEGIN/END lines
 PADDLE_WEBHOOK_SECRET=...
 CORS_ORIGINS=https://glorycast.ai
+
+# Remote guests — see section 4. Omit these and calls refuse to start,
+# which is deliberate: the alternative is a guest who cannot join and
+# nothing anywhere saying why.
+LIVEKIT_URL=wss://<your-project>.livekit.cloud
+LIVEKIT_API_KEY=...
+LIVEKIT_API_SECRET=...
 ```
 
 `PORT` is injected by Railway; the app already reads it and binds `0.0.0.0`.
@@ -132,7 +146,66 @@ Health check: `/api/v1/health`.
 
 ---
 
-## 4. Paddle
+## 4. LiveKit Cloud — remote guests
+
+Guests join a call from a browser with nothing to install. That needs a media
+server with TURN relays, because a guest on a corporate or hotel network cannot
+be reached directly and a plain peer connection simply fails there.
+
+**Use LiveKit Cloud rather than self-hosting.** The server part is easy; the TURN
+estate is not. Self-hosted, the guests who fail are exactly the ones on locked-down
+networks, it will work in your own office, and you will find out on a Sunday.
+
+1. Create a project at <https://cloud.livekit.io>.
+2. Copy the **project URL** and an **API key / secret** pair.
+3. Add to Railway:
+
+```
+LIVEKIT_URL=wss://<your-project>.livekit.cloud
+LIVEKIT_API_KEY=...
+LIVEKIT_API_SECRET=...
+```
+
+`LIVEKIT_URL` **must** be `wss://`, not `ws://`. The console and the guest page
+are served over https, and a browser refuses to open an insecure socket from a
+secure page. It fails as a mixed-content block, which reads like a network fault
+and is not one.
+
+**Do not leave the development key in place.** `devkey` / `devsecret` are written
+in this repo and in LiveKit's own documentation, so on a deployed server anyone
+could mint a token for your project. The API refuses to issue tokens when
+`NODE_ENV=production` and either the development key, a `ws://` address or a
+localhost address is still configured — it would rather fail loudly at setup than
+quietly at a service.
+
+### Check it before you need it
+
+```
+curl https://<your-api>/api/v1/calls/health
+```
+
+`{"ready":true,...}` means the key was accepted and the server answered. Anything
+else names what is wrong. It needs no licence and no guest, so it is worth running
+straight after a deploy rather than discovering the answer from a speaker who
+cannot join.
+
+### Cost, roughly
+
+LiveKit Cloud bills per participant-minute, with a free tier that covers testing.
+Only guests and the studio's own connection count — the congregation watches on
+YouTube or Facebook and never touches it. A one-hour service with two remote
+speakers is about three participant-hours.
+
+### Self-hosting instead
+
+`infrastructure/docker/docker-compose.yml` runs LiveKit locally and is what
+development uses. If you deploy it yourself you will also need a TURN server with
+a public address and open UDP, and certificates for `wss://`. It is a real piece
+of operations work, and it is why the recommendation above is what it is.
+
+---
+
+## 5. Paddle
 
 1. Create the annual subscription product.
 2. Webhook → `https://<your-app>.up.railway.app/api/v1/licence/webhook/paddle`
@@ -145,7 +218,7 @@ Optional `custom_data`: `seats` (default 2), `termDays` (default 365).
 
 ---
 
-## 5. Desktop build
+## 6. Desktop build
 
 Point the installer at production at build time:
 
@@ -167,3 +240,6 @@ Content-Security-Policy. Building without it produces an installer that calls
   A customer would pay and receive nothing. Needs Resend or Postmark wiring in.
 - **A live test.** The endpoints compile and the crypto is verified, but no
   request has hit a real database yet.
+- **A LiveKit Cloud project.** Remote guests work end to end against a LiveKit
+  server, but nothing is provisioned in production yet. Until section 4 is done,
+  `calls/health` reports not ready and Open a call refuses.
