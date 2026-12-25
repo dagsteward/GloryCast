@@ -99,6 +99,38 @@ if (migrate.status !== 0) {
 
 log('migrations applied')
 
+// ── First-run seed ──────────────────────────────────────────────────────────
+// A freshly provisioned database has the right shape and nothing in it, so
+// every sign-in fails and the Bible pages are empty. Seeding here means a new
+// environment comes up usable instead of needing a console session that is
+// easy to forget — which is how a database can look deployed and be useless.
+//
+// Guarded on the database being empty rather than on an env flag: the guard
+// cannot be left switched on by accident, and the seed is skipped on every
+// ordinary deploy without costing anything. The seed itself only upserts, so
+// a re-run would be harmless anyway; this just avoids the minutes it spends
+// writing tens of thousands of verses.
+const check = spawnSync('node', ['scripts/is-seeded.mjs'], {
+  encoding: 'utf8',
+  shell: process.platform === 'win32',
+})
+const verdict = (check.stdout ?? '').trim()
+
+if (verdict === 'empty') {
+  log('database is empty — seeding…')
+  const seeded = spawnSync('npx', ['prisma', 'db', 'seed'], {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  })
+  // A failed seed is not fatal: an empty but structurally correct database is
+  // better than refusing to start, and the seed can still be run by hand.
+  log(seeded.status === 0 ? 'seed complete' : 'seed failed — starting anyway')
+} else if (verdict === 'seeded') {
+  log('database already has data — skipping seed')
+} else {
+  log('could not tell whether the database is seeded — skipping seed')
+}
+
 // ── Application ─────────────────────────────────────────────────────────────
 log(`starting API on port ${process.env.PORT ?? 3001}…`)
 
