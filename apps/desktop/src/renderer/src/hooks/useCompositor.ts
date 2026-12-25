@@ -158,8 +158,11 @@ function baseLayers(
 
   const out: Layer[] = []
   if (fit === 'blur') {
+    // Deliberately NOT given the transform. The backdrop's whole job is to
+    // fill the frame, so shrinking it with the picture would reintroduce
+    // the black edges it exists to remove, and moving it would drag the
+    // fill away from the side that needs it most.
     out.push(createLayer(`${id}-bg`, sourceId, {
-      ...(rect ? { rect } : {}),
       fit: 'cover',
       blur: 0.03,
       color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },

@@ -75,5 +75,44 @@ ok('nor blown up past four frames',                     clampT(C, { scale: 99 })
 ok('but it may be pushed part-way out of frame',        clampT(C, { x: 1.5 }).x === 1.5);
 ok('and not sent somewhere unreachable',                clampT(C, { x: 50 }).x === 2);
 
+// ── The blur backdrop ────────────────────────────────────────────────────
+// Mirrors baseLayers in useCompositor.ts.
+const baseLayers = (fit, t) => {
+  const moved = t && (t.scale !== 1 || t.x !== 0 || t.y !== 0);
+  const rect = moved
+    ? { x: (1 - t.scale) / 2 + t.x, y: (1 - t.scale) / 2 + t.y, width: t.scale, height: t.scale }
+    : undefined;
+  const out = [];
+  if (fit === 'blur') out.push({ id: 'bg', fit: 'cover', blur: 0.03 });
+  out.push({ id: 'base', ...(rect ? { rect } : {}), fit: fit === 'blur' ? 'contain' : fit });
+  return out;
+};
+
+const moved9 = baseLayers('blur', { x: 0.2, y: -0.1, scale: 0.5 });
+ok('a moved source still gets a full-frame backdrop',
+   moved9[0].id === 'bg' && moved9[0].rect === undefined, moved9[0]);
+ok('and the picture in front of it is the thing that moves',
+   moved9[1].rect && Math.abs(moved9[1].rect.width - 0.5) < 1e-9, moved9[1]);
+ok('the backdrop covers, so it leaves no bars of its own',
+   moved9[0].fit === 'cover' && moved9[0].blur > 0, moved9[0]);
+ok('without blur there is no backdrop at all',
+   baseLayers('contain', null).length === 1);
+
+// ── The graphics design frame ────────────────────────────────────────────
+const gScale = (w, h) => Math.sqrt((w / 1920) * (h / 1080));
+ok('16:9 graphics are untouched', Math.abs(gScale(1920, 1080) - 1) < 1e-9, gScale(1920, 1080));
+ok('720p is untouched too',       Math.abs(gScale(1280, 720) - (1280/1920)) < 1e-9);
+const v = gScale(1080, 1920);
+// 9:16 has the same pixel count as 16:9, so the geometric mean lands on 1 —
+// a graphic is drawn at its authored size rather than shrunk to 56%.
+ok('a 9:16 graphic is drawn at its authored size', Math.abs(v - 1) < 1e-9, +v.toFixed(4));
+const lift = v / (1080 / 1920);
+ok('which lifts it well clear of width-only scaling', lift > 1.7 && lift < 1.8, +lift.toFixed(3));
+console.log(`      a 9:16 graphic is ${lift.toFixed(2)}x what width-only scaling gave`);
+// It must not run away on a frame that is tall AND large.
+ok('a 4K vertical frame stays sane', gScale(2160, 3840) < 2.1, +gScale(2160, 3840).toFixed(3));
+ok('the vertical design frame is 1080 x 1920',
+   Math.abs(1080 / v - 1080) < 1 && Math.abs(1920 / v - 1920) < 1, [1080/v, 1920/v]);
+
 console.log(fail === 0 ? '\nAll checks passed.' : `\n${fail} failed.`);
 process.exit(fail ? 1 : 0);

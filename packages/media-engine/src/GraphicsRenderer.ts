@@ -147,9 +147,31 @@ export class GraphicsRenderer {
   private raf = 0
   private running = false
 
-  /** Design-frame height for this canvas: 1080 at 16:9, 3413 at 9:16. */
+  /**
+   * How design units map to pixels on this canvas.
+   *
+   * Scaling by width alone is what a 16:9 frame wants, but on 9:16 it made
+   * every graphic a sliver: measured, a name strap held the same 27.4% of
+   * the width and fell from 12.4% of the frame's height to 3.9%, which on a
+   * phone reads as something lost in the picture rather than part of it.
+   * Scaling by height alone overcorrects just as badly the other way.
+   *
+   * The geometric mean of the two is exactly 1 at 16:9, so nothing that
+   * already works changes, and it lifts a 9:16 graphic by about 1.8x --
+   * close to what the vertical platforms use themselves.
+   */
+  private get scale(): number {
+    return Math.sqrt((this.canvas.width / W) * (this.canvas.height / H))
+  }
+
+  /** Design-frame width for this canvas: 1920 at 16:9, 1080 at 9:16. */
+  private get frameW(): number {
+    return this.canvas.width / this.scale
+  }
+
+  /** Design-frame height for this canvas: 1080 at 16:9, 1920 at 9:16. */
   private get frameH(): number {
-    return W * (this.canvas.height / this.canvas.width)
+    return this.canvas.height / this.scale
   }
 
   constructor(width = W, height = H) {
@@ -262,12 +284,12 @@ export class GraphicsRenderer {
     // Author against 1920x1080 regardless of the real backing size.
     ctx.save()
     // Uniform, not per-axis: scaling x and y differently stretches text.
-    const k = this.canvas.width / W
+    const k = this.scale
     ctx.scale(k, k)
     // Applied once here rather than inside each draw, so every kind honours
     // it and none can forget to.
     if (this.def.offsetX || this.def.offsetY) {
-      ctx.translate((this.def.offsetX ?? 0) * W, (this.def.offsetY ?? 0) * this.frameH)
+      ctx.translate((this.def.offsetX ?? 0) * this.frameW, (this.def.offsetY ?? 0) * this.frameH)
     }
 
     const theme = GRAPHIC_THEMES[this.def.theme ?? 'amethyst'] ?? GRAPHIC_THEMES.amethyst
@@ -307,9 +329,9 @@ export class GraphicsRenderer {
       // Full-width band — the news register.
       const h = def.secondary ? 142 : 104
       ctx.fillStyle = theme.panel
-      ctx.fillRect(0, y, W, h)
+      ctx.fillRect(0, y, this.frameW, h)
       ctx.fillStyle = theme.accent
-      ctx.fillRect(0, y, W * clamp01(reveal * 1.15), 6)
+      ctx.fillRect(0, y, this.frameW * clamp01(reveal * 1.15), 6)
 
       ctx.fillStyle = theme.text
       ctx.font = `700 54px ${FONT}`
@@ -407,9 +429,9 @@ export class GraphicsRenderer {
     ctx.translate(0, (1 - reveal) * barH)
 
     ctx.fillStyle = theme.panel
-    ctx.fillRect(0, y, W, barH)
+    ctx.fillRect(0, y, this.frameW, barH)
     ctx.fillStyle = theme.accent
-    ctx.fillRect(0, y, W, 4)
+    ctx.fillRect(0, y, this.frameW, 4)
 
     // Label block on the left, text scrolling behind it.
     const label = 'NOTICES'
@@ -418,7 +440,7 @@ export class GraphicsRenderer {
 
     ctx.save()
     ctx.beginPath()
-    ctx.rect(labelW, y, W - labelW, barH)
+    ctx.rect(labelW, y, this.frameW - labelW, barH)
     ctx.clip()
 
     ctx.font = `500 32px ${FONT}`
@@ -432,7 +454,7 @@ export class GraphicsRenderer {
     this.scroll = (this.scroll + (def.speed ?? 120) * dt) % span
 
     // Two copies so the loop has no visible seam.
-    let tx = W - this.scroll
+    let tx = this.frameW - this.scroll
     ctx.fillText(text, tx, y + barH / 2)
     ctx.fillText(text, tx + span, y + barH / 2)
     ctx.restore()
@@ -468,16 +490,16 @@ export class GraphicsRenderer {
     if (def.primary) {
       ctx.fillStyle = theme.textMuted
       ctx.font = `600 44px ${FONT}`
-      ctx.fillText(def.primary.toUpperCase(), W / 2, this.frameH / 2 - 120)
+      ctx.fillText(def.primary.toUpperCase(), this.frameW / 2, this.frameH / 2 - 120)
     }
 
     ctx.fillStyle = done ? theme.accentSoft : theme.text
     ctx.font = `800 ${done ? 140 : 210}px ${FONT}`
-    ctx.fillText(label, W / 2, this.frameH / 2 + (done ? 50 : 80))
+    ctx.fillText(label, this.frameW / 2, this.frameH / 2 + (done ? 50 : 80))
 
     ctx.fillStyle = theme.accent
     const barW = 260 * reveal
-    ctx.fillRect(W / 2 - barW / 2, this.frameH / 2 + 150, barW, 6)
+    ctx.fillRect(this.frameW / 2 - barW / 2, this.frameH / 2 + 150, barW, 6)
     ctx.restore()
   }
 
@@ -488,24 +510,24 @@ export class GraphicsRenderer {
     // the camera stays legible underneath.
     ctx.globalAlpha = reveal * 0.82
     ctx.fillStyle = theme.panel
-    ctx.fillRect(0, 0, W, this.frameH)
+    ctx.fillRect(0, 0, this.frameW, this.frameH)
 
     ctx.globalAlpha = reveal
     ctx.textAlign = 'center'
     ctx.fillStyle = theme.text
-    const size = fitOneLine(ctx, def.primary, W * 0.8, 136, FONT, 800)
+    const size = fitOneLine(ctx, def.primary, this.frameW * 0.8, 136, FONT, 800)
     ctx.font = `800 ${size}px ${FONT}`
-    ctx.fillText(def.primary, W / 2, this.frameH / 2 + (def.secondary ? 0 : size * 0.34))
+    ctx.fillText(def.primary, this.frameW / 2, this.frameH / 2 + (def.secondary ? 0 : size * 0.34))
 
     if (def.secondary) {
       ctx.fillStyle = theme.textMuted
       ctx.font = `500 46px ${FONT}`
-      ctx.fillText(def.secondary, W / 2, this.frameH / 2 + 86)
+      ctx.fillText(def.secondary, this.frameW / 2, this.frameH / 2 + 86)
     }
 
     ctx.fillStyle = theme.accent
     const barW = 200 * reveal
-    ctx.fillRect(W / 2 - barW / 2, this.frameH / 2 - size * 0.9, barW, 6)
+    ctx.fillRect(this.frameW / 2 - barW / 2, this.frameH / 2 - size * 0.9, barW, 6)
     ctx.restore()
   }
 
@@ -536,13 +558,13 @@ export class GraphicsRenderer {
     if (!img) return
 
     const { ctx } = this
-    const width = W * (def.size ?? 0.12)
+    const width = this.frameW * (def.size ?? 0.12)
     const height = width * (img.naturalHeight / img.naturalWidth)
 
     // Default to the top right, out of the way of lower thirds and of the
     // captions most platforms burn along the bottom. offsetX/offsetY move it.
     const margin = 56
-    const x = W - width - margin
+    const x = this.frameW - width - margin
     const y = margin
 
     ctx.save()
@@ -568,7 +590,7 @@ export class GraphicsRenderer {
     ctx.font = `700 26px ${FONT}`
     const w = ctx.measureText(def.primary).width + padX * 2 + 16
 
-    const x = W - w - 56
+    const x = this.frameW - w - 56
     roundRect(ctx, x, y, w, h, 8)
     ctx.fillStyle = theme.panel
     ctx.fill()
