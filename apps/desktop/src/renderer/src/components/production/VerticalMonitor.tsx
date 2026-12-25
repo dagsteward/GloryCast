@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Smartphone, RotateCcw, ZoomIn, Scissors, Loader2 } from 'lucide-react'
-import { getCompositor } from '../../hooks/useCompositor'
+import { getCompositor, ensureVerticalGraphics, disposeVerticalGraphics, getVerticalGraphics} from '../../hooks/useCompositor'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { useVerticalStore, VERTICAL_FEED, VERTICAL_SHAPES } from '../../stores/verticalStore'
 import { cn } from '../../lib/utils'
@@ -31,8 +31,15 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
   useEffect(() => {
     const c = getCompositor()
     if (!c) return
-    if (!enabled) { c.removeOutput(VERTICAL_FEED); return }
+    if (!enabled) {
+      c.removeOutput(VERTICAL_FEED)
+      disposeVerticalGraphics()
+      return
+    }
     c.addOutput(VERTICAL_FEED, shape.width, shape.height)
+    // Its own graphics canvas, at its own shape. Sharing programme's would
+    // crop a full-frame overlay to a third of its width.
+    ensureVerticalGraphics(shape.width, shape.height)
   }, [enabled, shape.width, shape.height])
 
   // Attach the feed's own surface. It is the real composed output, not a
@@ -94,6 +101,40 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
   }
   const up = () => { drag.current = null }
 
+  // ── Placing graphics on this feed ──────────────────────────────────────
+  // The automatic layout is a default, not a verdict: a strap that reads
+  // well over a wide stage shot can land on someone's face once the same
+  // show is framed for a phone, and only the operator can see that.
+  const { gfx, setGfx, resetGfx } = useVerticalStore()
+  const [gfxMode, setGfxMode] = useState(false)
+  const gfxDrag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+
+  // Push it at the feed's own graphics canvas, leaving the wide one alone.
+  useEffect(() => {
+    const r = getVerticalGraphics()
+    if (!r) return
+    r.placement = gfx
+    const live = r.current
+    if (live) r.show(live)
+  }, [gfx.x, gfx.y, gfx.scale, enabled])
+
+  const gDown = (e: React.PointerEvent) => {
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    gfxDrag.current = { x: e.clientX, y: e.clientY, ox: gfx.x, oy: gfx.y }
+  }
+  const gMove = (e: React.PointerEvent) => {
+    const d = gfxDrag.current
+    if (!d) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setGfx({ x: d.ox + (e.clientX - d.x) / r.width, y: d.oy + (e.clientY - d.y) / r.height })
+  }
+  const gUp = () => { gfxDrag.current = null }
+  const gWheel = (e: React.WheelEvent) => {
+    // Read the live value: a spin fires many events before React re-renders.
+    const live = useVerticalStore.getState().gfx
+    setGfx({ scale: live.scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06) })
+  }
+
   return (
     <div className={cn(
       'rounded-xl overflow-hidden border flex flex-col',
@@ -108,6 +149,17 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
             {enabled ? `${shape.width}×${shape.height}` : 'off'}
           </span>
         </span>
+        <div className="flex items-center gap-1.5">
+        {enabled && (
+          <button
+            onClick={() => setGfxMode(v => !v)}
+            title="Place graphics on this feed — drag to move, scroll to resize"
+            className={cn('text-[9px] px-1.5 py-0.5 rounded font-bold transition-colors',
+              gfxMode ? 'bg-emerald-500 text-white' : 'bg-white/5 text-white/45 hover:bg-white/10')}
+          >
+            GFX
+          </button>
+        )}
         <button
           onClick={() => setEnabled(!enabled)}
           className={cn(
@@ -117,6 +169,7 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
         >
           {enabled ? 'ON' : 'OFF'}
         </button>
+        </div>
       </div>
 
       {(
@@ -124,16 +177,24 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
         <div className="flex-1 flex flex-col gap-2 p-2 min-h-0">
           <div
             ref={frameRef}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={up}
-            onDoubleClick={() => programId && resetFraming(programId)}
-            title={programId ? 'Drag to frame · double-click to reset' : undefined}
+            onPointerDown={gfxMode ? gDown : down}
+            onPointerMove={gfxMode ? gMove : move}
+            onPointerUp={gfxMode ? gUp : up}
+            onPointerCancel={gfxMode ? gUp : up}
+            onWheel={gfxMode ? gWheel : undefined}
+            onDoubleClick={() => gfxMode ? resetGfx() : programId && resetFraming(programId)}
+            title={gfxMode
+              ? 'Drag to move the graphics · scroll to resize · double-click resets'
+              : programId ? 'Drag to frame · double-click to reset' : undefined}
             className="relative mx-auto bg-black rounded-lg overflow-hidden touch-none cursor-grab active:cursor-grabbing"
             style={monitorFrame(shape.width / shape.height, '32vh')}
           >
             <div ref={hostRef} className="absolute inset-0" />
+            {gfxMode && (
+              <span className="absolute bottom-1 right-1.5 text-[9px] text-emerald-300 pointer-events-none font-mono whitespace-nowrap bg-black/55 px-1 rounded">
+                GFX {Math.round(gfx.scale * 100)}%
+              </span>
+            )}
             {!programId && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <span className="text-[10px] text-white/30">No Program</span>

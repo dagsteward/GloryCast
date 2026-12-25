@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { GraphicDef } from '@glorycast/media-engine'
-import { getGraphicsRenderer } from '../hooks/useCompositor'
+import { getGraphicsRenderers } from '../hooks/useCompositor'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // graphicsStore — what is on the broadcast graphics layer right now.
@@ -93,19 +93,19 @@ export const useGraphicsStore = create<GraphicsState>((set, get) => ({
   presets: loadPresets(),
 
   show: (def) => {
-    getGraphicsRenderer()?.show(def)
+    for (const r of getGraphicsRenderers()) r.show(def)
     set({ live: def })
   },
 
   /** Animate off air. The renderer clears itself once the exit finishes. */
   hide: () => {
-    getGraphicsRenderer()?.hide()
+    for (const r of getGraphicsRenderers()) r.hide()
     set({ live: null })
   },
 
   /** Immediate removal, no animation — the panic button. */
   clear: () => {
-    getGraphicsRenderer()?.clear()
+    for (const r of getGraphicsRenderers()) r.clear()
     set({ live: null })
   },
 
@@ -131,7 +131,7 @@ export const useGraphicsStore = create<GraphicsState>((set, get) => ({
     if (isLive) {
       // Same kind, so the renderer updates in place rather than animating
       // off and back on — the correction should not look like a new graphic.
-      getGraphicsRenderer()?.show(def)
+      for (const r of getGraphicsRenderers()) r.show(def)
       return { presets, live: def }
     }
     return { presets }
@@ -142,7 +142,7 @@ export const useGraphicsStore = create<GraphicsState>((set, get) => ({
     const def = { ...s.live, offsetX, offsetY }
     // Same kind, so this updates in place rather than re-animating — the
     // graphic has to follow the pointer, not flash on every move.
-    getGraphicsRenderer()?.show(def)
+    for (const r of getGraphicsRenderers()) r.show(def)
 
     // Write it back to the slot it came from, matched on what identifies a
     // graphic to the operator rather than on position, which is the thing

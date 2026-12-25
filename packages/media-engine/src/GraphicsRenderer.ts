@@ -139,6 +139,18 @@ export class GraphicsRenderer {
   private ctx: CanvasRenderingContext2D
 
   private def: GraphicDef | null = null
+
+  /**
+   * A placement for this canvas alone, on top of whatever the graphic
+   * carries.
+   *
+   * The automatic layout is a default, not a verdict: a strap that sits
+   * well over a wide stage shot can land on a face once the same show is
+   * framed for a phone, and only the operator can see that. Held per
+   * renderer rather than on the graphic, so moving it on the vertical feed
+   * leaves the wide one where it was.
+   */
+  placement: { x: number; y: number; scale: number } = { x: 0, y: 0, scale: 1 }
   private phase: Phase = 'hidden'
   private phaseStart = 0
   /** Ticker scroll offset in design pixels; persists across frames. */
@@ -290,6 +302,17 @@ export class GraphicsRenderer {
     // it and none can forget to.
     if (this.def.offsetX || this.def.offsetY) {
       ctx.translate((this.def.offsetX ?? 0) * this.frameW, (this.def.offsetY ?? 0) * this.frameH)
+    }
+    // This canvas's own placement, applied after the graphic's own offset
+    // so the two compose rather than fight.
+    const pl = this.placement
+    if (pl.x || pl.y) ctx.translate(pl.x * this.frameW, pl.y * this.frameH)
+    if (pl.scale !== 1) {
+      // About the frame's centre, so a graphic grows into the picture
+      // instead of walking off the top-left corner.
+      ctx.translate(this.frameW / 2, this.frameH / 2)
+      ctx.scale(pl.scale, pl.scale)
+      ctx.translate(-this.frameW / 2, -this.frameH / 2)
     }
 
     const theme = GRAPHIC_THEMES[this.def.theme ?? 'amethyst'] ?? GRAPHIC_THEMES.amethyst

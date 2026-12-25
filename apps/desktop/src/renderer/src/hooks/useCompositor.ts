@@ -33,6 +33,16 @@ import { useGraphicsStore } from '../stores/graphicsStore'
 let _compositor: Compositor | null = null
 let _textRenderer: TextRenderer | null = null
 let _graphics: GraphicsRenderer | null = null
+/**
+ * A second graphics canvas, drawn at the vertical feed's own shape.
+ *
+ * Graphics are a full-frame overlay, so one canvas cannot serve two
+ * shapes: sampling a 16:9 graphics canvas into a 9:16 frame cover-crops it
+ * and cuts two thirds of the width off, which put "Be right back" on air
+ * as "e right bac". Drawing the same graphic twice, once per shape, is
+ * also what lets each one be laid out for the frame it lands in.
+ */
+let _graphicsVert: GraphicsRenderer | null = null
 
 /** Hidden <video> elements that turn MediaStreams into sampleable textures. */
 const _videos = new Map<string, HTMLVideoElement>()
@@ -47,11 +57,54 @@ const GRAPHIC_SOURCE_ID = '__graphic'
  * and either must be able to come and go without disturbing the other.
  */
 const GRAPHICS_SOURCE_ID = '__graphics'
+const GRAPHICS_VERT_ID = '__graphics_v'
 
 /** The animated graphics layer, for pages that drive it directly. */
 export function getGraphicsRenderer(): GraphicsRenderer | null {
   getCompositor()
   return _graphics
+}
+
+/**
+ * Every graphics canvas in play. Showing or hiding a graphic has to reach
+ * all of them, or a feed keeps whatever it had last.
+ */
+export function getGraphicsRenderers(): GraphicsRenderer[] {
+  getCompositor()
+  return [_graphics, _graphicsVert].filter(Boolean) as GraphicsRenderer[]
+}
+
+/** The vertical feed's graphics canvas, for placing it independently. */
+export function getVerticalGraphics(): GraphicsRenderer | null {
+  return _graphicsVert
+}
+
+/** Give the vertical feed a graphics canvas of its own shape. */
+export function ensureVerticalGraphics(width: number, height: number): void {
+  const c = getCompositor()
+  if (!_graphicsVert) {
+    _graphicsVert = new GraphicsRenderer(width, height)
+  } else if (_graphicsVert.canvas.width !== width || _graphicsVert.canvas.height !== height) {
+    _graphicsVert.canvas.width = width
+    _graphicsVert.canvas.height = height
+  }
+  c.registerSource(GRAPHICS_VERT_ID, _graphicsVert.canvas)
+  // Also when the feed is following programme: it draws programme's scene,
+  // transitions and all, but must not draw programme's graphics canvas.
+  c.setOutputSubstitute(VERTICAL_FEED, GRAPHICS_SOURCE_ID, GRAPHICS_VERT_ID)
+  // Resizing clears the canvas, and a feed switched on mid-show starts
+  // blank, so replay whatever is already up rather than waiting for the
+  // next graphic.
+  const live = _graphics?.current
+  if (live) _graphicsVert.show(live)
+}
+
+export function disposeVerticalGraphics(): void {
+  _compositor?.setOutputSubstitute(VERTICAL_FEED, GRAPHICS_SOURCE_ID, null)
+  if (!_graphicsVert) return
+  _graphicsVert.dispose()
+  _graphicsVert = null
+  _compositor?.unregisterSource(GRAPHICS_VERT_ID)
 }
 
 export interface ProgramGraphic {
@@ -223,7 +276,7 @@ export function buildVerticalScene(
   layers.push(...baseLayers('vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform))
 
   // Graphics are authored at frame size, so they are never refitted.
-  if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_SOURCE_ID))
+  if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_VERT_ID))
   return createScene('vertical', label, layers)
 }
 

@@ -51,6 +51,8 @@ interface VerticalState {
   /** A camera of this feed's own, or null to follow programme. */
   sourceId: string | null
   fit: VerticalFit
+  /** Where graphics sit on this feed, independent of the wide one. */
+  gfx: { x: number; y: number; scale: number }
   /** Per-source framing, so each shot is placed once and stays placed. */
   framing: Record<string, Framing>
   setEnabled: (v: boolean) => void
@@ -58,6 +60,8 @@ interface VerticalState {
   /** A source of this feed's own; null follows programme. */
   setSource: (id: string | null) => void
   setFit: (fit: VerticalFit) => void
+  setGfx: (g: Partial<{ x: number; y: number; scale: number }>) => void
+  resetGfx: () => void
   setFraming: (sourceId: string, f: Partial<Framing>) => void
   resetFraming: (sourceId: string) => void
 }
@@ -79,15 +83,19 @@ function load(): Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'sourceId
       // air black with no sign of why.
       sourceId: null,
       fit: ['fill', 'fit', 'blur'].includes(raw?.fit) ? raw.fit : 'blur',
+      gfx: typeof raw?.gfx === 'object' && raw.gfx
+        ? { x: +raw.gfx.x || 0, y: +raw.gfx.y || 0, scale: +raw.gfx.scale || 1 }
+        : { x: 0, y: 0, scale: 1 },
     }
   } catch {
-    return { enabled: false, shape: VERTICAL_SHAPES[0], framing: {}, sourceId: null, fit: 'blur' }
+    return { enabled: false, shape: VERTICAL_SHAPES[0], framing: {}, sourceId: null,
+             fit: 'blur', gfx: { x: 0, y: 0, scale: 1 } }
   }
 }
 
-function persist(s: Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'fit'>): void {
+function persist(s: Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'fit' | 'gfx'>): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ enabled: s.enabled, shape: s.shape, framing: s.framing, fit: s.fit }))
+    localStorage.setItem(KEY, JSON.stringify({ enabled: s.enabled, shape: s.shape, framing: s.framing, fit: s.fit, gfx: s.gfx }))
   } catch { /* a full quota must not stop a service */ }
 }
 
@@ -98,6 +106,22 @@ export const useVerticalStore = create<VerticalState>((set, get) => ({
   setShape: (shape) => { set({ shape }); persist({ ...get(), shape }) },
   setSource: (sourceId) => set({ sourceId }),
   setFit: (fit) => { set({ fit }); persist({ ...get(), fit }) },
+
+  setGfx: (g) => {
+    const cur = get().gfx
+    const gfx = {
+      x: Math.max(-1, Math.min(1, g.x ?? cur.x)),
+      y: Math.max(-1, Math.min(1, g.y ?? cur.y)),
+      // Half size to double: smaller is unreadable, larger overruns the frame.
+      scale: Math.max(0.5, Math.min(2, g.scale ?? cur.scale)),
+    }
+    set({ gfx }); persist({ ...get(), gfx })
+  },
+
+  resetGfx: () => {
+    const gfx = { x: 0, y: 0, scale: 1 }
+    set({ gfx }); persist({ ...get(), gfx })
+  },
 
   setFraming: (sourceId, f) => {
     const current = get().framing[sourceId] ?? { x: 0, y: 0, zoom: 1 }

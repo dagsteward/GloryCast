@@ -523,10 +523,13 @@ export class Compositor {
     for (const layer of scene.layers) {
       if (!layer.visible || layer.opacity <= 0) continue
 
-      const texture = this.textures.get(layer.sourceId)
+      // A feed may draw its own canvas in place of one the scene names.
+      const sourceId = out?.substitute.get(layer.sourceId) ?? layer.sourceId
+      const texture = this.textures.get(sourceId)
       if (!texture?.ready) continue
 
-      this.drawLayer(layer, texture, target, out)
+      this.drawLayer(sourceId === layer.sourceId ? layer : { ...layer, sourceId },
+        texture, target, out)
     }
   }
 
@@ -747,6 +750,7 @@ export class Compositor {
       fit: id === PRIMARY_OUTPUT ? null : 'cover',
       reframe: new Map(),
       scene: null,
+    substitute: new Map(),
       from: new RenderTarget(this.gl, width, height),
       to: new RenderTarget(this.gl, width, height),
     }
@@ -802,6 +806,14 @@ export class Compositor {
    * way a vertical feed loses nothing: cropping 9:16 out of a 16:9 camera
    * keeps under a third of its width, and no setting recovers that.
    */
+  /** Draw `toId` wherever this feed's scene asks for `fromId`. */
+  setOutputSubstitute(id: string, fromId: string, toId: string | null): void {
+    const out = this.outputs.get(id)
+    if (!out) return
+    if (toId) out.substitute.set(fromId, toId)
+    else out.substitute.delete(fromId)
+  }
+
   setOutputScene(id: string, scene: Scene | null): void {
     const out = this.outputs.get(id)
     if (out) out.scene = scene
@@ -1010,6 +1022,15 @@ interface OutputInternal extends ProgramOutput {
    * a vertical feed that is not changing.
    */
   scene: Scene | null
+  /**
+   * Sources this feed draws in place of another's.
+   *
+   * A full-frame overlay cannot be shared between shapes: sampling a 16:9
+   * graphics canvas into a 9:16 frame cover-crops it and cuts two thirds
+   * of the width away. The feed follows programme's scene, transitions and
+   * all, but swaps in a graphics canvas drawn at its own shape.
+   */
+  substitute: Map<string, string>
 }
 
 export function fitTextureRect(
