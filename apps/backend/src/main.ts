@@ -55,6 +55,15 @@ async function bootstrap() {
     decorateReply: false,
   })
 
+  // Marketing site at the root. Registered after /admin so the more specific
+  // prefix wins, and outside setGlobalPrefix() so it is reachable at / rather
+  // than /api/v1. Static files only — it touches no API surface.
+  await app.register(fastifyStatic as any, {
+    root: join(__dirname, '..', 'public', 'site'),
+    prefix: '/',
+    decorateReply: false,
+  })
+
   app.enableCors({
     origin: (origin, callback) => {
       // The packaged desktop app loads its renderer from file://, and pages
