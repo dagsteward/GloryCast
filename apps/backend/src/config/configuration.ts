@@ -16,7 +16,7 @@ export default () => ({
   },
 
   redis: {
-    url:      process.env.REDIS_URL      ?? 'redis://localhost:6379',
+    url:      process.env.REDIS_URL      ?? 'redis://localhost:6390',
     password: process.env.REDIS_PASSWORD ?? undefined,
   },
 
@@ -42,13 +42,13 @@ export default () => ({
 
   minio: {
     endpoint:    process.env.MINIO_ENDPOINT      ?? 'localhost',
-    port:        parseInt(process.env.MINIO_PORT ?? '9000', 10),
+    port:        parseInt(process.env.MINIO_PORT ?? '9020', 10),
     useSsl:      process.env.MINIO_USE_SSL === 'true',
     accessKey:   process.env.MINIO_ACCESS_KEY    ?? 'glorycast',
     secretKey:   process.env.MINIO_SECRET_KEY    ?? 'glorycast_secret',
     bucketMedia:       process.env.MINIO_BUCKET_MEDIA       ?? 'glorycast-media',
     bucketRecordings:  process.env.MINIO_BUCKET_RECORDINGS  ?? 'glorycast-recordings',
-    publicUrl:   process.env.MINIO_PUBLIC_URL    ?? 'http://localhost:9000',
+    publicUrl:   process.env.MINIO_PUBLIC_URL    ?? 'http://localhost:9020',
   },
 
   aiService: {
