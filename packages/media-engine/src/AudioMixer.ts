@@ -36,9 +36,12 @@ export interface ChannelState {
 
 /** Instantaneous level readings for one channel, in dBFS. */
 export interface ChannelLevels {
-  /** RMS level — what a VU meter shows. -Infinity when silent. */
+  /**
+   * RMS level in dBFS, floored at MIN_DB (-60). NOT a linear 0..1 amplitude:
+   * silence reads -60 and full scale reads 0.
+   */
   rms: number
-  /** Sample peak since the last read. */
+  /** Sample peak since the last read, in dBFS. Same scale as `rms`. */
   peak: number
   /** True if any sample hit full scale since the last read. */
   clipped: boolean

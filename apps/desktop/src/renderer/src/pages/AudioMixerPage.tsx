@@ -3,6 +3,8 @@ import { Mic, RotateCcw, Volume2, VolumeX, Headphones, AlertTriangle } from 'luc
 import { getAudioMixer } from '../hooks/useAudioMixer'
 import { useMediaEngine, getStream } from '../hooks/useMediaEngine'
 import { cn } from '../lib/utils'
+import { Knob } from '../components/audio/Knob'
+import { Meter } from '../components/audio/Meter'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Audio Mixer — the full desk.
@@ -27,27 +29,6 @@ interface Strip {
 
 const dbLabel = (gain: number) =>
   gain <= 0.001 ? '-∞' : `${(20 * Math.log10(gain)).toFixed(1)}`
-
-function EqKnob({ label, value, onChange }: {
-  label: string; value: number; onChange: (v: number) => void
-}) {
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <input
-        type="range" min={-12} max={12} step={0.5} value={value}
-        onChange={e => onChange(+e.target.value)}
-        className="w-full accent-purple-500"
-      />
-      <div className="flex items-baseline gap-1">
-        <span className="text-[9px] uppercase tracking-wider text-white/40">{label}</span>
-        <span className={cn('text-[9px] font-mono tabular-nums',
-          value === 0 ? 'text-white/30' : value > 0 ? 'text-emerald-400' : 'text-amber-400')}>
-          {value > 0 ? `+${value}` : value}
-        </span>
-      </div>
-    </div>
-  )
-}
 
 export function AudioMixerPage() {
   const sources = useMediaEngine(s => s.sources)
@@ -81,6 +62,8 @@ export function AudioMixerPage() {
         // Peak rather than RMS: on a live desk the operator is watching for
         // the transient that clips, which RMS smooths away.
         const next: Record<string, number> = {}
+        // l.peak is dBFS, not a linear amplitude. Passing it as linear is
+        // what made every meter read empty.
         for (const [id, l] of Object.entries(mixer.readLevels())) next[id] = l.peak
         next.__master = mixer.readMasterLevels().peak
         setLevels(next)
@@ -153,63 +136,76 @@ export function AudioMixerPage() {
             </p>
           </div>
         ) : (
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="flex gap-2 overflow-x-auto pb-2">
             {strips.map(strip => (
               <div key={strip.id}
-                className="shrink-0 w-[150px] rounded-xl bg-chrome border border-white/[0.06] p-3 flex flex-col gap-3">
+                className="shrink-0 w-[132px] rounded-xl bg-chrome border border-white/[0.07] p-2.5 flex flex-col gap-2.5">
 
-                <div className="min-w-0">
-                  <div title={strip.label} className="text-[12px] font-semibold text-white/85 truncate">
+                <div className="min-w-0 pb-2 border-b border-white/[0.06]">
+                  <div title={strip.label} className="text-[11.5px] font-semibold text-white/90 truncate leading-tight">
                     {strip.label}
                   </div>
-                  <div className="text-[9.5px] text-white/35">Input</div>
+                  <div className="text-[9px] text-white/35 uppercase tracking-wider mt-0.5">Input</div>
                 </div>
 
-                <div className="space-y-2 pb-2 border-b border-white/[0.06]">
-                  <EqKnob label="Hi"  value={strip.eq.high} onChange={v => setEq(strip.id, 'high', v)} />
-                  <EqKnob label="Mid" value={strip.eq.mid}  onChange={v => setEq(strip.id, 'mid', v)} />
-                  <EqKnob label="Low" value={strip.eq.low}  onChange={v => setEq(strip.id, 'low', v)} />
+                {/* EQ — fixed bands, not parametric. A volunteer needs "less
+                    boom, more clarity", not a frequency and a Q. */}
+                <div className="flex justify-between">
+                  {([
+                    ['low',  'Low',  '#38bdf8'],
+                    ['mid',  'Mid',  '#a855f7'],
+                    ['high', 'Hi',   '#f472b6'],
+                  ] as const).map(([band, label, color]) => (
+                    <Knob
+                      key={band}
+                      label={label}
+                      value={strip.eq[band]}
+                      min={-12} max={12} defaultValue={0}
+                      size={34} color={color} bipolar
+                      display={strip.eq[band] === 0 ? '0' : `${strip.eq[band] > 0 ? '+' : ''}${strip.eq[band].toFixed(0)}`}
+                      onChange={v => setEq(strip.id, band, Math.round(v * 2) / 2)}
+                    />
+                  ))}
                 </div>
 
-                <div className="flex flex-col items-center gap-1">
-                  <input
-                    type="range" min={-1} max={1} step={0.05} value={strip.pan}
-                    onChange={e => setPan(strip.id, +e.target.value)}
-                    className="w-full accent-cyan-500"
+                <div className="flex justify-center">
+                  <Knob
+                    label="Pan"
+                    value={strip.pan}
+                    min={-1} max={1} defaultValue={0}
+                    size={38} color="#22d3ee" bipolar
+                    display={strip.pan === 0 ? 'C'
+                      : strip.pan < 0 ? `L${Math.round(-strip.pan * 100)}`
+                      : `R${Math.round(strip.pan * 100)}`}
+                    onChange={v => setPan(strip.id, v)}
                   />
-                  <span className="text-[9px] uppercase tracking-wider text-white/40">
-                    {strip.pan === 0 ? 'Centre' : strip.pan < 0 ? `L${Math.round(-strip.pan * 100)}` : `R${Math.round(strip.pan * 100)}`}
-                  </span>
                 </div>
 
-                {/* Fader + meter */}
-                <div className="flex items-end justify-center gap-2 h-36">
+                <div className="flex items-end justify-center gap-1.5 pt-1">
                   <input
                     type="range" min={0} max={2} step={0.01} value={strip.gain}
                     onChange={e => setGain(strip.id, +e.target.value)}
-                    style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '18px', height: '144px' }}
+                    style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '16px', height: '150px' }}
                     className="accent-emerald-500"
+                    aria-label={`${strip.label} level`}
                   />
-                  <div className="w-2.5 h-full rounded-sm bg-well overflow-hidden flex flex-col-reverse">
-                    <div
-                      className="w-full bg-gradient-to-t from-emerald-500 via-yellow-400 to-red-500 transition-[height] duration-75"
-                      style={{ height: `${Math.min(100, (levels[strip.id] ?? 0) * 100)}%` }}
-                    />
-                  </div>
+                  <Meter db={levels[strip.id] ?? -60} height={150} width={9} scale />
                 </div>
 
-                <div className="text-center text-[10px] font-mono tabular-nums text-white/55">
+                <div className="text-center text-[10px] font-mono tabular-nums text-white/60">
                   {dbLabel(strip.gain)} dB
                 </div>
 
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => toggleMute(strip.id, !strip.muted)}
+                    title="Mute"
                     className={cn('flex-1 py-1.5 rounded-md text-[10px] font-bold transition-colors',
                       strip.muted ? 'bg-red-600 text-white' : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]')}
                   >{strip.muted ? <VolumeX size={11} className="mx-auto" /> : <Volume2 size={11} className="mx-auto" />}</button>
                   <button
                     onClick={() => toggleSolo(strip.id, !strip.soloed)}
+                    title="Solo"
                     className={cn('flex-1 py-1.5 rounded-md text-[10px] font-bold transition-colors',
                       strip.soloed ? 'bg-yellow-500 text-black' : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]')}
                   ><Headphones size={11} className="mx-auto" /></button>
@@ -223,29 +219,27 @@ export function AudioMixerPage() {
             ))}
 
             {/* Master */}
-            <div className="shrink-0 w-[150px] rounded-xl bg-purple-600/10 border border-purple-500/25 p-3 flex flex-col gap-3">
-              <div>
-                <div className="text-[12px] font-semibold text-purple-200">Master</div>
-                <div className="text-[9.5px] text-purple-300/60">To encoder</div>
+            <div className="shrink-0 w-[132px] rounded-xl bg-purple-600/10 border border-purple-500/30 p-2.5 flex flex-col gap-2.5">
+              <div className="pb-2 border-b border-purple-500/15">
+                <div className="text-[11.5px] font-semibold text-purple-200 leading-tight">Master</div>
+                <div className="text-[9px] text-purple-300/55 uppercase tracking-wider mt-0.5">To encoder</div>
               </div>
 
-              <p className="text-[9.5px] text-white/35 leading-relaxed border-b border-white/[0.06] pb-2">
-                A limiter sits on this bus to stop the stream clipping on a sudden peak.
+              <p className="text-[9px] text-white/30 leading-relaxed">
+                A limiter sits on this bus so a sudden peak cannot clip the stream.
               </p>
 
-              <div className="flex items-end justify-center gap-2 h-36 mt-auto">
+              <div className="flex items-end justify-center gap-1.5 mt-auto pt-1">
                 <input
                   type="range" min={0} max={2} step={0.01} value={masterGain}
                   onChange={e => { ensureRunning(); const v = +e.target.value; mixer?.setMasterGain(v); setMasterGain(v) }}
-                  style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '18px', height: '144px' }}
+                  style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '16px', height: '150px' }}
                   className="accent-purple-500"
+                  aria-label="Master level"
                 />
-                <div className="w-2.5 h-full rounded-sm bg-well overflow-hidden flex flex-col-reverse">
-                  <div
-                    className="w-full bg-gradient-to-t from-purple-500 via-yellow-400 to-red-500 transition-[height] duration-75"
-                    style={{ height: `${Math.min(100, (levels.__master ?? 0) * 100)}%` }}
-                  />
-                </div>
+                {/* Stereo on the master: a channel that has gone one-sided is
+                    only visible against the other leg. */}
+                <Meter db={levels.__master ?? -60} height={150} width={9} scale stereo />
               </div>
 
               <div className="text-center text-[10px] font-mono tabular-nums text-purple-200/80">

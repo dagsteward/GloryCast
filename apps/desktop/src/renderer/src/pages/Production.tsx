@@ -20,6 +20,8 @@ import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { cn } from '../lib/utils'
+import { Knob } from '../components/audio/Knob'
+import { Meter } from '../components/audio/Meter'
 
 // Canonical 66-book names for reference lookup (matches bundled Bible keys).
 const BIBLE_BOOKS = [
@@ -1069,7 +1071,8 @@ function AudioMixer() {
           const isMaster = ch === null
           const id = ch?.id ?? '__master'
           const gain = isMaster ? master : ch!.gain
-          const level = levels[id] ?? 0
+          // dBFS, floored at -60 — not a linear amplitude.
+          const level = levels[id] ?? -60
           return (
           <div key={id} className={cn('flex flex-col items-center gap-1 px-1.5 py-1 rounded-lg shrink-0 w-[58px]',
             isMaster ? 'bg-purple-600/10 border border-purple-500/25' : 'bg-white/[0.02]')}>
@@ -1081,12 +1084,18 @@ function AudioMixer() {
             </div>
 
             {/* Pan. Master has no pan — it is the bus everything sums into. */}
-            <div className="relative w-7 h-7 rounded-full bg-chrome border border-white/10">
-              {!isMaster && (
-                <div className="absolute left-1/2 top-1 w-0.5 h-2.5 bg-purple-400 origin-bottom rounded-full"
-                  style={{ transform: `translateX(-50%) rotate(${ch!.pan * 135}deg)` }} />
-              )}
-            </div>
+            {isMaster ? <div className="h-[46px]" /> : (
+              <Knob
+                label="Pan"
+                value={ch!.pan}
+                min={-1} max={1} defaultValue={0}
+                size={30} color="#22d3ee" bipolar
+                display={ch!.pan === 0 ? 'C'
+                  : ch!.pan < 0 ? `L${Math.round(-ch!.pan * 100)}`
+                  : `R${Math.round(ch!.pan * 100)}`}
+                onChange={v => { ensureRunning(); mixer?.setPan(ch!.id, v); sync() }}
+              />
+            )}
 
             <div className="flex items-end gap-1 h-[78px] mt-1">
               <input
@@ -1102,10 +1111,7 @@ function AudioMixer() {
               />
               {/* Real signal level, not the fader position — the old meter
                   mirrored the slider, so it moved whether or not audio flowed. */}
-              <div className="w-2 h-full rounded-sm bg-well overflow-hidden flex flex-col-reverse">
-                <div className="w-full bg-gradient-to-t from-emerald-500 via-yellow-400 to-red-500 transition-[height] duration-75"
-                  style={{ height: `${Math.min(100, level * 100)}%` }} />
-              </div>
+              <Meter db={level} height={78} width={8} stereo={isMaster} />
             </div>
 
             <div className="text-[8px] font-mono text-white/60">{dbOf(gain)}</div>
