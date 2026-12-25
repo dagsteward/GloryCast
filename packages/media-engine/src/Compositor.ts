@@ -469,12 +469,12 @@ export class Compositor {
 
   /** Compose one feed at its own shape and copy it to its own surface. */
   private renderOutput(out: OutputInternal, progress: number): void {
-    this.drawScene(this.programScene, out.from)
+    this.drawScene(this.programScene, out.from, out)
 
     if (!this.transition) {
       this.present(out.from, out)
     } else {
-      this.drawScene(this.transition.incoming, out.to)
+      this.drawScene(this.transition.incoming, out.to, out)
       this.presentBlend(this.transition.spec, progress, out)
     }
 
@@ -496,7 +496,7 @@ export class Compositor {
   }
 
   /** Render one scene's layer stack into `target`. */
-  private drawScene(scene: Scene | null, target: RenderTarget): void {
+  private drawScene(scene: Scene | null, target: RenderTarget, out?: OutputInternal): void {
     const gl = this.gl
     target.bind()
     gl.clearColor(0, 0, 0, 1)
@@ -512,22 +512,26 @@ export class Compositor {
       const texture = this.textures.get(layer.sourceId)
       if (!texture?.ready) continue
 
-      this.drawLayer(layer, texture, target)
+      this.drawLayer(layer, texture, target, out)
     }
   }
 
-  private drawLayer(layer: Layer, texture: SourceTexture, target: RenderTarget): void {
+  private drawLayer(layer: Layer, texture: SourceTexture, target: RenderTarget, out?: OutputInternal): void {
     const p = this.layerProgram
     const rect = layer.rect
 
     p.setVec4('u_rect', rect.x, rect.y, rect.width, rect.height)
 
+    // Graphics and scripture are authored at frame size and are already
+    // marked 'stretch'; only real camera and clip layers get refitted.
+    const fit = out?.fit && layer.fit !== 'stretch' ? out.fit : layer.fit
     const texRect = fitTextureRect(
-      layer.fit,
+      fit,
       texture.width,
       texture.height,
       rect.width * target.width,
       rect.height * target.height,
+      out?.reframe.get(layer.sourceId) ?? NO_REFRAME,
     )
     p.setVec4('u_texRect', texRect.x, texRect.y, texRect.width, texRect.height)
 
@@ -712,6 +716,10 @@ export class Compositor {
 
     const out: OutputInternal = {
       id, width, height, canvas, ctx, originX: 0,
+      // The primary keeps whatever each layer asks for; a feed added later
+      // exists because its shape differs, so it fills unless told otherwise.
+      fit: id === PRIMARY_OUTPUT ? null : 'cover',
+      reframe: new Map(),
       from: new RenderTarget(this.gl, width, height),
       to: new RenderTarget(this.gl, width, height),
     }
@@ -744,6 +752,63 @@ export class Compositor {
     next.to.resize(width, height)
     this.outputs.set(id, next)
     this.growScratch()
+  }
+
+  /**
+   * How this feed treats a shot that is not its shape. 'cover' fills and
+   * crops, 'contain' shows all of it inside bars. Null defers to each layer.
+   */
+  setOutputFit(id: string, fit: FitMode | null): void {
+    const out = this.outputs.get(id)
+    if (out) out.fit = fit
+  }
+
+  getOutputFit(id: string): FitMode | null {
+    return this.outputs.get(id)?.fit ?? null
+  }
+
+  /** Frame one shot within one feed, leaving the other feeds untouched. */
+  setReframe(outputId: string, sourceId: string, reframe: Partial<Reframe>): void {
+    const out = this.outputs.get(outputId)
+    if (!out) return
+    const current = out.reframe.get(sourceId) ?? NO_REFRAME
+    out.reframe.set(sourceId, {
+      x: clamp11(reframe.x ?? current.x),
+      y: clamp11(reframe.y ?? current.y),
+      // Capped: past about 3x a cropped HD shot has so few real pixels left
+      // that it reads as a blur, and the operator cannot see that on a
+      // monitor the size of a postcard.
+      zoom: Math.max(1, Math.min(3, reframe.zoom ?? current.zoom)),
+    })
+  }
+
+  getReframe(outputId: string, sourceId: string): Reframe {
+    return this.outputs.get(outputId)?.reframe.get(sourceId) ?? NO_REFRAME
+  }
+
+  clearReframe(outputId: string, sourceId?: string): void {
+    const out = this.outputs.get(outputId)
+    if (!out) return
+    if (sourceId) out.reframe.delete(sourceId)
+    else out.reframe.clear()
+  }
+
+  /**
+   * How much of the source a feed actually keeps, 0..1 of its pixels.
+   *
+   * Cropping 16:9 to fill 9:16 keeps about a third of the width, so a 1080p
+   * camera gives roughly 608x1080 of real detail stretched over a
+   * 1080x1920 frame. That is a real loss and the operator should be told,
+   * rather than wondering why the phone feed looks soft.
+   */
+  sampledFraction(outputId: string, texWidth: number, texHeight: number): number {
+    const out = this.outputs.get(outputId)
+    if (!out || !texWidth || !texHeight) return 1
+    const r = fitTextureRect(
+      out.fit ?? 'cover', texWidth, texHeight, out.width, out.height,
+      out.reframe.get('') ?? NO_REFRAME,
+    )
+    return Math.min(1, Math.abs(r.width * r.height))
   }
 
   /** Every feed, primary first. */
@@ -842,6 +907,24 @@ export class Compositor {
  * at every shape. Sharing them would make the vertical feed cut while the
  * horizontal faded.
  */
+/**
+ * Where a shot sits inside a feed that is not its native shape.
+ *
+ * Reframing a 16:9 camera to fill 9:16 keeps only about a third of its
+ * width, so what that third contains is the whole decision: centred is
+ * right for a wide shot of a stage and wrong for anyone standing off to
+ * one side. The producer moves it rather than the crop guessing.
+ */
+export interface Reframe {
+  /** -1 is hard left/top of what is available, 0 centred, 1 hard right/bottom. */
+  x: number
+  y: number
+  /** 1 fills the frame. Above 1 punches in; below 1 is not allowed, as it would expose the edges. */
+  zoom: number
+}
+
+export const NO_REFRAME: Reframe = { x: 0, y: 0, zoom: 1 }
+
 /** Id of the feed every installation has: the main, usually-wide programme. */
 export const PRIMARY_OUTPUT = 'primary'
 
@@ -859,6 +942,14 @@ interface OutputInternal extends ProgramOutput {
   to: RenderTarget
   /** Left edge of this feed's own column on the shared scratch surface. */
   originX: number
+  /**
+   * Overrides the layer's own fit for this feed. A vertical feed fills by
+   * default: bars down a phone screen waste most of it, which is the whole
+   * reason for composing the shape separately rather than posting a crop.
+   */
+  fit: FitMode | null
+  /** Per-source framing within this feed. */
+  reframe: Map<string, Reframe>
 }
 
 export function fitTextureRect(
@@ -867,6 +958,7 @@ export function fitTextureRect(
   texHeight: number,
   destWidth: number,
   destHeight: number,
+  reframe: Reframe = NO_REFRAME,
 ): Rect {
   if (fit === 'stretch' || texWidth === 0 || texHeight === 0 || destWidth === 0 || destHeight === 0) {
     return { x: 0, y: 0, width: 1, height: 1 }
@@ -878,13 +970,22 @@ export function fitTextureRect(
   const ratio = texAspect / destAspect
 
   if (fit === 'cover') {
-    if (ratio > 1) {
+    const zoom = Math.max(1, reframe.zoom)
+    const base = ratio > 1
       // Source too wide — sample a narrower horizontal slice.
-      const w = 1 / ratio
-      return { x: (1 - w) / 2, y: 0, width: w, height: 1 }
+      ? { w: 1 / ratio, h: 1 }
+      : { w: 1, h: ratio }
+    const w = base.w / zoom
+    const h = base.h / zoom
+    // Slide within what is left over, so the sampled rect can never leave
+    // the texture and show an edge. At zoom 1 on the axis that already
+    // fills, the slack is zero and the offset correctly does nothing.
+    return {
+      x: (1 - w) / 2 * (1 + clamp11(reframe.x)),
+      y: (1 - h) / 2 * (1 + clamp11(reframe.y)),
+      width: w,
+      height: h,
     }
-    const h = ratio
-    return { x: 0, y: (1 - h) / 2, width: 1, height: h }
   }
 
   // contain
@@ -895,4 +996,8 @@ export function fitTextureRect(
   }
   const w = 1 / ratio
   return { x: (1 - w) / 2, y: 0, width: w, height: 1 }
+}
+
+function clamp11(v: number): number {
+  return Math.max(-1, Math.min(1, v))
 }
