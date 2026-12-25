@@ -223,10 +223,27 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             others, not below: it is judged by comparison with the wide
             picture, and stacking it pushed the sources and mixer off the
             bottom of a 1000px screen, which clips rather than scrolls. */}
-        <div className={cn('grid gap-3', verticalOn ? 'grid-cols-[1fr_1fr_210px]' : 'grid-cols-2')}>
-          <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
-          <PreviewMonitor compositor={compositor} />
-          {verticalOn && <VerticalMonitor streaming={streaming} />}
+        <div className="flex flex-wrap gap-3 items-start">
+          {/* Program and Preview take equal share and may not be squeezed
+              below a width where the picture is still worth looking at.
+              A fixed 210px rail for the vertical feed could not shrink, so
+              in a 335px column it took 210 and left these two 53px each —
+              the pair the operator actually cuts on, reduced to slivers.
+              Both now carry a floor, and the vertical wraps to its own line
+              when all three will not fit rather than starving them. */}
+          <div className="flex-1 basis-[260px] min-w-[200px]">
+            <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
+          </div>
+          <div className="flex-1 basis-[260px] min-w-[200px]">
+            <PreviewMonitor compositor={compositor} />
+          </div>
+          {verticalOn && (
+            // Shrinkable, not fixed, and narrow enough to sit alongside on a
+            // wide screen while still readable when it wraps beneath.
+            <div className="basis-[170px] grow-0 shrink min-w-[132px] max-w-[210px]">
+              <VerticalMonitor streaming={streaming} />
+            </div>
+          )}
         </div>
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <ReplayBar streaming={streaming} />
