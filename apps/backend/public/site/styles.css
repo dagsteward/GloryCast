@@ -215,3 +215,98 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
   .hero { padding-top: 64px; }
   .foot { flex-direction: column; gap: 22px; }
 }
+
+/* ── Facts strip ──────────────────────────────────────────────────────
+   Four plain statements directly under the hero. A visitor who reads
+   nothing else should still know what this is and where it runs. */
+.strip { padding: 0; border-bottom: 1px solid var(--line); background: var(--paper); }
+.facts {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 0;
+}
+.facts > div {
+  padding: 30px 26px 30px 0; display: flex; flex-direction: column; gap: 6px;
+}
+.facts > div + div { padding-left: 26px; border-left: 1px solid var(--line-soft); }
+.facts b { font-size: 16px; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+.facts span { font-size: 13.5px; color: var(--ink-3); line-height: 1.5; }
+
+/* ── Capability grid ──────────────────────────────────────────────────
+   Twelve short entries rather than four long ones: a buyer scanning for
+   one capability should find it without reading prose. */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
+        background: var(--line); border: 1px solid var(--line);
+        border-radius: var(--radius); overflow: hidden; }
+.g { background: var(--paper); padding: 24px 22px; display: flex;
+     flex-direction: column; gap: 7px; }
+.g b { font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; }
+.g span { font-size: 14px; color: var(--ink-2); line-height: 1.6; }
+
+.cards-4 { grid-template-columns: repeat(4, 1fr); }
+
+/* ── Requirements ─────────────────────────────────────────────────────
+   Three columns, with the recommended one marked, because the honest
+   answer to "will it run" is usually "not on the minimum". */
+.specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.spec { background: var(--paper); border: 1px solid var(--line);
+        border-radius: var(--radius); padding: 24px 22px; }
+.spec-mark { border-color: var(--purple); box-shadow: 0 0 0 3px var(--purple-wash); }
+.spec h4 { margin: 0 0 14px; font-size: 13px; text-transform: uppercase;
+           letter-spacing: .08em; color: var(--ink-3); font-weight: 700; }
+.spec-mark h4 { color: var(--purple); }
+.spec ul { margin: 0; padding: 0; list-style: none; }
+.spec li { font-size: 14.5px; color: var(--ink-2); padding: 8px 0 8px 20px;
+           position: relative; line-height: 1.5; }
+.spec li + li { border-top: 1px solid var(--line-soft); }
+.spec li::before { content: ''; position: absolute; left: 2px; top: 15px;
+                   width: 6px; height: 6px; border-radius: 50%;
+                   background: var(--purple-bright); }
+
+/* ── FAQ ──────────────────────────────────────────────────────────────
+   Native details/summary: it works with the keyboard, with a screen
+   reader, and with JavaScript switched off, which a hand-rolled
+   accordion would not. */
+.qa { border: 1px solid var(--line); border-radius: var(--radius);
+      overflow: hidden; background: var(--paper); }
+.qa details + details { border-top: 1px solid var(--line-soft); }
+.qa summary {
+  cursor: pointer; list-style: none; padding: 20px 52px 20px 22px;
+  font-size: 16px; font-weight: 650; color: var(--ink); position: relative;
+}
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::after {
+  content: ''; position: absolute; right: 24px; top: 27px;
+  width: 9px; height: 9px; border-right: 2px solid var(--ink-3);
+  border-bottom: 2px solid var(--ink-3); transform: rotate(45deg);
+  transition: transform .18s;
+}
+.qa details[open] summary::after { transform: rotate(-135deg); top: 31px; }
+.qa summary:hover { background: var(--paper-2); }
+.qa p { margin: 0; padding: 0 22px 22px; font-size: 15px; color: var(--ink-2);
+        line-height: 1.68; max-width: 70ch; }
+
+/* ── Footer ───────────────────────────────────────────────────────────
+   Four columns and a legal line. A business visitor looks here for
+   contact and terms before they look anywhere else. */
+.foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 36px;
+             padding: 56px 0 36px; }
+.foot-brand .foot-note { margin-top: 12px; max-width: 34ch; }
+.foot-col h5 { margin: 0 0 14px; font-size: 12px; text-transform: uppercase;
+               letter-spacing: .08em; color: var(--ink-3); font-weight: 700; }
+.foot-col a { display: block; padding: 6px 0; font-size: 14.5px;
+              color: var(--ink-2); text-decoration: none; }
+.foot-col a:hover { color: var(--purple); }
+.foot-base { display: flex; justify-content: space-between; gap: 24px;
+             padding: 20px 0 44px; border-top: 1px solid var(--line-soft); }
+.foot-base p { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+
+@media (max-width: 980px) {
+  .facts { grid-template-columns: repeat(2, 1fr); }
+  .facts > div { padding: 22px 18px; border-left: 0 !important;
+                 border-top: 1px solid var(--line-soft); }
+  .grid, .specs, .cards-4 { grid-template-columns: repeat(2, 1fr); }
+  .foot-grid { grid-template-columns: 1fr 1fr; gap: 28px; }
+}
+@media (max-width: 640px) {
+  .facts, .grid, .specs, .cards-4, .foot-grid { grid-template-columns: 1fr; }
+  .foot-base { flex-direction: column; gap: 8px; }
+}
