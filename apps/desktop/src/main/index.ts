@@ -7,6 +7,7 @@ import { registerEncoder, shutdownEncoder } from './encoder'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
 import { registerBible } from './bible'
+import { registerMediaLibrary, registerMediaScheme } from './mediaLibrary'
 import { registerBibleApi } from './bibleApi'
 import { API_BASE_URL } from './config'
 import { AppStore } from './store'
@@ -190,6 +191,10 @@ function createStageDisplay(): BrowserWindow {
   return stageDisplayWindow
 }
 
+// A privileged scheme must be declared before the app is ready; afterwards
+// the call is ignored and gcmedia:// loses streaming and range support.
+registerMediaScheme()
+
 async function bootstrap() {
   await app.whenReady()
 
@@ -241,6 +246,7 @@ async function bootstrap() {
   registerWhisper()
   registerLicensing()
   registerBible()
+  registerMediaLibrary()
   registerBibleApi(store)
   createMainWindow()
 

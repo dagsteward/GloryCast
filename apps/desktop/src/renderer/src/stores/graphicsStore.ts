@@ -28,23 +28,36 @@ interface GraphicsState {
   hide: () => void
   clear: () => void
   savePreset: (label: string, def: GraphicDef) => void
+  /**
+   * Edit a slot in place. If that slot is currently on air the change goes
+   * straight to the layer — a misspelt name has to be fixable while it is
+   * up, not after taking it off and putting it back.
+   */
+  updatePreset: (id: string, def: GraphicDef, label?: string) => void
   removePreset: (id: string) => void
 }
 
 /**
- * Slots a church needs on day one. Real, working graphics — firing one puts
- * it on air — so the bank is useful before anyone opens the editor, and
- * each doubles as a worked example of a kind and a palette.
+ * Slots any stream needs on day one. Real, working graphics — firing one
+ * puts it on air — so the bank is useful before anyone opens the editor,
+ * and each doubles as a worked example of a kind and a palette.
+ *
+ * Deliberately generic. A speaker strap, a welcome card and a notice ticker
+ * serve a church service, a podcast, a conference panel or a product launch
+ * equally; seeding them with one audience's wording would make every other
+ * operator's first job deleting things.
  */
 const DEFAULT_PRESETS: GraphicPreset[] = [
-  { id: 'p-speaker',  label: 'Speaker',      def: { kind: 'lower-third', style: 'panel', theme: 'worship', primary: 'Pastor James Wilson', secondary: 'Senior Pastor' } },
-  { id: 'p-worship',  label: 'Worship Lead', def: { kind: 'lower-third', style: 'stack', theme: 'dawn',    primary: 'Sarah Mensah', secondary: 'Worship Leader' } },
-  { id: 'p-welcome',  label: 'Welcome',      def: { kind: 'message',     theme: 'grace',   primary: 'Welcome', secondary: 'We are glad you are here' } },
-  { id: 'p-stand',    label: 'Please Stand', def: { kind: 'message',     theme: 'still',   primary: 'Please stand', secondary: 'as we worship together' } },
-  { id: 'p-notices',  label: 'Notices',      def: { kind: 'ticker',      theme: 'news',    primary: 'Youth meets Wednesday 7pm · Baptism class Sunday after service · Prayer meeting Friday 6pm', speed: 120 } },
-  { id: 'p-countdown',label: 'Starting Soon',def: { kind: 'countdown',   theme: 'midnight',primary: 'Service begins in', completeText: 'Welcome' } },
-  { id: 'p-bug',      label: 'Logo Bug',     def: { kind: 'bug',         theme: 'royal',   primary: 'GRACE COMMUNITY' } },
-  { id: 'p-giving',   label: 'Giving',       def: { kind: 'lower-third', style: 'bar',     theme: 'gold',  primary: 'Give online', secondary: 'grace.church/give' } },
+  { id: 'p-speaker',   label: 'Speaker',      def: { kind: 'lower-third', style: 'panel',   theme: 'midnight', primary: 'Alex Morgan', secondary: 'Guest Speaker' } },
+  { id: 'p-host',      label: 'Host',         def: { kind: 'lower-third', style: 'stack',   theme: 'violet',   primary: 'Jordan Reed', secondary: 'Host' } },
+  { id: 'p-topic',     label: 'Topic',        def: { kind: 'lower-third', style: 'bar',     theme: 'news',     primary: 'Today on the show', secondary: 'Building a studio from scratch' } },
+  { id: 'p-welcome',   label: 'Welcome',      def: { kind: 'message',     theme: 'grace',    primary: 'Welcome', secondary: 'Thanks for joining us' } },
+  { id: 'p-brb',       label: 'Be Right Back',def: { kind: 'message',     theme: 'still',    primary: 'Be right back', secondary: 'We will resume shortly' } },
+  { id: 'p-notices',   label: 'Ticker',       def: { kind: 'ticker',      theme: 'news',     primary: 'Welcome to the stream · Drop your questions in the chat · New episodes every week', speed: 120 } },
+  { id: 'p-countdown', label: 'Starting Soon',def: { kind: 'countdown',   theme: 'midnight', primary: 'Starting in', completeText: 'Welcome' } },
+  { id: 'p-bug',       label: 'Logo Bug',     def: { kind: 'bug',         theme: 'royal',    primary: 'LIVE' } },
+  { id: 'p-follow',    label: 'Follow',       def: { kind: 'lower-third', style: 'minimal',  theme: 'gold',     primary: 'Follow the channel', secondary: 'New streams every week' } },
+  { id: 'p-service',   label: 'Scripture',    def: { kind: 'lower-third', style: 'panel',    theme: 'worship',  primary: 'Pastor James Wilson', secondary: 'Senior Pastor' } },
 ]
 
 /** Presets the operator saved, kept across restarts. */
@@ -95,6 +108,23 @@ export const useGraphicsStore = create<GraphicsState>((set, get) => ({
       ...s.presets.filter(p => p.label !== label),
     ]
     persist(presets)
+    return { presets }
+  }),
+
+  updatePreset: (id, def, label) => set(s => {
+    const presets = s.presets.map(p =>
+      p.id === id ? { ...p, def, label: label ?? p.label } : p)
+    persist(presets)
+
+    const was = s.presets.find(p => p.id === id)
+    const isLive = !!was && !!s.live
+      && s.live.kind === was.def.kind && s.live.primary === was.def.primary
+    if (isLive) {
+      // Same kind, so the renderer updates in place rather than animating
+      // off and back on — the correction should not look like a new graphic.
+      getGraphicsRenderer()?.show(def)
+      return { presets, live: def }
+    }
     return { presets }
   }),
 

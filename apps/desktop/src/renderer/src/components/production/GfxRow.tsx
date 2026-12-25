@@ -1,4 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Pencil, X } from 'lucide-react'
+import type { GraphicDef } from '@glorycast/media-engine'
 import { useGraphicsStore } from '../../stores/graphicsStore'
 import { cn } from '../../lib/utils'
 
@@ -19,6 +21,36 @@ export function GfxRow() {
   const live = useGraphicsStore(s => s.live)
   const show = useGraphicsStore(s => s.show)
   const hide = useGraphicsStore(s => s.hide)
+  const updatePreset = useGraphicsStore(s => s.updatePreset)
+
+  /** Index of the slot being edited, or null. */
+  const [editing, setEditing] = useState<number | null>(null)
+  const [draft, setDraft] = useState<GraphicDef | null>(null)
+  const [draftLabel, setDraftLabel] = useState('')
+  const rowRef = useRef<HTMLDivElement>(null)
+
+  const openEditor = (i: number) => {
+    const p = presets[i]
+    if (!p) return
+    setEditing(i)
+    setDraft({ ...p.def })
+    setDraftLabel(p.label)
+  }
+
+  const closeEditor = () => { setEditing(null); setDraft(null) }
+
+  /**
+   * Commit as the producer types. A graphic on air has to track the
+   * correction immediately; waiting for a Save button means the wrong name
+   * stays in front of the congregation while someone hunts for it.
+   */
+  const patch = (next: Partial<GraphicDef>, label?: string) => {
+    if (editing === null || !draft) return
+    const merged = { ...draft, ...next }
+    setDraft(merged)
+    if (label !== undefined) setDraftLabel(label)
+    updatePreset(presets[editing].id, merged, label)
+  }
 
   /** Live if this exact graphic is the one on the layer. */
   const isLive = (i: number) => {
@@ -50,8 +82,10 @@ export function GfxRow() {
 
   const slots = Math.max(MIN_SLOTS, presets.length)
 
+  const edited = editing !== null ? presets[editing] : null
+
   return (
-    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-chrome border border-white/[0.06]">
+    <div ref={rowRef} className="relative flex items-center gap-2 px-3 py-2 rounded-xl bg-chrome border border-white/[0.06]">
       <div className="shrink-0 pr-2 border-r border-white/[0.07]">
         <div className="text-[9px] font-bold uppercase tracking-wider text-white/45">GFX</div>
         <div className="text-[8px] text-white/25 leading-none mt-0.5">1–9 · Esc</div>
@@ -62,27 +96,36 @@ export function GfxRow() {
           const p = presets[i]
           const liveNow = isLive(i)
           return (
-            <button
-              key={i}
-              onClick={() => fire(i)}
-              disabled={!p}
-              title={p ? `${p.label} — ${p.def.kind}` : 'Empty — save a preset on the Graphics page'}
-              className={cn(
-                'shrink-0 w-[94px] h-[34px] px-2 rounded-md border text-left transition-colors relative',
-                !p && 'border-white/[0.05] bg-black/20 cursor-default',
-                p && !liveNow && 'border-white/[0.09] bg-well hover:bg-white/[0.08]',
-                liveNow && 'border-red-500/60 bg-red-600/25',
-              )}
-            >
-              <span className={cn('absolute top-1 left-1.5 text-[8px] font-mono',
-                liveNow ? 'text-red-300' : 'text-white/25')}>{i + 1}</span>
+            <div key={i} className="relative shrink-0 group">
+              <button
+                onClick={() => fire(i)}
+                onContextMenu={e => { e.preventDefault(); openEditor(i) }}
+                disabled={!p}
+                title={p ? `${p.label} — ${p.def.kind}. Right-click to edit.` : 'Empty — save a preset on the Graphics page'}
+                className={cn(
+                  'w-[94px] h-[34px] px-2 rounded-md border text-left transition-colors relative',
+                  !p && 'border-white/[0.05] bg-black/20 cursor-default',
+                  p && !liveNow && 'border-white/[0.09] bg-well hover:bg-white/[0.08]',
+                  liveNow && 'border-red-500/60 bg-red-600/25',
+                )}
+              >
+                <span className={cn('absolute top-1 left-1.5 text-[8px] font-mono',
+                  liveNow ? 'text-red-300' : 'text-white/25')}>{i + 1}</span>
+                {p && (
+                  <span className={cn('block pt-2.5 text-[9.5px] leading-tight truncate pr-3',
+                    liveNow ? 'text-white font-semibold' : 'text-white/70')}>
+                    {p.label}
+                  </span>
+                )}
+              </button>
               {p && (
-                <span className={cn('block pt-2.5 text-[9.5px] leading-tight truncate',
-                  liveNow ? 'text-white font-semibold' : 'text-white/70')}>
-                  {p.label}
-                </span>
+                <button
+                  onClick={e => { e.stopPropagation(); openEditor(i) }}
+                  title="Edit this graphic"
+                  className="absolute top-0.5 right-0.5 p-1 rounded text-white/30 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-white/10 transition-all"
+                ><Pencil size={9} /></button>
               )}
-            </button>
+            </div>
           )
         })}
       </div>
@@ -93,6 +136,86 @@ export function GfxRow() {
         className={cn('shrink-0 ml-auto px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors',
           live ? 'bg-red-600 text-white hover:bg-red-500' : 'bg-white/[0.05] text-white/25 cursor-not-allowed')}
       >Clear</button>
+
+      {draft && edited && (
+        <div className="absolute left-3 right-3 top-full mt-1.5 z-30 rounded-xl bg-[#13131d] border border-white/[0.12] shadow-2xl p-3">
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[11px] font-semibold text-white/85">Edit slot {(editing ?? 0) + 1}</span>
+              <span className="text-[9.5px] text-white/35 capitalize">{draft.kind.replace('-', ' ')}</span>
+              {live && live.kind === draft.kind && (
+                <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">On air — changes are live</span>
+              )}
+            </div>
+            <button onClick={closeEditor} className="p-1 rounded text-white/40 hover:text-white hover:bg-white/10">
+              <X size={12} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <label className="block">
+              <span className="text-[9.5px] uppercase tracking-wider text-white/40">Slot name</span>
+              <input
+                value={draftLabel}
+                onChange={e => patch({}, e.target.value)}
+                className="mt-1 w-full px-2 py-1.5 rounded-md bg-well border border-white/[0.08] text-[12px] text-white/85 outline-none focus:border-purple-500/40"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-[9.5px] uppercase tracking-wider text-white/40">
+                {draft.kind === 'lower-third' ? 'Name' : draft.kind === 'countdown' ? 'Caption' : 'Text'}
+              </span>
+              <input
+                autoFocus
+                value={draft.primary}
+                onChange={e => patch({ primary: e.target.value })}
+                className="mt-1 w-full px-2 py-1.5 rounded-md bg-well border border-white/[0.08] text-[12px] text-white/85 outline-none focus:border-purple-500/40"
+              />
+            </label>
+
+            {(draft.kind === 'lower-third' || draft.kind === 'message') && (
+              <label className="block">
+                <span className="text-[9.5px] uppercase tracking-wider text-white/40">
+                  {draft.kind === 'lower-third' ? 'Role' : 'Sub-line'}
+                </span>
+                <input
+                  value={draft.secondary ?? ''}
+                  onChange={e => patch({ secondary: e.target.value })}
+                  className="mt-1 w-full px-2 py-1.5 rounded-md bg-well border border-white/[0.08] text-[12px] text-white/85 outline-none focus:border-purple-500/40"
+                />
+              </label>
+            )}
+
+            {draft.kind === 'countdown' && (
+              <label className="block">
+                <span className="text-[9.5px] uppercase tracking-wider text-white/40">Minutes from now</span>
+                <input
+                  type="number" min={1} max={120}
+                  defaultValue={5}
+                  onChange={e => patch({ targetAt: Date.now() + Math.max(1, +e.target.value) * 60_000 })}
+                  className="mt-1 w-full px-2 py-1.5 rounded-md bg-well border border-white/[0.08] text-[12px] text-white/85 outline-none focus:border-purple-500/40"
+                />
+              </label>
+            )}
+
+            {draft.kind === 'ticker' && (
+              <label className="block">
+                <span className="text-[9.5px] uppercase tracking-wider text-white/40">Speed — {draft.speed ?? 120}</span>
+                <input
+                  type="range" min={40} max={320} step={10} value={draft.speed ?? 120}
+                  onChange={e => patch({ speed: +e.target.value })}
+                  className="mt-2 w-full accent-purple-500"
+                />
+              </label>
+            )}
+          </div>
+
+          <p className="text-[9.5px] text-white/30 mt-2.5">
+            Saved as you type. Right-click any slot to edit it.
+          </p>
+        </div>
+      )}
     </div>
   )
 }
