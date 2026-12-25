@@ -99,42 +99,50 @@ if (migrate.status !== 0) {
 
 log('migrations applied')
 
+// ── Application ─────────────────────────────────────────────────────────────
+// Started before the seed, not after. The platform's health check starts its
+// clock when the container does, and seeding writes tens of thousands of rows
+// — over a network connection that can outlast the window, at which point a
+// deploy that is working is killed for being slow. Migrations still block,
+// because serving against an unverified schema is a real fault; seeding is
+// only data, and a brand-new database has no users to serve wrongly anyway.
+log(`starting API on port ${process.env.PORT ?? 3001}…`)
+
+const app = spawn('node', ['dist/main'], { stdio: 'inherit' })
+
 // ── First-run seed ──────────────────────────────────────────────────────────
 // A freshly provisioned database has the right shape and nothing in it, so
 // every sign-in fails and the Bible pages are empty. Seeding here means a new
 // environment comes up usable instead of needing a console session that is
 // easy to forget — which is how a database can look deployed and be useless.
 //
-// Guarded on the database being empty rather than on an env flag: the guard
-// cannot be left switched on by accident, and the seed is skipped on every
-// ordinary deploy without costing anything. The seed itself only upserts, so
-// a re-run would be harmless anyway; this just avoids the minutes it spends
-// writing tens of thousands of verses.
-const check = spawnSync('node', ['scripts/is-seeded.mjs'], {
-  encoding: 'utf8',
-  shell: process.platform === 'win32',
-})
-const verdict = (check.stdout ?? '').trim()
+// Guarded on the database being empty rather than on an env flag: a flag can
+// be left switched on by accident, and this way an ordinary deploy skips the
+// work without being told to. The seed only upserts, so a re-run would be
+// harmless regardless; the guard just avoids spending the minutes.
+const seedIfEmpty = () => {
+  const check = spawnSync('node', ['scripts/is-seeded.mjs'], {
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  })
+  const verdict = (check.stdout ?? '').trim()
 
-if (verdict === 'empty') {
-  log('database is empty — seeding…')
+  if (verdict === 'seeded') return log('database already has data — skipping seed')
+  if (verdict !== 'empty') return log('could not tell whether the database is seeded — skipping seed')
+
+  log('database is empty — seeding in the background…')
   const seeded = spawnSync('npx', ['prisma', 'db', 'seed'], {
     stdio: 'inherit',
     shell: process.platform === 'win32',
   })
   // A failed seed is not fatal: an empty but structurally correct database is
-  // better than refusing to start, and the seed can still be run by hand.
-  log(seeded.status === 0 ? 'seed complete' : 'seed failed — starting anyway')
-} else if (verdict === 'seeded') {
-  log('database already has data — skipping seed')
-} else {
-  log('could not tell whether the database is seeded — skipping seed')
+  // better than a dead service, and the seed can still be run by hand.
+  log(seeded.status === 0 ? 'seed complete' : 'seed failed — the API is still up')
 }
 
-// ── Application ─────────────────────────────────────────────────────────────
-log(`starting API on port ${process.env.PORT ?? 3001}…`)
-
-const app = spawn('node', ['dist/main'], { stdio: 'inherit' })
+// Off the critical path: the API is already accepting requests, and nothing
+// here can stop it serving.
+setTimeout(seedIfEmpty, 0)
 
 // Forward termination so the platform's stop signal reaches the app rather
 // than being swallowed by this wrapper.
