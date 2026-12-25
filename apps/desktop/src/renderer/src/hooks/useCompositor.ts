@@ -12,6 +12,7 @@ import {
 import { useMediaEngine, getStream } from './useMediaEngine'
 import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
+import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
 import { useGraphicsStore } from '../stores/graphicsStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -132,9 +133,11 @@ function releaseVideo(id: string): void {
 }
 
 /** Build the layer stack for a source, optionally with the graphic on top. */
+interface PipSpec { sourceId: string; rect: PipRect; radius: number }
+
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
-  fit: FitMode = 'cover', withGraphics = false,
+  fit: FitMode = 'cover', withGraphics = false, pip?: PipSpec | null,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
@@ -144,6 +147,14 @@ function buildScene(
   if (sourceId) layers.push(createLayer(`${id}-base`, sourceId, { fit }))
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
+  // PiP sits above the base shot and below every graphic: a name strap or a
+  // verse should read over the inset, not be hidden behind it. Cover, so the
+  // inset is filled rather than letterboxed inside its own little box.
+  if (pip && pip.sourceId !== sourceId) {
+    layers.push(createLayer(`${id}-pip`, pip.sourceId, {
+      rect: pip.rect, fit: 'cover', cornerRadius: pip.radius,
+    }))
+  }
   if (withGraphic) layers.push(createLayer(`${id}-gfx`, GRAPHIC_SOURCE_ID))
   // Broadcast graphics sit above scripture: a name strap or ticker should
   // read over a verse, not under it. Also never refitted — authored at frame
@@ -220,6 +231,10 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
   const programId = useMediaEngine(s => s.programId)
   const previewId = useMediaEngine(s => s.previewId)
   const liveGraphics = useGraphicsStore(s => s.live)
+  const pipSource = usePipStore(s => s.sourceId)
+  const pipCorner = usePipStore(s => s.corner)
+  const pipSize   = usePipStore(s => s.size)
+  const pipRadius = usePipStore(s => s.radius)
 
   const graphicRef = useRef(liveGraphic)
   graphicRef.current = liveGraphic
@@ -290,15 +305,22 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     const programFit = toFitMode(sources.find(s => s.id === programId)?.fit)
     const previewFit = toFitMode(sources.find(s => s.id === previewId)?.fit)
 
+    // The inset follows the output's shape, so a square box is not stamped
+    // onto a vertical frame.
+    const pip: PipSpec | null = pipSource
+      ? { sourceId: pipSource, rect: rectFor(pipCorner, pipSize), radius: pipRadius }
+      : null
+
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
-        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn),
+        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip),
       )
     }
+    // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
-      buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn),
+      buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip),
     )
-  }, [programId, previewId, sources, liveGraphic, liveGraphics])
+  }, [programId, previewId, sources, liveGraphic, liveGraphics, pipSource, pipCorner, pipSize, pipRadius])
 
   return {
     take: (kind, durationMs) => {

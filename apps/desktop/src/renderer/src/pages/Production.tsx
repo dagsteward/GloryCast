@@ -4,6 +4,7 @@ import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/produ
 import { monitorFrame } from '../lib/monitorFrame'
 import { SafeAreas, GuideToggle, useGuideStore } from '../components/production/SafeAreas'
 import { ReplayBar } from '../components/production/Replay'
+import { PipBar } from '../components/production/PipBar'
 import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -229,6 +230,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
         </div>
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <ReplayBar streaming={streaming} />
+          <PipBar />
           <ClipButton feed={PRIMARY_OUTPUT} label="wide" live={streaming} />
           {verticalOn && <ClipButton feed={VERTICAL_FEED} label="vertical" live={streaming} />}
           {!verticalOn && <VerticalToggle />}

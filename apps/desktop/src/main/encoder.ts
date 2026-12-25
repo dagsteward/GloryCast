@@ -444,6 +444,23 @@ export async function shutdownEncoder(): Promise<void> {
 /** Segment length for the clip buffer. Matches the 2s keyframe interval. */
 export const BUFFER_SEGMENT_SECONDS = 2
 
+/**
+ * The container a destination needs, from its URL.
+ *
+ * RTMP carries FLV and nothing else. SRT and plain UDP carry MPEG-TS —
+ * handing them FLV fails outright, which is the whole reason an SRT
+ * destination could not simply be typed into the existing field.
+ *
+ * latency is in microseconds and SRT's own default (120ms) is tuned for a
+ * clean link; 200ms survives a real internet path between two studios
+ * without the picture breaking up, which is what SRT is for.
+ */
+export function muxerFor(url: string): string {
+  if (url.startsWith('srt://')) return 'f=mpegts:latency=200000'
+  if (url.startsWith('udp://') || url.startsWith('rtp://')) return 'f=mpegts'
+  return 'f=flv'
+}
+
 export function buildEncoderArgs(
 config: EncoderConfig,
 resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
@@ -482,7 +499,7 @@ resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
   )
 
   const outputs: string[] = config.destinations.map(
-    d => `[f=flv:onfail=ignore]${d.url}`,
+    d => `[${muxerFor(d.url)}:onfail=ignore]${d.url}`,
   )
   if (config.recordPath) {
     // Fragmented MP4. A normal MP4 writes its index at the end, so a crash,

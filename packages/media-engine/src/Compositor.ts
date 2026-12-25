@@ -540,7 +540,12 @@ export class Compositor {
     p.setFloat('u_brightness', layer.color.brightness)
     p.setFloat('u_contrast', layer.color.contrast)
     p.setFloat('u_saturation', layer.color.saturation)
-    p.setFloat('u_cornerRadius', layer.cornerRadius)
+    // Clamped to half the rect: the shader reads this as a fraction of the
+    // rect's height, and anything above 0.5 puts every pixel outside the
+    // rounded box, so the layer disappears completely rather than looking
+    // wrong. Silently erasing a shot is the worst way for this to fail on
+    // air, and a caller passing pixels by mistake hits it immediately.
+    p.setFloat('u_cornerRadius', Math.max(0, Math.min(0.5, layer.cornerRadius)))
     p.setVec2('u_rectAspect', rect.width * target.width, rect.height * target.height)
     p.setTexture('u_tex', texture.texture, 0)
 
