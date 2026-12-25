@@ -56,21 +56,24 @@ run([
 ])
 ok('MediaRecorder-format source built', existsSync(source) && statSync(source).size > 10_000)
 
-/** The production argument list, mirroring encoder.ts buildArgs(). */
-function encoderArgs({ fps = 30, videoBitrate = 6000, audioBitrate = 160, preset = 'veryfast' }, tail) {
-  const gop = fps * 2
-  return [
-    '-hide_banner', '-loglevel', 'error',
-    '-f', 'matroska', '-i', 'pipe:0',
-    '-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency',
-    '-profile:v', 'high', '-pix_fmt', 'yuv420p',
-    '-b:v', `${videoBitrate}k`, '-maxrate', `${videoBitrate}k`,
-    '-bufsize', `${videoBitrate * 2}k`,
-    '-g', String(gop), '-keyint_min', String(gop), '-sc_threshold', '0',
-    '-r', String(fps),
-    '-c:a', 'aac', '-b:a', `${audioBitrate}k`, '-ar', '44100', '-ac', '2',
-    ...tail,
-  ]
+/**
+ * The real argument list, imported from the compiled main process rather
+ * than copied. A copy is worse than no test: it passes while the product
+ * breaks. Requires `npm run build:main` first.
+ */
+const { buildEncoderArgs } = require('../dist/main/encoder.js')
+
+function encoderArgs(overrides, tail) {
+  const args = buildEncoderArgs({
+    destinations: [], width: 1280, height: 720, fps: 30,
+    videoBitrate: 2500, audioBitrate: 160, preset: 'veryfast',
+    latency: 'normal', encoder: 'x264',
+    ...overrides,
+  }, 'x264')
+  // buildEncoderArgs ends in its own output flags; this harness supplies
+  // its own destination, so drop them and append the tail.
+  const cut = args.lastIndexOf('-f')
+  return [...args.slice(0, cut), ...tail]
 }
 
 /** Start an RTMP server, push the source at it, return the received file. */
@@ -100,7 +103,7 @@ ok('stream arrived over RTMP',
 // ── 4. The received stream must be what platforms require ───────────────────
 const probe = run(['-hide_banner', '-i', single.received]).stderr ?? ''
 ok('video is H.264 High / yuv420p', /h264 \(High\)/.test(probe) && /yuv420p/.test(probe))
-ok('audio is AAC 44.1kHz stereo', /aac/.test(probe) && /44100 Hz/.test(probe) && /stereo/.test(probe))
+ok('audio is AAC 48kHz stereo', /aac/.test(probe) && /48000 Hz/.test(probe) && /stereo/.test(probe))
 ok('resolution and rate preserved', /1280x720/.test(probe) && /30 fps/.test(probe))
 
 const decode = run(['-v', 'error', '-i', single.received, '-f', 'null', '-'])
