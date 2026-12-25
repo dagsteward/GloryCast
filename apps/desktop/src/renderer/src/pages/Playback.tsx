@@ -120,31 +120,78 @@ export function PlaybackPage() {
 
   // ── Adding from the library ────────────────────────────────────────────
   const [adding, setAdding] = useState(false)
+  // Adding nothing has to say so. A button that completes and changes
+  // nothing is the worst kind of broken: it looks like it worked.
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (!note) return
+    const t = setTimeout(() => setNote(null), 4000)
+    return () => clearTimeout(t)
+  }, [note])
+
   const addFromLibrary = async () => {
     const bridge = window.glorycast?.media
-    if (!bridge) return
+    if (!bridge) { setNote('The Media Library needs the desktop app.'); return }
     setAdding(true)
     try {
       const assets = await bridge.list()
       const usable = assets.filter(a => !a.missing && a.kind !== 'image')
+      if (usable.length === 0) {
+        setNote(assets.length === 0
+          ? 'The Media Library is empty. Add files to it first.'
+          : 'No playable clips in the library — it holds only stills, or the files are missing.')
+        return
+      }
       pl.getState().add(usable.map(a => ({
         url: assetUrl(a.filePath),
         name: a.name,
         kind: a.kind as 'video' | 'audio',
       })))
+      setNote(`Added ${usable.length} clip${usable.length === 1 ? '' : 's'}.`)
+    } catch (err) {
+      setNote(`Could not read the library: ${err instanceof Error ? err.message : 'unknown error'}`)
     } finally { setAdding(false) }
   }
 
   const fileInput = useRef<HTMLInputElement>(null)
-  const addFiles = (files: FileList | null) => {
-    if (!files?.length) return
-    pl.getState().add([...files]
-      .filter(f => f.type.startsWith('video/') || f.type.startsWith('audio/'))
-      .map(f => ({
-        url: URL.createObjectURL(f),
-        name: f.name,
-        kind: f.type.startsWith('audio/') ? 'audio' as const : 'video' as const,
-      })))
+  const addFiles = (files: FileList | File[] | null) => {
+    const all = files ? [...files] : []
+    if (all.length === 0) return
+    // Trust the extension as well as the MIME type: a dragged file often
+    // arrives with an empty type, and .mkv and .mov are frequently blank.
+    const playable = all.filter(f =>
+      f.type.startsWith('video/') || f.type.startsWith('audio/') ||
+      /\.(mp4|mov|mkv|webm|avi|m4v|mp3|wav|m4a|aac|flac|ogg)$/i.test(f.name))
+    if (playable.length === 0) {
+      setNote(all.length === 1
+        ? `${all[0].name} is not a clip GloryCast can play.`
+        : 'None of those are clips GloryCast can play.')
+      return
+    }
+    pl.getState().add(playable.map(f => ({
+      url: URL.createObjectURL(f),
+      name: f.name,
+      kind: (f.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(f.name))
+        ? 'audio' as const : 'video' as const,
+    })))
+    if (playable.length < all.length) {
+      setNote(`Added ${playable.length}; skipped ${all.length - playable.length} that are not clips.`)
+    }
+  }
+
+  // Dropping files on the list is the obvious thing to try, and the empty
+  // state invites it. A counter rather than a flag: dragging over a child
+  // fires leave on the parent, and a flag would flicker the highlight off.
+  const [dragDepth, setDragDepth] = useState(0)
+  const dropProps = {
+    onDragEnter: (e: React.DragEvent) => { e.preventDefault(); setDragDepth(d => d + 1) },
+    onDragLeave: (e: React.DragEvent) => { e.preventDefault(); setDragDepth(d => Math.max(0, d - 1)) },
+    onDragOver:  (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      setDragDepth(0)
+      addFiles(e.dataTransfer.files)
+    },
   }
 
   const playing = !!source?.playing
@@ -161,10 +208,15 @@ export function PlaybackPage() {
         </p>
       </header>
 
-      <div className="flex-1 min-h-0 px-6 pb-6 grid grid-cols-[minmax(0,1fr)_380px] gap-4">
+      <div className="flex-1 min-h-0 px-6 pb-6 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4">
         {/* ── Player ─────────────────────────────────────────────────── */}
-        <section className="min-w-0 flex flex-col gap-3">
-          <div className="relative aspect-video rounded-xl overflow-hidden bg-black border border-white/[0.08]">
+        <section className="min-w-0 min-h-0 flex flex-col gap-3">
+          {/* flex-1 rather than a fixed aspect ratio: the surrounding layout
+              clips instead of scrolling, so a monitor that grew with the
+              window would push the transport and the playlist's own buttons
+              off the bottom of a short screen with no way to reach them. The
+              picture is letterboxed to fit whatever room is left. */}
+          <div className="relative flex-1 min-h-[120px] rounded-xl overflow-hidden bg-black border border-white/[0.08]">
             {source ? (
               <PlayerSurface sourceId={source.id} />
             ) : (
@@ -177,7 +229,7 @@ export function PlaybackPage() {
           </div>
 
           {/* Scrub */}
-          <div className="space-y-1.5">
+          <div className="shrink-0 space-y-1.5">
             <input
               type="range"
               min={0}
@@ -199,7 +251,7 @@ export function PlaybackPage() {
           </div>
 
           {/* Transport */}
-          <div className="flex items-center gap-2">
+          <div className="shrink-0 flex flex-wrap items-center gap-2">
             <button
               onClick={() => { const p = pl.getState().prevOf(currentId); if (p) load(p, playing) }}
               disabled={!canPrev}
@@ -260,7 +312,7 @@ export function PlaybackPage() {
           </div>
 
           {/* Playout mode */}
-          <div className="flex items-center gap-2">
+          <div className="shrink-0 flex flex-wrap items-center gap-2">
             <span className="text-[10px] uppercase tracking-wider text-white/35">At end of clip</span>
             {MODES.map(m => (
               <button
@@ -280,7 +332,16 @@ export function PlaybackPage() {
         </section>
 
         {/* ── Playlist ───────────────────────────────────────────────── */}
-        <aside className="flex flex-col min-h-0 rounded-xl bg-chrome border border-white/[0.07]">
+        <aside
+          {...dropProps}
+          className={cn('relative flex flex-col min-h-0 rounded-xl bg-chrome border transition-colors',
+            dragDepth > 0 ? 'border-purple-500/70 bg-purple-500/[0.07]' : 'border-white/[0.07]')}
+        >
+          {dragDepth > 0 && (
+            <div className="absolute inset-0 z-10 rounded-xl border-2 border-dashed border-purple-400/60 flex items-center justify-center pointer-events-none">
+              <span className="text-[13px] font-semibold text-purple-200">Drop clips to add them</span>
+            </div>
+          )}
           <div className="flex items-center justify-between px-3 h-11 border-b border-white/[0.06]">
             <span className="text-[12px] font-bold text-white/80">
               PLAYLIST <span className="text-white/35 font-normal">{items.length}</span>
@@ -293,7 +354,7 @@ export function PlaybackPage() {
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1 shrink">
             {items.length === 0 && (
               <div className="py-12 text-center">
                 <ListVideo size={24} className="mx-auto text-white/12" />
@@ -346,7 +407,7 @@ export function PlaybackPage() {
             })}
           </div>
 
-          <div className="p-2 border-t border-white/[0.06] space-y-1.5">
+          <div className="shrink-0 p-2 border-t border-white/[0.06] space-y-1.5">
             <button
               onClick={addFromLibrary}
               disabled={adding || !window.glorycast?.media}
@@ -360,7 +421,10 @@ export function PlaybackPage() {
               ref={fileInput} type="file" multiple accept="video/*,audio/*" className="hidden"
               onChange={e => { addFiles(e.target.files); e.target.value = '' }}
             />
-            {!window.glorycast?.media && (
+            {note && (
+              <p className="text-[10.5px] text-center text-amber-300/90 pt-0.5">{note}</p>
+            )}
+            {!note && !window.glorycast?.media && (
               <p className="text-[10px] text-white/30 text-center pt-0.5">
                 The Media Library needs the desktop app. Added files work here.
               </p>
