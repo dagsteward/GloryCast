@@ -498,6 +498,20 @@ resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
     '-af', 'aresample=async=1:min_hard_comp=0.100:first_pts=0',
   )
 
+/**
+ * A path the tee muxer will not mangle.
+ *
+ * Inside a tee slave specification a backslash is the escape character, so
+ * a Windows path went in as C:\\Users\\... and came out as CUsers... --
+ * ffmpeg then failed to open it and the whole tee collapsed, taking the
+ * stream with it. Forward slashes mean the same thing to Windows and carry
+ * no meaning to tee. The brackets and pipe that delimit slaves still have
+ * to be escaped, which a folder name is allowed to contain.
+ */
+function teePath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/([[\]|])/g, '\\$1')
+}
+
   const outputs: string[] = config.destinations.map(
     d => `[${muxerFor(d.url)}:onfail=ignore]${d.url}`,
   )
@@ -506,7 +520,7 @@ resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
     // a power cut or a force-quit leaves the entire recording unplayable —
     // the one copy of a service that cannot be repeated. Fragments are
     // written as they go, so whatever was captured survives.
-    outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov+default_base_moof]${config.recordPath}`)
+    outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov+default_base_moof]${teePath(config.recordPath)}`)
   }
 
   if (config.bufferDir) {
@@ -524,7 +538,7 @@ resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
     outputs.push(
       `[f=segment:segment_time=${BUFFER_SEGMENT_SECONDS}` +
       `:segment_wrap=${count}:segment_format=mpegts` +
-      `:reset_timestamps=1]${config.bufferDir}/seg_%03d.ts`,
+      `:reset_timestamps=1]${teePath(config.bufferDir)}/seg_%03d.ts`,
     )
   }
 
