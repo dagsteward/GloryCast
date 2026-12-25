@@ -1,0 +1,521 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// GraphicsRenderer — animated broadcast graphics on a single composited layer.
+//
+// TextRenderer draws one static scripture slide. This draws the rest of what a
+// service needs on screen — lower thirds, a scrolling ticker, a countdown, a
+// full-screen notice, a corner bug — and animates them, so a graphic eases on
+// and off air instead of popping.
+//
+// It owns one transparent canvas that the compositor registers as an ordinary
+// source, exactly like TextRenderer's. Everything composites in one layer:
+// cheap, and it keeps z-order obvious. A ticker and a lower third can share
+// the screen because they occupy different bands.
+//
+// All geometry is expressed against a 1920x1080 design frame and scaled, so a
+// graphic authored once looks identical at 720p preview and 4K programme.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Where a graphic sits and how it behaves. */
+export type GraphicKind =
+  /** Name and role, lower left — the interview/preacher caption. */
+  | 'lower-third'
+  /** Continuous scrolling strip across the bottom. */
+  | 'ticker'
+  /** Large clock counting down to a moment, e.g. service start. */
+  | 'countdown'
+  /** Full-frame notice — "Offering", "Please stand". */
+  | 'message'
+  /** Small persistent corner mark: station ident or service name. */
+  | 'bug'
+
+export interface GraphicTheme {
+  /** Primary fill behind text. */
+  accent: string
+  /** Secondary accent for rules and keylines. */
+  accentSoft: string
+  /** Panel background. */
+  panel: string
+  text: string
+  textMuted: string
+}
+
+export const GRAPHIC_THEMES: Record<string, GraphicTheme> = {
+  // Worship palettes — the GloryCast house looks.
+  worship:  { accent: '#7c3aed', accentSoft: '#a855f7', panel: 'rgba(10,10,18,0.86)',  text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+  dawn:     { accent: '#f97316', accentSoft: '#fb923c', panel: 'rgba(18,10,6,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+  still:    { accent: '#0d9488', accentSoft: '#2dd4bf', panel: 'rgba(5,16,16,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+  grace:    { accent: '#db2777', accentSoft: '#f472b6', panel: 'rgba(20,6,14,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+
+  // Broadcast palettes — the register news and sport graphics use.
+  news:     { accent: '#dc2626', accentSoft: '#f87171', panel: 'rgba(8,12,24,0.90)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.70)' },
+  royal:    { accent: '#1d4ed8', accentSoft: '#60a5fa', panel: 'rgba(6,10,26,0.90)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.70)' },
+  midnight: { accent: '#06b6d4', accentSoft: '#67e8f9', panel: 'rgba(3,10,18,0.90)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.70)' },
+  field:    { accent: '#16a34a', accentSoft: '#4ade80', panel: 'rgba(5,16,10,0.88)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.70)' },
+  gold:     { accent: '#d4a017', accentSoft: '#fbbf24', panel: 'rgba(12,10,4,0.90)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+  slate:    { accent: '#334155', accentSoft: '#64748b', panel: 'rgba(8,10,14,0.88)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.68)' },
+  ember:    { accent: '#b91c1c', accentSoft: '#fb7185', panel: 'rgba(16,6,6,0.88)',    text: '#ffffff', textMuted: 'rgba(255,255,255,0.70)' },
+  violet:   { accent: '#4c1d95', accentSoft: '#8b5cf6', panel: 'rgba(12,6,22,0.90)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+
+  // Light palettes, for a bright stage set or a white backdrop.
+  light:    { accent: '#7c3aed', accentSoft: '#a855f7', panel: 'rgba(255,255,255,0.94)', text: '#0b0b12', textMuted: 'rgba(0,0,0,0.60)' },
+  parchment:{ accent: '#92400e', accentSoft: '#d97706', panel: 'rgba(250,245,235,0.95)', text: '#1c1206', textMuted: 'rgba(28,18,6,0.62)' },
+}
+
+/**
+ * Shape of the graphic, independent of its colours.
+ *
+ * Themes multiplied by styles is where the template count actually comes
+ * from: fourteen palettes across four shapes and five kinds is a few hundred
+ * distinct looks without maintaining a few hundred files.
+ */
+export type GraphicStyle =
+  /** Solid panel with an accent edge. The default broadcast strap. */
+  | 'panel'
+  /** Full-width band across the frame — news register. */
+  | 'bar'
+  /** Type on the picture with a soft shadow, no panel. */
+  | 'minimal'
+  /** Accent block behind the name, panel behind the role beneath it. */
+  | 'stack'
+
+export interface GraphicDef {
+  kind: GraphicKind
+  /** Lower third: name. Message: heading. Bug / ticker: the text. */
+  primary: string
+  /** Lower third: role. Message: sub-line. */
+  secondary?: string
+  /** Countdown target, epoch ms. */
+  targetAt?: number
+  /** What a finished countdown reads. */
+  completeText?: string
+  /** Theme key from GRAPHIC_THEMES. Unknown keys fall back to worship. */
+  theme?: string
+  /** Shape. Defaults to 'panel'. */
+  style?: GraphicStyle
+  /** Ticker speed in design-frame pixels per second. */
+  speed?: number
+}
+
+type Phase = 'hidden' | 'in' | 'held' | 'out'
+
+const W = 1920
+const H = 1080
+const ENTER_MS = 420
+const EXIT_MS = 320
+const FONT = 'Inter, "Segoe UI", system-ui, sans-serif'
+
+/** Cubic ease-out — fast to settle, which reads as responsive rather than slow. */
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
+const clamp01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n)
+
+export class GraphicsRenderer {
+  readonly canvas: HTMLCanvasElement
+  private ctx: CanvasRenderingContext2D
+
+  private def: GraphicDef | null = null
+  private phase: Phase = 'hidden'
+  private phaseStart = 0
+  /** Ticker scroll offset in design pixels; persists across frames. */
+  private scroll = 0
+  private lastFrame = 0
+  private raf = 0
+  private running = false
+
+  constructor(width = W, height = H) {
+    this.canvas = document.createElement('canvas')
+    this.canvas.width = width
+    this.canvas.height = height
+    const ctx = this.canvas.getContext('2d', { alpha: true })
+    if (!ctx) throw new Error('GraphicsRenderer requires a 2D canvas context')
+    this.ctx = ctx
+  }
+
+  /** True while anything is on screen or animating off it. */
+  get active(): boolean {
+    return this.phase !== 'hidden'
+  }
+
+  get current(): GraphicDef | null {
+    return this.def
+  }
+
+  /**
+   * Put a graphic on air, or pass null to take it off.
+   *
+   * Replacing a live graphic with a different KIND animates the old one out
+   * first; swapping text within the same kind updates in place, so correcting
+   * a misspelt name does not make the strap flap off and back on.
+   */
+  show(def: GraphicDef): void {
+    const sameKind = this.def?.kind === def.kind && this.phase === 'held'
+    this.def = def
+    if (!sameKind) {
+      this.phase = 'in'
+      this.phaseStart = performance.now()
+      if (def.kind === 'ticker') this.scroll = 0
+    }
+    this.start()
+  }
+
+  hide(): void {
+    if (this.phase === 'hidden' || this.phase === 'out') return
+    this.phase = 'out'
+    this.phaseStart = performance.now()
+  }
+
+  /** Drop everything immediately, no animation. For panic/clear. */
+  clear(): void {
+    this.def = null
+    this.phase = 'hidden'
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    this.stop()
+  }
+
+  dispose(): void {
+    this.stop()
+    // Detach if a caller parented it. A zeroed canvas still occupies layout
+    // and, with width:100% styling, covers whatever replaced it.
+    this.canvas.remove()
+    this.canvas.width = 0
+    this.canvas.height = 0
+  }
+
+  private start(): void {
+    if (this.running) return
+    this.running = true
+    this.lastFrame = performance.now()
+    const tick = (now: number) => {
+      if (!this.running) return
+      this.frame(now)
+      this.raf = requestAnimationFrame(tick)
+    }
+    this.raf = requestAnimationFrame(tick)
+  }
+
+  private stop(): void {
+    this.running = false
+    cancelAnimationFrame(this.raf)
+  }
+
+  // ── Frame ─────────────────────────────────────────────────────────────────
+
+  private frame(now: number): void {
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000)
+    this.lastFrame = now
+
+    const { ctx } = this
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+
+    if (!this.def) { this.stop(); return }
+
+    // Progress through the current phase, 0..1.
+    const elapsed = now - this.phaseStart
+    let t = 1
+    if (this.phase === 'in')  t = clamp01(elapsed / ENTER_MS)
+    if (this.phase === 'out') t = clamp01(elapsed / EXIT_MS)
+
+    if (this.phase === 'in' && t >= 1) this.phase = 'held'
+    if (this.phase === 'out' && t >= 1) {
+      // Fully off: stop drawing and let the loop idle rather than burning a
+      // frame a second on an empty canvas for the rest of the service.
+      this.def = null
+      this.phase = 'hidden'
+      this.stop()
+      return
+    }
+
+    // 0 = fully off, 1 = fully on.
+    const reveal = this.phase === 'out' ? 1 - easeOut(t) : easeOut(t)
+
+    // Author against 1920x1080 regardless of the real backing size.
+    ctx.save()
+    ctx.scale(this.canvas.width / W, this.canvas.height / H)
+
+    const theme = GRAPHIC_THEMES[this.def.theme ?? 'worship'] ?? GRAPHIC_THEMES.worship
+    switch (this.def.kind) {
+      case 'lower-third': this.drawLowerThird(this.def, theme, reveal); break
+      case 'ticker':      this.drawTicker(this.def, theme, reveal, dt); break
+      case 'countdown':   this.drawCountdown(this.def, theme, reveal); break
+      case 'message':     this.drawMessage(this.def, theme, reveal); break
+      case 'bug':         this.drawBug(this.def, theme, reveal); break
+    }
+    ctx.restore()
+  }
+
+  // ── Kinds ─────────────────────────────────────────────────────────────────
+
+  private drawLowerThird(def: GraphicDef, theme: GraphicTheme, reveal: number): void {
+    const { ctx } = this
+    const style = def.style ?? 'panel'
+    const y = 760
+
+    ctx.save()
+    ctx.globalAlpha = reveal
+    // Motion as well as opacity. A fade alone reads as a dropped frame;
+    // a short rise reads as intent.
+    ctx.translate(0, (1 - reveal) * 26)
+
+    ctx.font = `700 54px ${FONT}`
+    const nameW = ctx.measureText(def.primary).width
+    ctx.font = `500 28px ${FONT}`
+    const roleW = def.secondary ? ctx.measureText(def.secondary).width : 0
+
+    if (style === 'bar') {
+      // Full-width band — the news register.
+      const h = def.secondary ? 142 : 104
+      ctx.fillStyle = theme.panel
+      ctx.fillRect(0, y, W, h)
+      ctx.fillStyle = theme.accent
+      ctx.fillRect(0, y, W * clamp01(reveal * 1.15), 6)
+
+      ctx.fillStyle = theme.text
+      ctx.font = `700 54px ${FONT}`
+      ctx.fillText(def.primary, 120, y + 72)
+      if (def.secondary) {
+        ctx.fillStyle = theme.textMuted
+        ctx.font = `500 28px ${FONT}`
+        ctx.fillText(def.secondary, 120, y + 114)
+      }
+      ctx.restore()
+      return
+    }
+
+    if (style === 'minimal') {
+      // No panel: type sits on the picture, carried by a shadow so it stays
+      // legible over a moving background.
+      ctx.shadowColor = 'rgba(0,0,0,0.85)'
+      ctx.shadowBlur = 18
+      ctx.shadowOffsetY = 2
+
+      ctx.fillStyle = theme.accentSoft
+      ctx.fillRect(120, y + 6, 5 * 12 * clamp01(reveal * 1.2), 5)
+
+      ctx.fillStyle = theme.text
+      ctx.font = `700 58px ${FONT}`
+      ctx.fillText(def.primary, 120, y + 76)
+      if (def.secondary) {
+        ctx.fillStyle = theme.textMuted
+        ctx.font = `500 30px ${FONT}`
+        ctx.fillText(def.secondary, 120, y + 120)
+      }
+      ctx.restore()
+      return
+    }
+
+    if (style === 'stack') {
+      // Name on a solid accent block, role on a panel tucked beneath it.
+      const padX = 30
+      const nameH = 78
+      const roleH = 54
+      const nameBoxW = nameW + padX * 2
+
+      ctx.fillStyle = theme.accent
+      ctx.fillRect(120, y, nameBoxW, nameH)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `700 50px ${FONT}`
+      ctx.fillText(def.primary, 120 + padX, y + 55)
+
+      if (def.secondary) {
+        ctx.fillStyle = theme.panel
+        ctx.fillRect(120, y + nameH, roleW + padX * 2, roleH)
+        ctx.fillStyle = theme.textMuted
+        ctx.font = `500 28px ${FONT}`
+        ctx.fillText(def.secondary, 120 + padX, y + nameH + 35)
+      }
+      ctx.restore()
+      return
+    }
+
+    // panel — the default strap.
+    const x = 120
+    const padX = 34
+    const padY = 22
+    const boxW = Math.max(nameW, roleW) + padX * 2 + 10
+    const boxH = def.secondary ? 134 : 92
+
+    roundRect(ctx, x, y, boxW, boxH, 10)
+    ctx.fillStyle = theme.panel
+    ctx.fill()
+
+    // The accent edge wipes slightly ahead of the text settling.
+    ctx.fillStyle = theme.accent
+    ctx.fillRect(x, y, 7, boxH * clamp01(reveal * 1.25))
+
+    ctx.fillStyle = theme.text
+    ctx.font = `700 54px ${FONT}`
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillText(def.primary, x + padX, y + padY + 46)
+
+    if (def.secondary) {
+      ctx.fillStyle = theme.textMuted
+      ctx.font = `500 28px ${FONT}`
+      ctx.fillText(def.secondary, x + padX, y + padY + 90)
+    }
+    ctx.restore()
+  }
+
+  private drawTicker(def: GraphicDef, theme: GraphicTheme, reveal: number, dt: number): void {
+    const { ctx } = this
+    const barH = 72
+    const y = H - barH
+
+    ctx.save()
+    ctx.globalAlpha = reveal
+    ctx.translate(0, (1 - reveal) * barH)
+
+    ctx.fillStyle = theme.panel
+    ctx.fillRect(0, y, W, barH)
+    ctx.fillStyle = theme.accent
+    ctx.fillRect(0, y, W, 4)
+
+    // Label block on the left, text scrolling behind it.
+    const label = 'NOTICES'
+    ctx.font = `700 24px ${FONT}`
+    const labelW = ctx.measureText(label).width + 56
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(labelW, y, W - labelW, barH)
+    ctx.clip()
+
+    ctx.font = `500 32px ${FONT}`
+    ctx.fillStyle = theme.text
+    ctx.textBaseline = 'middle'
+    const text = def.primary
+    const textW = ctx.measureText(text).width
+    const gap = 180
+    const span = textW + gap
+
+    this.scroll = (this.scroll + (def.speed ?? 120) * dt) % span
+
+    // Two copies so the loop has no visible seam.
+    let tx = W - this.scroll
+    ctx.fillText(text, tx, y + barH / 2)
+    ctx.fillText(text, tx + span, y + barH / 2)
+    ctx.restore()
+
+    ctx.fillStyle = theme.accent
+    ctx.fillRect(0, y, labelW, barH)
+    ctx.fillStyle = '#fff'
+    ctx.font = `700 24px ${FONT}`
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, 28, y + barH / 2 + 1)
+
+    ctx.restore()
+  }
+
+  private drawCountdown(def: GraphicDef, theme: GraphicTheme, reveal: number): void {
+    const { ctx } = this
+    const remain = Math.max(0, (def.targetAt ?? Date.now()) - Date.now())
+    const done = remain === 0
+    const total = Math.floor(remain / 1000)
+    const hh = Math.floor(total / 3600)
+    const mm = Math.floor((total % 3600) / 60)
+    const ss = total % 60
+    const label = done
+      ? (def.completeText ?? 'Starting now')
+      : hh > 0
+        ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
+        : `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
+
+    ctx.save()
+    ctx.globalAlpha = reveal
+    ctx.textAlign = 'center'
+
+    if (def.primary) {
+      ctx.fillStyle = theme.textMuted
+      ctx.font = `600 44px ${FONT}`
+      ctx.fillText(def.primary.toUpperCase(), W / 2, H / 2 - 120)
+    }
+
+    ctx.fillStyle = done ? theme.accentSoft : theme.text
+    ctx.font = `800 ${done ? 140 : 210}px ${FONT}`
+    ctx.fillText(label, W / 2, H / 2 + (done ? 50 : 80))
+
+    ctx.fillStyle = theme.accent
+    const barW = 260 * reveal
+    ctx.fillRect(W / 2 - barW / 2, H / 2 + 150, barW, 6)
+    ctx.restore()
+  }
+
+  private drawMessage(def: GraphicDef, theme: GraphicTheme, reveal: number): void {
+    const { ctx } = this
+    ctx.save()
+    // A full-frame notice dims what is behind it rather than replacing it, so
+    // the camera stays legible underneath.
+    ctx.globalAlpha = reveal * 0.82
+    ctx.fillStyle = theme.panel
+    ctx.fillRect(0, 0, W, H)
+
+    ctx.globalAlpha = reveal
+    ctx.textAlign = 'center'
+    ctx.fillStyle = theme.text
+    const size = fitOneLine(ctx, def.primary, W * 0.8, 136, FONT, 800)
+    ctx.font = `800 ${size}px ${FONT}`
+    ctx.fillText(def.primary, W / 2, H / 2 + (def.secondary ? 0 : size * 0.34))
+
+    if (def.secondary) {
+      ctx.fillStyle = theme.textMuted
+      ctx.font = `500 46px ${FONT}`
+      ctx.fillText(def.secondary, W / 2, H / 2 + 86)
+    }
+
+    ctx.fillStyle = theme.accent
+    const barW = 200 * reveal
+    ctx.fillRect(W / 2 - barW / 2, H / 2 - size * 0.9, barW, 6)
+    ctx.restore()
+  }
+
+  private drawBug(def: GraphicDef, theme: GraphicTheme, reveal: number): void {
+    const { ctx } = this
+    const padX = 22
+    const h = 56
+    const y = 56
+
+    ctx.save()
+    ctx.globalAlpha = reveal * 0.94
+    ctx.font = `700 26px ${FONT}`
+    const w = ctx.measureText(def.primary).width + padX * 2 + 16
+
+    const x = W - w - 56
+    roundRect(ctx, x, y, w, h, 8)
+    ctx.fillStyle = theme.panel
+    ctx.fill()
+    ctx.fillStyle = theme.accent
+    ctx.fillRect(x, y, 5, h)
+
+    ctx.fillStyle = theme.text
+    ctx.textBaseline = 'middle'
+    ctx.fillText(def.primary, x + padX, y + h / 2 + 1)
+    ctx.restore()
+  }
+}
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+function roundRect(
+  ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number,
+): void {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+/** Largest size at which `text` fits `maxWidth` on one line, down to 32px. */
+function fitOneLine(
+  ctx: CanvasRenderingContext2D, text: string, maxWidth: number,
+  start: number, font: string, weight: number,
+): number {
+  let size = start
+  while (size > 32) {
+    ctx.font = `${weight} ${size}px ${font}`
+    if (ctx.measureText(text).width <= maxWidth) break
+    size -= 4
+  }
+  return size
+}

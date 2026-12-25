@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import {
   Compositor,
   TextRenderer,
+  GraphicsRenderer,
   createLayer,
   createScene,
   type Scene,
@@ -10,6 +11,7 @@ import {
 } from '@glorycast/media-engine'
 import { useMediaEngine, getStream } from './useMediaEngine'
 import { useEngineStore } from '../stores/engineStore'
+import { useGraphicsStore } from '../stores/graphicsStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // useCompositor — binds the GPU compositor to the app's live sources.
@@ -26,12 +28,27 @@ import { useEngineStore } from '../stores/engineStore'
 
 let _compositor: Compositor | null = null
 let _textRenderer: TextRenderer | null = null
+let _graphics: GraphicsRenderer | null = null
 
 /** Hidden <video> elements that turn MediaStreams into sampleable textures. */
 const _videos = new Map<string, HTMLVideoElement>()
 
 /** Source id under which the scripture/lyric overlay is registered. */
 const GRAPHIC_SOURCE_ID = '__graphic'
+
+/**
+ * Broadcast graphics — lower thirds, ticker, countdown, notices — on their own
+ * layer above scripture. Separate from the scripture overlay on purpose: a
+ * name strap and a verse are different decisions made by different people,
+ * and either must be able to come and go without disturbing the other.
+ */
+const GRAPHICS_SOURCE_ID = '__graphics'
+
+/** The animated graphics layer, for pages that drive it directly. */
+export function getGraphicsRenderer(): GraphicsRenderer | null {
+  getCompositor()
+  return _graphics
+}
 
 export interface ProgramGraphic {
   ref: string
@@ -47,6 +64,9 @@ export function getCompositor(): Compositor | null {
 
     _textRenderer = new TextRenderer(1920, 1080)
     _compositor.registerSource(GRAPHIC_SOURCE_ID, _textRenderer.canvas)
+
+    _graphics = new GraphicsRenderer(1920, 1080)
+    _compositor.registerSource(GRAPHICS_SOURCE_ID, _graphics.canvas)
 
     _compositor.on('stats', (stats) => {
       useEngineStore.getState().setStats({
@@ -105,7 +125,7 @@ function releaseVideo(id: string): void {
 /** Build the layer stack for a source, optionally with the graphic on top. */
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
-  fit: FitMode = 'cover',
+  fit: FitMode = 'cover', withGraphics = false,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
@@ -116,6 +136,10 @@ function buildScene(
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
   if (withGraphic) layers.push(createLayer(`${id}-gfx`, GRAPHIC_SOURCE_ID))
+  // Broadcast graphics sit above scripture: a name strap or ticker should
+  // read over a verse, not under it. Also never refitted — authored at frame
+  // size, so any fit would distort it.
+  if (withGraphics) layers.push(createLayer(`${id}-gfx2`, GRAPHICS_SOURCE_ID))
   return createScene(id, name, layers)
 }
 
@@ -143,6 +167,7 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
   const sources   = useMediaEngine(s => s.sources)
   const programId = useMediaEngine(s => s.programId)
   const previewId = useMediaEngine(s => s.previewId)
+  const liveGraphics = useGraphicsStore(s => s.live)
 
   const graphicRef = useRef(liveGraphic)
   graphicRef.current = liveGraphic
@@ -201,6 +226,10 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     const compositor = getCompositor()
     if (!compositor) return
 
+    // Including the layer only while something is on it keeps an empty
+    // transparent canvas out of every composite.
+    const graphicsOn = liveGraphics !== null
+
     const programLabel = sources.find(s => s.id === programId)?.label ?? 'Program'
     const previewLabel = sources.find(s => s.id === previewId)?.label ?? 'Preview'
 
@@ -211,13 +240,13 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
 
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
-        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit),
+        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn),
       )
     }
     compositor.setPreviewScene(
-      buildScene('preview', previewLabel, previewId, false, previewFit),
+      buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn),
     )
-  }, [programId, previewId, sources, liveGraphic])
+  }, [programId, previewId, sources, liveGraphic, liveGraphics])
 
   return {
     take: (kind, durationMs) => {

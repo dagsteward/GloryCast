@@ -46,3 +46,12 @@ export {
   type TransitionSpec,
   type WipeDirection,
 } from './types.js'
+
+export {
+  GraphicsRenderer,
+  GRAPHIC_THEMES,
+  type GraphicKind,
+  type GraphicStyle,
+  type GraphicTheme,
+  type GraphicDef,
+} from './GraphicsRenderer.js'

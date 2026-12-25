@@ -18,6 +18,7 @@ import { CommandCenterPage } from './pages/CommandCenter'
 import { ErrorBoundary } from './components/shell/ErrorBoundary'
 import { StageControlPage } from './pages/StageControl'
 import { AudioMixerPage } from './pages/AudioMixerPage'
+import { GraphicsPage } from './pages/Graphics'
 
 export function App() {
   return (
@@ -74,12 +75,7 @@ export function App() {
                 description="Central store for videos, images, backgrounds and stingers, with tagging and quick assignment to sources."
               />
             } />
-            <Route path="/graphics" element={
-              <ModulePlaceholder
-                title="Graphics"
-                description="Lower thirds, tickers, countdowns and overlay templates that composite onto the program output."
-              />
-            } />
+            <Route path="/graphics" element={<GraphicsPage />} />
             <Route path="/audio" element={<AudioMixerPage />} />
             <Route path="/playback" element={
               <ModulePlaceholder
