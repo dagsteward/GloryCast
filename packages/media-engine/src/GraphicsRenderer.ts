@@ -320,6 +320,19 @@ export class GraphicsRenderer {
     // a short rise reads as intent.
     ctx.translate(0, (1 - reveal) * 26)
 
+    // A name strap has to carry more on a tall frame than the shared scale
+    // gives it: the viewer is on a phone, usually with the sound off and a
+    // thumb on the scroll, and a quarter more size is the difference
+    // between read and skipped. Only this graphic, and only when the frame
+    // is portrait -- a ticker or a bug is already as loud as it needs to be.
+    const boost = this.frameH > this.frameW ? 1.25 : 1
+    // Anchored on the strap's own line, so it grows where it sits instead
+    // of sliding down the frame, and the full-bleed width is divided back
+    // out so a bar still reaches both edges exactly.
+    ctx.translate(0, y * (1 - boost))
+    ctx.scale(boost, boost)
+    const fw = this.frameW / boost
+
     ctx.font = `700 54px ${FONT}`
     const nameW = ctx.measureText(def.primary).width
     ctx.font = `500 28px ${FONT}`
@@ -329,9 +342,9 @@ export class GraphicsRenderer {
       // Full-width band — the news register.
       const h = def.secondary ? 142 : 104
       ctx.fillStyle = theme.panel
-      ctx.fillRect(0, y, this.frameW, h)
+      ctx.fillRect(0, y, fw, h)
       ctx.fillStyle = theme.accent
-      ctx.fillRect(0, y, this.frameW * clamp01(reveal * 1.15), 6)
+      ctx.fillRect(0, y, fw * clamp01(reveal * 1.15), 6)
 
       ctx.fillStyle = theme.text
       ctx.font = `700 54px ${FONT}`

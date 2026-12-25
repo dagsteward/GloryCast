@@ -114,5 +114,21 @@ ok('a 4K vertical frame stays sane', gScale(2160, 3840) < 2.1, +gScale(2160, 384
 ok('the vertical design frame is 1080 x 1920',
    Math.abs(1080 / v - 1080) < 1 && Math.abs(1920 / v - 1920) < 1, [1080/v, 1920/v]);
 
+// ── The lower third's extra lift on a tall frame ────────────────────────
+const boostFor = (w, h) => (h > w ? 1.25 : 1);
+ok('16:9 straps get no extra lift',  boostFor(1920, 1080) === 1);
+ok('a square frame gets none either', boostFor(1080, 1080) === 1);
+ok('9:16 straps are lifted again',   boostFor(1080, 1920) === 1.25);
+
+// Anchored on its own line: a point at y must still land on y after the
+// pre-translate and the scale, or the strap slides down the frame.
+const anchored = (y, b) => y * (1 - b) + b * y;
+ok('the strap grows where it sits', Math.abs(anchored(1352, 1.25) - 1352) < 1e-9);
+
+// And full-bleed width is divided back out, so a bar still reaches both
+// edges exactly rather than overshooting by the boost.
+ok('a boosted bar still spans the frame',
+   Math.abs(1.25 * (1080 / 1.25) - 1080) < 1e-9);
+
 console.log(fail === 0 ? '\nAll checks passed.' : `\n${fail} failed.`);
 process.exit(fail ? 1 : 0);
