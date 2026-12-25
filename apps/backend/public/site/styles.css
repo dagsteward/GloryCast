@@ -310,3 +310,95 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
   .facts, .grid, .specs, .cards-4, .foot-grid { grid-template-columns: 1fr; }
   .foot-base { flex-direction: column; gap: 8px; }
 }
+
+/* ── Motion ───────────────────────────────────────────────────────────
+   Everything here is decoration over content that already stands on its
+   own, so all of it is switched off for anyone who has asked their
+   system for less movement. */
+.rise { opacity: 0; transform: translateY(18px);
+        transition: opacity .62s cubic-bezier(.22,.7,.2,1),
+                    transform .62s cubic-bezier(.22,.7,.2,1); }
+.rise.in { opacity: 1; transform: none; }
+.rise.d1 { transition-delay: .07s } .rise.d2 { transition-delay: .14s }
+.rise.d3 { transition-delay: .21s } .rise.d4 { transition-delay: .28s }
+
+@media (prefers-reduced-motion: reduce) {
+  .rise { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .hero::before, .beam, .pulse, .scan { animation: none !important; }
+}
+
+/* ── Hero backdrop ────────────────────────────────────────────────────
+   A slow wash rather than a photograph: a stock studio shot would be
+   someone else's gear, and the product is the thing worth looking at. */
+.hero { position: relative; overflow: hidden; }
+.hero::before {
+  content: ''; position: absolute; inset: -40% -10% auto -10%; height: 150%;
+  background:
+    radial-gradient(60% 50% at 20% 20%, rgba(139,92,246,.30), transparent 70%),
+    radial-gradient(50% 45% at 85% 10%, rgba(234,88,12,.20), transparent 70%),
+    radial-gradient(45% 40% at 60% 80%, rgba(109,40,217,.26), transparent 70%);
+  animation: drift 24s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes drift {
+  0%   { transform: translate3d(0,0,0) scale(1); }
+  50%  { transform: translate3d(-3%,2%,0) scale(1.06); }
+  100% { transform: translate3d(3%,-2%,0) scale(1.02); }
+}
+.hero .wrap { position: relative; z-index: 1; }
+
+/* A faint grid, so the hero reads as an instrument rather than a poster. */
+.hero::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(70% 60% at 50% 40%, #000, transparent 75%);
+  -webkit-mask-image: radial-gradient(70% 60% at 50% 40%, #000, transparent 75%);
+}
+
+/* ── Destinations row ─────────────────────────────────────────────────
+   Named in words rather than borrowed logos: these are services the
+   software sends to, not partners who have endorsed it. */
+.dests { padding: 26px 0 34px; }
+.dests p { margin: 0 0 14px; text-align: center; font-size: 11.5px;
+           letter-spacing: .14em; text-transform: uppercase;
+           color: var(--night-faint); font-weight: 700; }
+.dest-row { display: flex; flex-wrap: wrap; justify-content: center;
+            align-items: center; gap: 10px 26px; }
+.dest-row span { font-size: 15px; font-weight: 650; color: var(--night-mute);
+                 letter-spacing: -.01em; }
+.dest-row i { width: 4px; height: 4px; border-radius: 50%;
+              background: var(--night-faint); opacity: .5; }
+
+/* ── Line icons on the capability grid ───────────────────────────────── */
+.g-head { display: flex; align-items: center; gap: 10px; }
+.g svg { width: 19px; height: 19px; flex: none; stroke: var(--purple);
+         stroke-width: 1.7; fill: none; stroke-linecap: round;
+         stroke-linejoin: round; }
+.g { transition: background .18s, transform .18s; }
+.g:hover { background: var(--purple-wash); }
+
+/* ── Signal flow diagram ──────────────────────────────────────────────
+   The whole argument of the product in one picture: many inputs, one
+   show, two differently-shaped outputs. */
+.flow { background: var(--night); border-radius: 18px; padding: 34px 28px;
+        border: 1px solid var(--night-line); overflow: hidden; }
+.flow svg { width: 100%; height: auto; display: block; }
+.beam { stroke-dasharray: 5 9; animation: march 1.5s linear infinite; }
+@keyframes march { to { stroke-dashoffset: -28; } }
+.pulse { animation: breathe 2.6s ease-in-out infinite; transform-origin: center; }
+@keyframes breathe { 50% { opacity: .45; } }
+
+/* ── Vertical-versus-crop illustration ───────────────────────────────── */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 18px;
+           margin-top: 26px; }
+.cmp { border: 1px solid var(--line); border-radius: var(--radius);
+       padding: 20px; background: var(--paper); }
+.cmp h4 { margin: 0 0 4px; font-size: 14.5px; }
+.cmp p { margin: 0 0 16px; font-size: 13px; color: var(--ink-3); }
+.cmp svg { width: 100%; height: auto; display: block; }
+.cmp-bad h4 { color: var(--orange); }
+.cmp-good h4 { color: var(--purple); }
+@media (max-width: 640px) { .compare { grid-template-columns: 1fr; } }
