@@ -143,6 +143,20 @@ function loadLicense(): SignedLicense | null {
 }
 
 /** Current entitlement, computed entirely offline. */
+/**
+ * The credential this machine presents for the few features that need a
+ * server -- remote guests, so far.
+ *
+ * Stays in the main process on purpose. The renderer runs the UI and, in
+ * development, anything the dev server hands it; a licence key is the one
+ * secret this product holds, and it has no business being there.
+ */
+export function licenceCredential(): { licenceKey: string; deviceId: string } | null {
+  const license = loadLicense()
+  if (!license?.payload?.key) return null
+  return { licenceKey: license.payload.key, deviceId: deviceFingerprint() }
+}
+
 export function currentEntitlement(): Entitlement {
   const license = loadLicense()
   return evaluateEntitlement({

@@ -181,8 +181,12 @@ export const useCallStore = create<CallState>((set, get) => ({
     set(s => ({ guests: s.guests.filter(g => g.id !== id) }))
     // Removing them server-side is what actually ends their session; without
     // it they simply reconnect and reappear.
+    const room = get().room
+    if (!room) return
     try {
-      await fetch(apiUrl(`calls/${get().room}/participants/${encodeURIComponent(id)}`),
+      const bridge = window.glorycast?.call
+      if (bridge) await bridge.dropGuest(room, id)
+      else await fetch(apiUrl(`calls/${room}/participants/${encodeURIComponent(id)}`),
         { method: 'DELETE' })
     } catch { /* they may already be gone */ }
   },

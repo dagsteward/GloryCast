@@ -1,6 +1,8 @@
-import { Controller, Get, Post, Delete, Body, Param, Query, UseGuards, BadRequestException } from '@nestjs/common'
+import { Controller, Get, Post, Delete, Body, Param, Query, Req, UseGuards, BadRequestException, UnauthorizedException } from '@nestjs/common'
+import type { FastifyRequest } from 'fastify'
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger'
 import { CallService }  from './call.service'
+import { LicensingService } from '../licensing/licensing.service'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
 import { RolesGuard }   from '../../common/guards/roles.guard'
 import { Roles }        from '../../common/decorators/roles.decorator'
@@ -11,13 +13,42 @@ import { Public }       from '../../common/decorators/public.decorator'
 @UseGuards(JwtAuthGuard)
 @Controller('calls')
 export class CallController {
-  constructor(private readonly calls: CallService) {}
+  constructor(
+    private readonly calls: CallService,
+    private readonly licences: LicensingService,
+  ) {}
 
+  /**
+   * Open a room.
+   *
+   * Two ways in, because two different things ask for one. The business
+   * console is signed in and uses its producer role. The desktop app has no
+   * account -- it was bought once and runs on the operator's own machine --
+   * so it presents the licence key and device fingerprint it already holds
+   * from activation.
+   *
+   * Public at the guard, then authorised explicitly below. Leaving the role
+   * guard on would have locked the desktop app out of its own feature; taking
+   * authorisation away altogether would let anyone who can reach the server
+   * mint rooms. Neither is acceptable, so it checks both.
+   */
+  @Public()
   @Post()
   @ApiOperation({ summary: 'Open a call and get the link to send guests' })
-  @UseGuards(RolesGuard)
-  @Roles('PRODUCER')
-  async open(@Body() body: { label?: string }) {
+  async open(
+    @Body() body: { label?: string; licenceKey?: string; deviceId?: string },
+    @Req() req: FastifyRequest & { user?: { role?: string } },
+  ) {
+    const role = req.user?.role
+    const bySignIn = role === 'PRODUCER' || role === 'CHURCH_ADMIN' || role === 'SUPER_ADMIN'
+    const byLicence = !bySignIn && await this.licences.isEntitled(
+      body?.licenceKey ?? '', body?.deviceId ?? '')
+
+    if (!bySignIn && !byLicence) {
+      throw new UnauthorizedException(
+        'Sign in, or activate this machine on a licence, to open a call.')
+    }
+
     const room = this.calls.newRoom()
     return {
       room,
@@ -34,11 +65,25 @@ export class CallController {
     return this.calls.participants(room)
   }
 
+  /**
+   * Drop a guest. Same two credentials as opening the room: the studio that
+   * opened it has to be able to end it, and it has no account either.
+   */
+  @Public()
   @Delete(':room/participants/:identity')
   @ApiOperation({ summary: 'Remove a guest from the call' })
-  @UseGuards(RolesGuard)
-  @Roles('PRODUCER')
-  async remove(@Param('room') room: string, @Param('identity') identity: string) {
+  async remove(
+    @Param('room') room: string,
+    @Param('identity') identity: string,
+    @Query('licenceKey') licenceKey: string,
+    @Query('deviceId') deviceId: string,
+    @Req() req: FastifyRequest & { user?: { role?: string } },
+  ) {
+    const role = req.user?.role
+    const bySignIn = role === 'PRODUCER' || role === 'CHURCH_ADMIN' || role === 'SUPER_ADMIN'
+    if (!bySignIn && !await this.licences.isEntitled(licenceKey ?? '', deviceId ?? '')) {
+      throw new UnauthorizedException('Not allowed to change this call.')
+    }
     await this.calls.remove(room, identity)
     return { ok: true }
   }

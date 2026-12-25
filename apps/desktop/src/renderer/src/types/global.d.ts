@@ -67,6 +67,14 @@ export interface GloryCastAPI {
     >
     deactivate: () => Promise<{ ok: true; entitlement: import('@glorycast/licensing').Entitlement }>
   }
+  call?: {
+    /** Opens a room; the licence key stays in the main process. */
+    openRoom: (label?: string) => Promise<
+      | { ok: true; data: { room: string; url: string; hostToken: string; guestPath: string } }
+      | { ok: false; error: string }
+    >
+    dropGuest: (room: string, identity: string) => Promise<{ ok: boolean }>
+  }
   whisper?: {
     availability: () => Promise<{
       ready: boolean

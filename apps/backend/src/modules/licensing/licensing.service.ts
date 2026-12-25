@@ -246,6 +246,35 @@ export class LicensingService {
     return this.buildSigned(license.id)
   }
 
+  /**
+   * Is this machine entitled to use a licensed online feature right now?
+   *
+   * The desktop app has no account and no password -- it was sold once and
+   * runs on the operator's own machine -- but it does hold a licence key
+   * and a device fingerprint from activation. That pair is the credential
+   * for the few things that need a server, remote guests among them.
+   *
+   * Deliberately narrow: it answers yes or no and grants nothing else. A
+   * licence is not a login, and must not become one by accident.
+   */
+  async isEntitled(key: string, deviceId: string): Promise<boolean> {
+    if (!key || !deviceId) return false
+
+    const license = await this.prisma.license.findUnique({
+      where: { key: LicensingService.normaliseKey(key) },
+      include: { devices: { where: { releasedAt: null } } },
+    })
+    if (!license) return false
+    if (license.status === LicenseStatus.REVOKED) return false
+    if (license.status === LicenseStatus.CANCELLED) return false
+
+    // PAST_DUE keeps its dunning grace, exactly as the signed licence does:
+    // a failed card should not take a service off air mid-Sunday.
+    if (this.effectiveExpiry(license) < new Date()) return false
+
+    return license.devices.some(d => d.deviceId === deviceId)
+  }
+
   /** Release a seat. Kept as a soft delete so the audit trail survives. */
   async deactivate(input: { key: string; deviceId: string; ip?: string }): Promise<void> {
     const key = LicensingService.normaliseKey(input.key)

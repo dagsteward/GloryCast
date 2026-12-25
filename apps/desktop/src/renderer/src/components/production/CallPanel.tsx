@@ -24,13 +24,20 @@ export function CallPanel() {
      store never reaches into the engine itself. */
   const api: CallApi = {
     createRoom: async () => {
+      // The desktop app asks the main process, which holds the licence key
+      // and never hands it to this window. In a plain browser there is no
+      // bridge and no licence, so it asks the API directly -- which works
+      // for a signed-in console and says so plainly when it does not.
+      const bridge = window.glorycast?.call
+      if (bridge) {
+        const res = await bridge.openRoom()
+        if (!res.ok) throw new Error(res.error)
+        return res.data
+      }
+
       const r = await fetch(apiUrl('calls'), { method: 'POST' })
-      // Room creation is a producer-level action on the server. The desktop
-      // app holds no account token yet, so say exactly that rather than
-      // blaming the connection -- an operator chasing a network fault that
-      // is really a sign-in will not find it.
       if (r.status === 401 || r.status === 403) {
-        throw new Error('This studio is not signed in to the GloryCast server, so it cannot open a call.')
+        throw new Error('Not signed in, and this window holds no licence, so it cannot open a call.')
       }
       if (!r.ok) throw new Error('The studio could not open a room. Is the server running?')
       const body = await r.json()

@@ -12,6 +12,7 @@ import { registerBible } from './bible'
 import { registerMediaLibrary, registerMediaScheme } from './mediaLibrary'
 import { registerBibleApi } from './bibleApi'
 import { API_BASE_URL } from './config'
+import { registerCalls } from './calls'
 import { AppStore } from './store'
 
 // The Vite dev server legitimately needs 'unsafe-eval', which always triggers
@@ -249,6 +250,7 @@ async function bootstrap() {
   registerNdi()
   registerWhisper()
   registerLicensing()
+  registerCalls()
   registerBible()
   registerMediaLibrary()
   registerBibleApi(store)

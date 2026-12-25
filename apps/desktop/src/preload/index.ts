@@ -26,6 +26,12 @@ contextBridge.exposeInMainWorld('glorycast', {
     deactivate: () => ipcRenderer.invoke('licence:deactivate'),
   },
 
+  call: {
+    openRoom:  (label?: string) => ipcRenderer.invoke('call:open-room', label),
+    dropGuest: (room: string, identity: string) =>
+      ipcRenderer.invoke('call:drop-guest', room, identity),
+  },
+
   whisper: {
     availability: () => ipcRenderer.invoke('whisper:availability'),
     modelsDir: () => ipcRenderer.invoke('whisper:models-dir'),

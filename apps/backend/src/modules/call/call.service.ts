@@ -120,9 +120,24 @@ export class CallService {
   }
 
   /** Remove a guest. The producer's only hard control over a call. */
+  /**
+   * Drop a guest.
+   *
+   * A guest who has already left is not an error: the operator asked for
+   * them to be out of the call, and they are. LiveKit answers "participant
+   * does not exist", which would otherwise surface as a failure on a button
+   * that did exactly what was wanted -- and the operator would press it
+   * again, mid-show, wondering what is broken.
+   */
   async remove(room: string, identity: string): Promise<void> {
     this.assertConfigured()
     const client = new RoomServiceClient(this.httpUrl, this.key, this.secret)
-    await client.removeParticipant(room, identity)
+    try {
+      await client.removeParticipant(room, identity)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      if (/does not exist|not_found|not found/i.test(message)) return
+      throw e
+    }
   }
 }
