@@ -75,6 +75,13 @@ const VERTICAL_FEEDS: Record<string, { width: number; height: number }> = {
   vertical: { width: 1080, height: 1920 },
 }
 
+/**
+ * How far back the clip button can reach. Three minutes covers the moment
+ * someone noticed plus however long it takes them to reach the mouse, at a
+ * few hundred MB of bounded disk.
+ */
+export const CLIP_BUFFER_SECONDS = 180
+
 /** Pick the best container the runtime will actually give us. */
 function chooseMimeType(): string | null {
   const candidates = [
@@ -243,7 +250,14 @@ export function useStreamController(): StreamController {
 
         const bitrate = bitrateFor(out.width, out.height, compositor.config.fps)
 
+        // Every live feed records a rolling buffer, so the clip button can
+        // reach into the past. Cheap: a stream-copy branch on the tee, no
+        // second encode, and the ring is bounded so it cannot fill a disk.
+        const bufferDir = await window.glorycast?.clips?.prepare?.(feed)
+
         const started = await api.start(feed, {
+          bufferDir,
+          bufferSeconds: CLIP_BUFFER_SECONDS,
           destinations: dests.map(d => ({
             id: d.id,
             name: d.name,

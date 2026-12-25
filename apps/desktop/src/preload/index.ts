@@ -33,6 +33,17 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.invoke('whisper:transcribe', payload),
   },
 
+  clips: {
+    /** Cut the last `seconds` of a feed out of its rolling buffer. */
+    /** Create and clear a feed's buffer directory; returns its path. */
+    prepare: (feed: string) => ipcRenderer.invoke('clips:prepare', feed),
+    grab: (feed: string, seconds: number, label?: string) =>
+      ipcRenderer.invoke('clips:grab', feed, seconds, label),
+    list: () => ipcRenderer.invoke('clips:list'),
+    dir: () => ipcRenderer.invoke('clips:dir'),
+    reveal: (path?: string) => ipcRenderer.invoke('clips:reveal', path),
+  },
+
   encoder: {
     available: () => ipcRenderer.invoke('encoder:available'),
     // Every call names a programme feed, because a vertical feed is its own

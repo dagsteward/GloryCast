@@ -4,6 +4,7 @@ import { createIPCHandlers } from './ipc-handlers'
 import { createWindowManager } from './window-manager'
 import { registerSystemStats } from './system-stats'
 import { registerEncoder, shutdownEncoder } from './encoder'
+import { registerClips } from './clips'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
 import { registerBible } from './bible'
@@ -243,6 +244,7 @@ async function bootstrap() {
   createIPCHandlers(store, windowManager)
   registerSystemStats()
   registerEncoder(() => mainWindow)
+  registerClips(() => mainWindow)
   registerWhisper()
   registerLicensing()
   registerBible()

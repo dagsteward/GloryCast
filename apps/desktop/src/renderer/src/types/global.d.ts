@@ -80,6 +80,15 @@ export interface GloryCastAPI {
       | { ok: false; error: string }
     >
   }
+  /** Clipping the last N seconds of a live feed. Desktop only. */
+  clips?: {
+    prepare: (feed: string) => Promise<string>
+    grab: (feed: string, seconds: number, label?: string) =>
+      Promise<{ ok: boolean; path?: string; seconds?: number; error?: string }>
+    list: () => Promise<{ name: string; path: string; size: number; createdMs: number }[]>
+    dir: () => Promise<string>
+    reveal: (path?: string) => Promise<{ ok: true }>
+  }
   encoder?: {
     available: () => Promise<boolean>
     state: (feed?: string) => Promise<string | Record<string, string>>

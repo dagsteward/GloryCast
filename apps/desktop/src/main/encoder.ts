@@ -36,6 +36,16 @@ export interface EncoderConfig {
   /** Optional local recording path. */
   recordPath?: string
   /**
+   * Directory for the rolling clip buffer, or omitted for none.
+   *
+   * The moment worth clipping is always the one that just happened, so the
+   * buffer records continuously and a clip is cut out of the past rather
+   * than started in advance.
+   */
+  bufferDir?: string
+  /** How far back a clip can reach, in seconds. */
+  bufferSeconds?: number
+  /**
    * Encoder to use. 'auto' picks a hardware encoder when one is present and
    * falls back to libx264. Hardware frees the CPU for compositing, which on
    * a mid-range machine is the difference between 30 and 60fps on programme.
@@ -96,6 +106,10 @@ export type EncoderState = 'idle' | 'starting' | 'live' | 'stopping' | 'error'
  * archive, which cannot be executed, so electron-builder unpacks it and we
  * rewrite the path accordingly. A PATH lookup remains the last resort.
  */
+export function ffmpegPath(): string {
+  return resolveFfmpegPath()
+}
+
 function resolveFfmpegPath(): string {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -202,7 +216,7 @@ class Encoder extends EventEmitter {
 
   async start(config: EncoderConfig): Promise<void> {
     if (this.process) throw new Error('Encoder already running')
-    if (config.destinations.length === 0 && !config.recordPath) {
+    if (config.destinations.length === 0 && !config.recordPath && !config.bufferDir) {
       throw new Error('No destinations enabled')
     }
     if (!this.available && !(await this.detect())) {
@@ -427,6 +441,9 @@ export async function shutdownEncoder(): Promise<void> {
  * a private method the verification script kept its own copy, which drifted
  * until it was checking arguments the product no longer used.
  */
+/** Segment length for the clip buffer. Matches the 2s keyframe interval. */
+export const BUFFER_SEGMENT_SECONDS = 2
+
 export function buildEncoderArgs(
 config: EncoderConfig,
 resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
@@ -475,7 +492,26 @@ resolved: Exclude<EncoderChoice, 'auto'> = 'x264',
     outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov+default_base_moof]${config.recordPath}`)
   }
 
-  if (outputs.length === 1 && !config.recordPath) {
+  if (config.bufferDir) {
+    // A ring of short MPEG-TS segments. TS because, unlike MP4, a segment is
+    // self-contained and concatenates by stream copy, so cutting a clip is
+    // a file operation rather than a second encode competing with the one
+    // that is on air.
+    //
+    // segment_wrap bounds the disk: filenames cycle, so an eight-hour
+    // service cannot quietly fill the drive. The segment time matches the
+    // keyframe interval, so every segment starts on one and a clip is
+    // frame-accurate at its edges without re-encoding.
+    const span = Math.max(30, config.bufferSeconds ?? 120)
+    const count = Math.ceil(span / BUFFER_SEGMENT_SECONDS) + 1
+    outputs.push(
+      `[f=segment:segment_time=${BUFFER_SEGMENT_SECONDS}` +
+      `:segment_wrap=${count}:segment_format=mpegts` +
+      `:reset_timestamps=1]${config.bufferDir}/seg_%03d.ts`,
+    )
+  }
+
+  if (outputs.length === 1 && !config.recordPath && !config.bufferDir) {
     // Single destination — skip the tee muxer entirely.
     args.push('-f', 'flv', config.destinations[0].url)
   } else {
