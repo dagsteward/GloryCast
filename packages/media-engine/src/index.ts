@@ -5,6 +5,10 @@
 
 export {
   Compositor,
+  PRIMARY_OUTPUT,
+  NO_REFRAME,
+  type ProgramOutput,
+  type Reframe,
   fitTextureRect,
   type CompositorEvents,
 } from './Compositor.js'

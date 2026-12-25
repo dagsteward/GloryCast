@@ -82,10 +82,11 @@ export interface GloryCastAPI {
   }
   encoder?: {
     available: () => Promise<boolean>
-    state: () => Promise<string>
-    start: (config: unknown) => Promise<{ ok: true } | { ok: false; error: string }>
-    stop: () => Promise<{ ok: true }>
-    chunk: (data: ArrayBuffer) => void
+    state: (feed?: string) => Promise<string | Record<string, string>>
+    start: (feed: string, config: unknown) => Promise<{ ok: true } | { ok: false; error: string }>
+    /** Omit the feed to stop every one of them. */
+    stop: (feed?: string) => Promise<{ ok: true }>
+    chunk: (feed: string, data: ArrayBuffer) => void
   }
   /**
    * Translations read from .bib files on disk. Absent in the browser dev

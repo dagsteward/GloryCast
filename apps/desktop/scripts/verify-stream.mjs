@@ -77,7 +77,7 @@ function encoderArgs(overrides, tail) {
 }
 
 /** Start an RTMP server, push the source at it, return the received file. */
-async function pushTo(port, tail, outName) {
+async function pushTo(port, tail, outName, overrides = {}) {
   const received = join(work, outName)
   const listener = spawn(FF, [
     '-hide_banner', '-loglevel', 'warning', '-y', '-listen', '1',
@@ -86,7 +86,7 @@ async function pushTo(port, tail, outName) {
   ], { stdio: 'ignore' })
 
   await new Promise(r => setTimeout(r, 3000))
-  const push = run(encoderArgs({}, tail), { input: require('node:fs').readFileSync(source) })
+  const push = run(encoderArgs(overrides, tail), { input: require('node:fs').readFileSync(source) })
   await new Promise(r => setTimeout(r, 1500))
   listener.kill()
   await new Promise(r => setTimeout(r, 500))
@@ -125,6 +125,35 @@ const tee = await pushTo(1936, [
 ok('live destination survives a dead one',
    existsSync(tee.received) && statSync(tee.received).size > 100_000,
    existsSync(tee.received) ? `${statSync(tee.received).size} bytes` : 'nothing received')
+
+
+// ── 6. The vertical feed, as TikTok / Instagram / Shorts ingest it ─────────
+// A second encode at 9:16, not a crop of the wide one. This is the shape all
+// three platforms take, so if it arrives decodable the feed is acceptable to
+// them; what is NOT proven here is their acceptance of a given account or key.
+const vert = await pushTo(1938, [
+  '-f', 'flv', 'rtmp://127.0.0.1:1938/live/vertical',
+], 'vertical.flv', { width: 1080, height: 1920, videoBitrate: 6000 })
+
+ok('vertical feed arrives over RTMP',
+   existsSync(vert.received) && statSync(vert.received).size > 100_000,
+   existsSync(vert.received) ? `${statSync(vert.received).size} bytes` : 'nothing received')
+
+const vprobe = run(['-hide_banner', '-i', vert.received]).stderr ?? ''
+// Square pixels and 1080x1920 ARE 9:16; ffmpeg only prints an explicit DAR
+// when it differs from the frame size, so requiring the string was wrong.
+ok('vertical is 1080x1920 with square pixels',
+   /1080x1920/.test(vprobe) && !/DAR (?!9:16)/.test(vprobe),
+   (vprobe.match(/Stream #0:0[^\n]*/) ?? [''])[0].slice(0, 120))
+ok('vertical is H.264 High / yuv420p',
+   /h264 \(High\)/.test(vprobe) && /yuv420p/.test(vprobe))
+ok('vertical carries AAC 48kHz stereo',
+   /aac/.test(vprobe) && /48000 Hz/.test(vprobe) && /stereo/.test(vprobe))
+
+const vdecode = run(['-v', 'error', '-i', vert.received, '-f', 'null', '-'])
+ok('vertical decodes with no errors',
+   vdecode.status === 0 && !(vdecode.stderr ?? '').trim(),
+   (vdecode.stderr ?? '').trim().split('\n')[0]?.slice(0, 60))
 
 rmSync(work, { recursive: true, force: true })
 console.log(`\n${failures === 0 ? 'Streaming pipeline verified.' : `${failures} check(s) failed.`}`)

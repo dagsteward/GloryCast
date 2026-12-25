@@ -35,12 +35,15 @@ contextBridge.exposeInMainWorld('glorycast', {
 
   encoder: {
     available: () => ipcRenderer.invoke('encoder:available'),
-    state: () => ipcRenderer.invoke('encoder:state'),
-    start: (config: unknown) => ipcRenderer.invoke('encoder:start', config),
-    stop: () => ipcRenderer.invoke('encoder:stop'),
+    // Every call names a programme feed, because a vertical feed is its own
+    // encode at its own bitrate, not a second destination on the wide one.
+    state: (feed?: string) => ipcRenderer.invoke('encoder:state', feed),
+    start: (feed: string, config: unknown) => ipcRenderer.invoke('encoder:start', feed, config),
+    /** Omit the feed to stop every one of them. */
+    stop: (feed?: string) => ipcRenderer.invoke('encoder:stop', feed),
     // Fire-and-forget: a promise per media chunk would add needless overhead
     // at ~4 chunks a second for the whole service.
-    chunk: (data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', data),
+    chunk: (feed: string, data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', feed, data),
   },
 
   bible: {

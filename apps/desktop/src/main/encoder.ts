@@ -343,7 +343,29 @@ export function parseProgress(line: string): EncoderStats | null {
   }
 }
 
-const encoder = new Encoder()
+/**
+ * One encoder per programme feed.
+ *
+ * A vertical feed is a separate encode, not a second destination on the wide
+ * one: TikTok, Reels and Shorts want 9:16 at their own bitrate, and a tee
+ * can only copy one encoded stream. Keyed by feed id so a feed can be
+ * started, stopped and recovered without touching the others — losing the
+ * phone feed must never take the main stream off air.
+ */
+const encoders = new Map<string, Encoder>()
+
+/** The feed every installation has. Matches the compositor's PRIMARY_OUTPUT. */
+const PRIMARY_FEED = 'primary'
+
+function encoderFor(feed: string, wire?: (e: Encoder) => void): Encoder {
+  let e = encoders.get(feed)
+  if (!e) {
+    e = new Encoder()
+    wire?.(e)
+    encoders.set(feed, e)
+  }
+  return e
+}
 
 /** Register encoder IPC and forward its events to the given window. */
 export function registerEncoder(getWindow: () => BrowserWindow | null): void {
@@ -352,37 +374,51 @@ export function registerEncoder(getWindow: () => BrowserWindow | null): void {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   }
 
-  encoder.on('stats', s => send('encoder:stats', s))
-  encoder.on('state', s => send('encoder:state', s))
-  encoder.on('error', m => send('encoder:error', m))
-  encoder.on('ended', p => send('encoder:ended', p))
+  // Every event names its feed, so the UI can show the phone feed failing
+  // while the main stream stays up rather than reporting one broken encoder.
+  const wire = (feed: string) => (e: Encoder) => {
+    e.on('stats', s => send('encoder:stats', { feed, stats: s }))
+    e.on('state', st => send('encoder:state', { feed, state: st }))
+    e.on('error', m => send('encoder:error', { feed, error: m }))
+    e.on('ended', p => send('encoder:ended', { feed, payload: p }))
+  }
+  const get = (feed: string) => encoderFor(feed, wire(feed))
 
-  ipcMain.handle('encoder:available', () => encoder.detect())
-  ipcMain.handle('encoder:state', () => encoder.currentState)
+  // Detection is a property of the machine, not of a feed.
+  ipcMain.handle('encoder:available', () => get(PRIMARY_FEED).detect())
 
-  ipcMain.handle('encoder:start', async (_e, config: EncoderConfig) => {
+  ipcMain.handle('encoder:state', (_e, feed?: string) =>
+    feed
+      ? (encoders.get(feed)?.currentState ?? 'idle')
+      : Object.fromEntries([...encoders].map(([k, v]) => [k, v.currentState])),
+  )
+
+  ipcMain.handle('encoder:start', async (_e, feed: string, config: EncoderConfig) => {
     try {
-      await encoder.start(config)
+      await get(feed).start(config)
       return { ok: true as const }
     } catch (err) {
       return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
     }
   })
 
-  ipcMain.handle('encoder:stop', async () => {
-    await encoder.stop()
+  ipcMain.handle('encoder:stop', async (_e, feed?: string) => {
+    if (feed) await encoders.get(feed)?.stop()
+    else await Promise.all([...encoders.values()].map(e => e.stop()))
     return { ok: true as const }
   })
 
   // Chunks arrive continuously; `on` (not `handle`) avoids a promise per chunk.
-  ipcMain.on('encoder:chunk', (_e, chunk: ArrayBuffer) => {
-    encoder.write(Buffer.from(chunk))
+  // A chunk for a feed that is not running is dropped rather than starting
+  // one: recorders keep emitting briefly after a stop.
+  ipcMain.on('encoder:chunk', (_e, feed: string, chunk: ArrayBuffer) => {
+    encoders.get(feed)?.write(Buffer.from(chunk))
   })
 }
 
 /** Stop the encoder during app shutdown so FFmpeg never outlives the app. */
 export async function shutdownEncoder(): Promise<void> {
-  await encoder.stop()
+  await Promise.all([...encoders.values()].map(e => e.stop()))
 }
 
 /**
@@ -478,7 +514,14 @@ choice: Exclude<EncoderChoice, 'auto'>,
 
   // The compositor's own size, so the stream is what was composed. Scaling
   // here would be a second resample of an already-encoded picture.
-  const scale = ['-s', `${config.width}x${config.height}`]
+  // setsar=1 is not optional. -s scales but carries the source's sample
+  // aspect through, so composing 9:16 from a 16:9 capture produced a
+  // 1080x1920 frame tagged SAR 256:81 / DAR 16:9 — correct pixel count,
+  // and every player would have stretched it back to a squashed wide
+  // picture. On the vertical platforms that is the entire feed ruined.
+  const scale = [
+    '-vf', `scale=${config.width}:${config.height}:flags=bicubic,setsar=1`,
+  ]
 
   switch (choice) {
     case 'nvenc':

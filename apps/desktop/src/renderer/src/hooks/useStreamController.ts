@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
+import { useFormatStore } from '../stores/formatStore'
 import { getCompositor } from './useCompositor'
 import { getAudioMixer } from './useAudioMixer'
 import { useAppStore } from '../stores/appStore'
@@ -47,8 +49,31 @@ export interface StreamController {
   stop: () => Promise<void>
 }
 
-let _recorder: MediaRecorder | null = null
-let _captureStream: MediaStream | null = null
+/** One recorder and capture per programme feed, keyed by feed id. */
+const _recorders = new Map<string, MediaRecorder>()
+const _captures = new Map<string, MediaStream>()
+
+/** Bitrate for what is actually being composed, on the platforms' figures. */
+export function bitrateFor(width: number, height: number, fps: number): number {
+  const pixels = width * height
+  const rateScale = fps > 40 ? 1.5 : 1
+  return Math.round(
+    (pixels >= 3840 * 2160 ? 20000
+      : pixels >= 2560 * 1440 ? 9000
+      : pixels >= 1920 * 1080 ? 4500
+      : pixels >= 1280 * 720 ? 2500
+      : pixels >= 854 * 480 ? 1000
+      : 700) * rateScale,
+  )
+}
+
+/**
+ * Shapes for the feeds the vertical platforms expect. 1080x1920 is what
+ * TikTok, Instagram and Shorts all ingest.
+ */
+const VERTICAL_FEEDS: Record<string, { width: number; height: number }> = {
+  vertical: { width: 1080, height: 1920 },
+}
 
 /** Pick the best container the runtime will actually give us. */
 function chooseMimeType(): string | null {
@@ -184,72 +209,93 @@ export function useStreamController(): StreamController {
       const mixer = getAudioMixer()
       await mixer?.resume()
 
-      // Combine composited video with the mixed audio bus.
-      const capture = compositor.captureProgramStream()
       const audioTrack = mixer?.outputTrack
-      if (audioTrack) capture.addTrack(audioTrack)
-      _captureStream = capture
 
-      const { width, height, fps } = compositor.config
-      const pixels = width * height
-      const rateScale = fps > 40 ? 1.5 : 1
-      const bitrate = Math.round(
-        (pixels >= 3840 * 2160 ? 20000
-          : pixels >= 2560 * 1440 ? 9000
-          : pixels >= 1920 * 1080 ? 4500
-          : pixels >= 1280 * 720 ? 2500
-          : pixels >= 854 * 480 ? 1000
-          : 700) * rateScale,
-      )
+      // Destinations are grouped by the feed they carry, so one production
+      // serves a wide platform and a phone-shaped one at once. Anything
+      // saved before feeds existed is treated as the main programme.
+      const byFeed = new Map<string, typeof enabled>()
+      for (const d of enabled) {
+        const feed = d.feed || PRIMARY_OUTPUT
+        const list = byFeed.get(feed) ?? []
+        list.push(d)
+        byFeed.set(feed, list)
+      }
 
-      const started = await api.start({
-        destinations: enabled.map(d => ({
-          id: d.id,
-          name: d.name,
-          // Join base URL and key, tolerating a missing or doubled slash.
-          url: `${d.rtmpUrl.replace(/\/+$/, '')}/${d.streamKey.replace(/^\/+/, '')}`,
-        })),
-        width: compositor.config.width,
-        height: compositor.config.height,
-        fps: compositor.config.fps,
-        // Matched to what is actually being composed. A flat 6000 starved a
-        // 4K programme and wasted half the uplink on a vertical one.
-        videoBitrate: bitrate,
-        audioBitrate: 160,
-        preset: 'veryfast',
-        encoder: 'auto',
-        latency: 'normal',
-      })
+      const { format } = useFormatStore.getState()
+      const failures: string[] = []
 
-      if (!started.ok) {
-        setError(started.error)
+      for (const [feed, dests] of byFeed) {
+        // A feed only exists once something asks for it, so the second
+        // encode is never paid for by someone streaming to one platform.
+        if (feed !== PRIMARY_OUTPUT && !compositor.getOutput(feed)) {
+          const shape = VERTICAL_FEEDS[feed] ?? { width: format.height, height: format.width }
+          compositor.addOutput(feed, shape.width, shape.height)
+        }
+        const out = compositor.getOutput(feed)
+        if (!out) { failures.push(`${feed}: no such programme feed`); continue }
+
+        const capture = compositor.captureOutputStream(feed)
+        if (!capture) { failures.push(`${feed}: could not capture`); continue }
+        // Same mix on every feed: it is one service, not two.
+        if (audioTrack) capture.addTrack(audioTrack)
+        _captures.set(feed, capture)
+
+        const bitrate = bitrateFor(out.width, out.height, compositor.config.fps)
+
+        const started = await api.start(feed, {
+          destinations: dests.map(d => ({
+            id: d.id,
+            name: d.name,
+            // Join base URL and key, tolerating a missing or doubled slash.
+            url: `${d.rtmpUrl.replace(/\/+$/, '')}/${d.streamKey.replace(/^\/+/, '')}`,
+          })),
+          width: out.width,
+          height: out.height,
+          fps: compositor.config.fps,
+          // Matched to what this feed is actually composing. A flat 6000
+          // starved a 4K programme and wasted half the uplink on a vertical.
+          videoBitrate: bitrate,
+          audioBitrate: 160,
+          preset: 'veryfast',
+          encoder: 'auto',
+          latency: 'normal',
+        })
+
+        if (!started.ok) { failures.push(`${dests[0]?.name ?? feed}: ${started.error}`); continue }
+
+        const recorder = new MediaRecorder(capture, {
+          mimeType,
+          // The capture feeding FFmpeg must carry at least what will be sent
+          // out, or the encoder is re-compressing something already thrown
+          // away. Headroom, since MediaRecorder treats this as a target.
+          videoBitsPerSecond: Math.round(bitrate * 1000 * 1.25),
+          audioBitsPerSecond: 160_000,
+        })
+        _recorders.set(feed, recorder)
+
+        recorder.ondataavailable = async (event) => {
+          if (event.data.size === 0) return
+          api.chunk(feed, await event.data.arrayBuffer())
+        }
+        recorder.onerror = () => {
+          setError(`Capture failed on the ${feed} feed.`)
+          setState('error')
+        }
+        recorder.start(CHUNK_MS)
+      }
+
+      // One feed failing must not take the others off air — a phone stream
+      // being refused is no reason to drop the main one.
+      if (_recorders.size === 0) {
+        setError(failures.join('; ') || 'No programme feed could be started.')
         setState('error')
+        await api.stop()
         cleanupCapture()
         return
       }
+      if (failures.length > 0) setError(`Streaming, but: ${failures.join('; ')}`)
 
-      const recorder = new MediaRecorder(capture, {
-        mimeType,
-        // The capture feeding FFmpeg must carry at least what will be sent
-        // out, or the encoder is re-compressing something already thrown
-        // away. Headroom, since MediaRecorder treats this as a target.
-        videoBitsPerSecond: Math.round(bitrate * 1000 * 1.25),
-        audioBitsPerSecond: 160_000,
-      })
-      _recorder = recorder
-
-      recorder.ondataavailable = async (event) => {
-        if (event.data.size === 0) return
-        const buffer = await event.data.arrayBuffer()
-        api.chunk(buffer)
-      }
-
-      recorder.onerror = () => {
-        setError('Capture failed while recording the program output.')
-        setState('error')
-      }
-
-      recorder.start(CHUNK_MS)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       setState('error')
@@ -274,17 +320,20 @@ export function useStreamController(): StreamController {
 }
 
 function stopRecorder(): void {
-  if (_recorder && _recorder.state !== 'inactive') {
-    try { _recorder.stop() } catch { /* already stopped */ }
+  for (const r of _recorders.values()) {
+    if (r.state !== 'inactive') {
+      try { r.stop() } catch { /* already stopped */ }
+    }
   }
-  _recorder = null
+  _recorders.clear()
 }
 
 function cleanupCapture(): void {
-  // Only stop the video track we created; the audio track belongs to the
-  // mixer and must keep running for the next stream.
-  for (const track of _captureStream?.getVideoTracks() ?? []) {
-    track.stop()
+  // Only stop the video tracks we created; the audio track belongs to the
+  // mixer, is shared by every feed, and must keep running for the next
+  // stream. Stopping it here would leave the mixer with a dead output.
+  for (const capture of _captures.values()) {
+    for (const track of capture.getVideoTracks()) track.stop()
   }
-  _captureStream = null
+  _captures.clear()
 }
