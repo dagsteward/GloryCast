@@ -72,7 +72,17 @@
       "node_modules/ffmpeg-static/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "../../whisper",
+          "to": "whisper",
+          "filter": [
+            "**/*",
+            "!*.bin"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -87,6 +97,19 @@
     },
     "linux": {
       "target": "AppImage"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "../../packages/bible-engine/Bibles/KJV1769.bib",
+        "to": "Bibles/KJV1769.bib"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dagsteward",
+        "repo": "GloryCast"
+      }
+    ]
   }
 }

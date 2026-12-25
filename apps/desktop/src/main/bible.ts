@@ -81,6 +81,12 @@ function libraryDirectories(): string[] {
   const override = process.env.GLORYCAST_BIBLES_PATH
   if (override && existsSync(override)) dirs.push(override)
 
+  // The seed library that ships with the app: public-domain text only, so a
+  // first run is not an empty Bible page. Listed last, so a user's own copy
+  // of the same translation wins.
+  const bundled = join(process.resourcesPath ?? '', 'Bibles')
+  if (app.isPackaged && existsSync(bundled)) dirs.push(bundled)
+
   // Development convenience only: the in-repo sample library. Never present in
   // a packaged build, so it cannot cause unlicensed text to ship.
   if (!app.isPackaged) {
