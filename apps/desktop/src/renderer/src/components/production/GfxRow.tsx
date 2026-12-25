@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pencil, X } from 'lucide-react'
+import { ImageUp, Pencil, X } from 'lucide-react'
 import { GRAPHIC_THEMES, type GraphicDef, type GraphicStyle } from '@glorycast/media-engine'
 import { useGraphicsStore } from '../../stores/graphicsStore'
 import { cn } from '../../lib/utils'
+import { GraphicPreview } from './GraphicPreview'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GfxRow — numbered graphics slots, fired straight to air.
@@ -28,6 +29,7 @@ export function GfxRow() {
   const [draft, setDraft] = useState<GraphicDef | null>(null)
   const [draftLabel, setDraftLabel] = useState('')
   const rowRef = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
 
   const openEditor = (i: number) => {
     const p = presets[i]
@@ -152,7 +154,21 @@ export function GfxRow() {
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="flex gap-3">
+          {/* Off-air preview. Clicking a slot fires it straight to air, so
+              without this there is no way to see a graphic before the
+              audience does — and it is where position is set, since the
+              graphic can be moved here while it is still off air. */}
+          <div className="shrink-0 w-[260px]">
+            <GraphicPreview
+              def={draft}
+              width={520}
+              onMove={(x, y) => patch({ offsetX: x, offsetY: y })}
+            />
+          </div>
+
+          <div className="flex-1 min-w-0">
+          <div className={cn('grid gap-2.5', draft.kind === 'logo' ? 'grid-cols-2' : 'grid-cols-3')}>
             <label className="block">
               <span className="text-[9.5px] uppercase tracking-wider text-white/40">Slot name</span>
               <input
@@ -197,6 +213,64 @@ export function GfxRow() {
                   className="mt-1 w-full px-2 py-1.5 rounded-md bg-well border border-white/[0.08] text-[12px] text-white/85 outline-none focus:border-purple-500/40"
                 />
               </label>
+            )}
+
+            {draft.kind === 'logo' && (
+              <>
+                <label className="block">
+                  <span className="text-[9.5px] uppercase tracking-wider text-white/40">Image</span>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <button
+                      onClick={() => fileInput.current?.click()}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-white/75 transition-colors"
+                    ><ImageUp size={11} /> {draft.imageUrl ? 'Replace' : 'Choose image'}</button>
+                    {draft.imageUrl && (
+                      <button
+                        onClick={() => patch({ imageUrl: undefined })}
+                        title="Remove the image"
+                        className="p-1.5 rounded-md text-white/35 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                      ><X size={11} /></button>
+                    )}
+                  </div>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0]
+                      if (!f) return
+                      // A blob URL is enough for the session. A logo chosen
+                      // from the Media Library carries a gcmedia:// URL
+                      // instead and survives a restart.
+                      patch({ imageUrl: URL.createObjectURL(f) })
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-[9.5px] uppercase tracking-wider text-white/40">
+                    Size — {Math.round((draft.size ?? 0.12) * 100)}% of frame
+                  </span>
+                  <input
+                    type="range" min={3} max={40} value={Math.round((draft.size ?? 0.12) * 100)}
+                    onChange={e => patch({ size: +e.target.value / 100 })}
+                    className="mt-2 w-full accent-purple-500"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-[9.5px] uppercase tracking-wider text-white/40">
+                    Opacity — {Math.round((draft.opacity ?? 0.9) * 100)}%
+                  </span>
+                  <input
+                    type="range" min={10} max={100} value={Math.round((draft.opacity ?? 0.9) * 100)}
+                    onChange={e => patch({ opacity: +e.target.value / 100 })}
+                    className="mt-2 w-full accent-purple-500"
+                  />
+                </label>
+              </>
             )}
 
             {draft.kind === 'ticker' && (
@@ -261,6 +335,8 @@ export function GfxRow() {
           <p className="text-[9.5px] text-white/30 mt-2.5">
             Saved as you type. Right-click any slot to edit it.
           </p>
+          </div>
+          </div>
         </div>
       )}
     </div>

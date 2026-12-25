@@ -27,6 +27,8 @@ export type GraphicKind =
   | 'message'
   /** Small persistent corner mark: station ident or service name. */
   | 'bug'
+  /** A real image ident — the channel's own mark, not type in a box. */
+  | 'logo'
 
 export interface GraphicTheme {
   /** Primary fill behind text. */
@@ -88,6 +90,13 @@ export interface GraphicDef {
   targetAt?: number
   /** What a finished countdown reads. */
   completeText?: string
+  /** Image for a logo graphic. Any URL the renderer can load. */
+  imageUrl?: string
+  /** Logo width as a fraction of frame width. Height follows the aspect. */
+  size?: number
+  /** Logo opacity, 0..1. A watermark should sit under the programme. */
+  opacity?: number
+
   /**
    * Nudge away from the kind's default position, as a fraction of the frame.
    * 0,0 is where the graphic normally sits. A fixed position is wrong often
@@ -182,6 +191,7 @@ export class GraphicsRenderer {
   }
 
   dispose(): void {
+    this.images.clear()
     this.stop()
     // Detach if a caller parented it. A zeroed canvas still occupies layout
     // and, with width:100% styling, covers whatever replaced it.
@@ -253,6 +263,7 @@ export class GraphicsRenderer {
       case 'countdown':   this.drawCountdown(this.def, theme, reveal); break
       case 'message':     this.drawMessage(this.def, theme, reveal); break
       case 'bug':         this.drawBug(this.def, theme, reveal); break
+      case 'logo':        this.drawLogo(this.def, reveal); break
     }
     ctx.restore()
   }
@@ -478,6 +489,54 @@ export class GraphicsRenderer {
     ctx.fillStyle = theme.accent
     const barW = 200 * reveal
     ctx.fillRect(W / 2 - barW / 2, H / 2 - size * 0.9, barW, 6)
+    ctx.restore()
+  }
+
+  /**
+   * Images are cached by URL and kept for the life of the renderer. A logo
+   * is re-drawn every frame; reloading it each time would hammer the disk
+   * and flicker, and there are only ever a handful.
+   */
+  private images = new Map<string, HTMLImageElement>()
+
+  private imageFor(url: string): HTMLImageElement | null {
+    const cached = this.images.get(url)
+    if (cached) return cached.complete && cached.naturalWidth > 0 ? cached : null
+    const img = new Image()
+    // Needed for a logo served from another origin, or the canvas taints
+    // and the whole composite stops being readable.
+    img.crossOrigin = 'anonymous'
+    img.src = url
+    this.images.set(url, img)
+    return null
+  }
+
+  private drawLogo(def: GraphicDef, reveal: number): void {
+    if (!def.imageUrl) return
+    const img = this.imageFor(def.imageUrl)
+    // Nothing is drawn until it has loaded. Showing a placeholder box would
+    // put a grey rectangle on air.
+    if (!img) return
+
+    const { ctx } = this
+    const width = W * (def.size ?? 0.12)
+    const height = width * (img.naturalHeight / img.naturalWidth)
+
+    // Default to the top right, out of the way of lower thirds and of the
+    // captions most platforms burn along the bottom. offsetX/offsetY move it.
+    const margin = 56
+    const x = W - width - margin
+    const y = margin
+
+    ctx.save()
+    ctx.globalAlpha = reveal * (def.opacity ?? 0.9)
+    // A logo is almost always larger than the size it is drawn at, and the
+    // default downscaler leaves fine detail and lettering ragged. On a 4500
+    // kbps stream that reads as a soft, cheap-looking mark; high-quality
+    // resampling is the single thing that makes a logo look broadcast.
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, x, y, width, height)
     ctx.restore()
   }
 

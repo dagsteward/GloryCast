@@ -34,6 +34,12 @@ interface GraphicsState {
    * up, not after taking it off and putting it back.
    */
   updatePreset: (id: string, def: GraphicDef, label?: string) => void
+  /**
+   * Move the graphic that is on air. Offsets are fractions of the frame.
+   * Persisted back to whichever slot it came from, so a position corrected
+   * once during rehearsal is still right next week.
+   */
+  nudgeLive: (offsetX: number, offsetY: number) => void
   removePreset: (id: string) => void
 }
 
@@ -55,7 +61,10 @@ const DEFAULT_PRESETS: GraphicPreset[] = [
   { id: 'p-brb',       label: 'Be Right Back',def: { kind: 'message',     theme: 'still',    primary: 'Be right back', secondary: 'We will resume shortly' } },
   { id: 'p-notices',   label: 'Ticker',       def: { kind: 'ticker',      theme: 'news',     primary: 'Welcome to the stream · Drop your questions in the chat · New episodes every week', speed: 120 } },
   { id: 'p-countdown', label: 'Starting Soon',def: { kind: 'countdown',   theme: 'midnight', primary: 'Starting in', completeText: 'Welcome' } },
-  { id: 'p-bug',       label: 'Logo Bug',     def: { kind: 'bug',         theme: 'royal',    primary: 'LIVE' } },
+  { id: 'p-bug',       label: 'Text Bug',     def: { kind: 'bug',         theme: 'royal',    primary: 'LIVE' } },
+  // Ships without an image on purpose: a placeholder mark would go to air
+  // looking like somebody else's channel. The slot prompts for one.
+  { id: 'p-logo',      label: 'Logo',         def: { kind: 'logo',        theme: 'royal',    primary: 'Logo', size: 0.12, opacity: 0.9 } },
   { id: 'p-follow',    label: 'Follow',       def: { kind: 'lower-third', style: 'minimal',  theme: 'gold',     primary: 'Follow the channel', secondary: 'New streams every week' } },
   { id: 'p-service',   label: 'Scripture',    def: { kind: 'lower-third', style: 'panel',    theme: 'worship',  primary: 'Pastor James Wilson', secondary: 'Senior Pastor' } },
 ]
@@ -126,6 +135,25 @@ export const useGraphicsStore = create<GraphicsState>((set, get) => ({
       return { presets, live: def }
     }
     return { presets }
+  }),
+
+  nudgeLive: (offsetX, offsetY) => set(s => {
+    if (!s.live) return {}
+    const def = { ...s.live, offsetX, offsetY }
+    // Same kind, so this updates in place rather than re-animating — the
+    // graphic has to follow the pointer, not flash on every move.
+    getGraphicsRenderer()?.show(def)
+
+    // Write it back to the slot it came from, matched on what identifies a
+    // graphic to the operator rather than on position, which is the thing
+    // being changed.
+    const slot = s.presets.find(p =>
+      p.def.kind === s.live!.kind && p.def.primary === s.live!.primary)
+    if (!slot) return { live: def }
+
+    const presets = s.presets.map(p => p.id === slot.id ? { ...p, def } : p)
+    persist(presets)
+    return { live: def, presets }
   }),
 
   removePreset: (id) => set(s => {

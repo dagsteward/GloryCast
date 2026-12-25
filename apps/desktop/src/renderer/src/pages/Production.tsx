@@ -22,6 +22,7 @@ import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS 
 import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
+import { useGraphicsStore } from '../stores/graphicsStore'
 import { Knob } from '../components/audio/Knob'
 import { Meter } from '../components/audio/Meter'
 
@@ -290,6 +291,39 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   usePreviewCanvas(canvasRef)
 
+  // ── Reposition the live graphic by dragging it on preview ───────────────
+  // The producer works here, not on the Graphics page, and preview is the
+  // right surface for it: the graphic can be moved before the shot it
+  // belongs to reaches air.
+  const liveGfx = useGraphicsStore(s => s.live)
+  const nudgeGfx = useGraphicsStore(s => s.nudgeLive)
+  const gfxDrag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+  const [draggingGfx, setDraggingGfx] = useState(false)
+
+  const gfxDown = (e: React.PointerEvent) => {
+    if (!liveGfx) return
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    gfxDrag.current = {
+      x: e.clientX, y: e.clientY,
+      ox: liveGfx.offsetX ?? 0, oy: liveGfx.offsetY ?? 0,
+    }
+    setDraggingGfx(true)
+  }
+
+  const gfxMove = (e: React.PointerEvent) => {
+    const d = gfxDrag.current
+    if (!d) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    // Fractions of the frame, clamped so a graphic cannot be dragged off
+    // screen and lost.
+    nudgeGfx(
+      Math.max(-1, Math.min(1, d.ox + (e.clientX - d.x) / r.width)),
+      Math.max(-1, Math.min(1, d.oy + (e.clientY - d.y) / r.height)),
+    )
+  }
+
+  const gfxUp = () => { gfxDrag.current = null; setDraggingGfx(false) }
+
   const take = () => {
     if (!previewId || busy) return
     if (trans.kind === 'cut') {
@@ -311,12 +345,28 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
       </div>
       {/* Composed preview — the same render path as program, so what you see
           here is exactly what a TAKE will put on air. */}
-      <div className="relative aspect-video bg-black">
+      <div
+        onPointerDown={gfxDown}
+        onPointerMove={gfxMove}
+        onPointerUp={gfxUp}
+        onPointerCancel={gfxUp}
+        onDoubleClick={() => liveGfx && nudgeGfx(0, 0)}
+        className={cn('relative aspect-video bg-black touch-none',
+          liveGfx && 'cursor-move')}
+      >
         <canvas ref={canvasRef} className="w-full h-full object-cover" />
         {!previewId && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <span className="text-[11px] text-white/30">Select a source below</span>
           </div>
+        )}
+        {liveGfx && (
+          <span className={cn('absolute bottom-1 right-1.5 text-[9px] pointer-events-none transition-colors',
+            draggingGfx ? 'text-purple-300' : 'text-white/35')}>
+            {(liveGfx.offsetX || liveGfx.offsetY)
+              ? 'Double-click to reset the graphic'
+              : 'Drag to move the graphic'}
+          </span>
         )}
       </div>
 
