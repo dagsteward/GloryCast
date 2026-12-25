@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#f4f5f8" />
+<title>Join the call</title>
+<style>
+  :root {
+    --ac: 108 92 231;
+    --bg: #eef0f5; --card: #ffffff; --ink: #11151f; --mut: #6b7382;
+    --line: #e2e5ec; --shadow: 0 18px 48px -18px rgba(20,24,40,.3);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+    display: grid; place-items: center; padding: 16px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  /* ── The shell: a phone-shaped call, whatever it is opened on ── */
+  .phone {
+    width: min(420px, 100%); height: min(860px, 100dvh - 32px);
+    background: var(--card); border-radius: 28px; overflow: hidden;
+    box-shadow: var(--shadow); display: flex; flex-direction: column;
+    position: relative;
+  }
+
+  /* ── Video fills the screen, as a call does ── */
+  .stage { position: absolute; inset: 0; background: #0f1218; overflow: hidden; }
+  .stage video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .stage.off video { opacity: 0; }
+  .camoff {
+    position: absolute; inset: 0; display: none;
+    /* Not dead centre: while the join sheet is up it would sit behind it,
+       leaving the guest looking at an empty dark rectangle. */
+    flex-direction: column; align-items: center; justify-content: flex-start;
+    padding-top: 22%; gap: 14px;
+    background: linear-gradient(160deg, #222838, #11141c);
+  }
+  .stage.off .camoff { display: flex; }
+  .camoff span { font-size: 13px; color: rgba(255,255,255,.58); }
+  .avatar {
+    width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center;
+    background: rgb(var(--ac)); color: #fff; font-size: 34px; font-weight: 700;
+    letter-spacing: .01em;
+  }
+
+  /* ── A scrim so white text reads over any picture ── */
+  .scrim {
+    position: absolute; inset: auto 0 0 0; height: 58%; pointer-events: none;
+    background: linear-gradient(to top, rgba(8,10,16,.82), rgba(8,10,16,.36) 42%, transparent);
+  }
+  .tophaze {
+    position: absolute; inset: 0 0 auto 0; height: 132px; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(8,10,16,.6), transparent);
+  }
+
+  /* ── Pre-join, as a sheet over the preview ── */
+  .sheet {
+    position: absolute; inset: auto 0 0 0; z-index: 3;
+    background: rgba(255,255,255,.93);
+    -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+    border-radius: 24px 24px 28px 28px; padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 40px -20px rgba(10,14,25,.45);
+  }
+  .grab { width: 38px; height: 4px; border-radius: 99px; background: #cdd2dc; margin: 0 auto 14px; }
+  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -.015em; }
+  .sub { margin: 0 0 16px; color: var(--mut); font-size: 13.5px; }
+
+  label { display: block; font-size: 11px; color: var(--mut); font-weight: 700;
+          letter-spacing: .06em; text-transform: uppercase; margin: 0 0 6px; }
+  input, select {
+    width: 100%; padding: 12px 13px; border-radius: 12px; font-size: 16px;
+    background: #f3f4f8; border: 1.5px solid transparent; color: var(--ink); outline: none;
+    appearance: none;
+  }
+  input:focus, select:focus { border-color: rgb(var(--ac)); background: #fff; }
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b7382' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+           background-repeat: no-repeat; background-position: right 13px center; padding-right: 34px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+
+  .join {
+    width: 100%; margin-top: 16px; padding: 15px; border: 0; border-radius: 14px;
+    background: rgb(var(--ac)); color: #fff; font-size: 16px; font-weight: 700;
+    cursor: pointer; box-shadow: 0 10px 24px -10px rgba(var(--ac), .85);
+  }
+  .join:disabled { background: #c8ccd6; box-shadow: none; cursor: default; }
+  .note { margin: 12px 2px 0; font-size: 12px; color: var(--mut); line-height: 1.45; }
+  .msg { margin-top: 12px; padding: 11px 13px; border-radius: 12px; font-size: 13px; }
+  .err { background: #fdeaee; color: #9b1c37; }
+  .ok  { background: #e7f7ee; color: #12653c; }
+
+  /* ── In call ── */
+  .hud { position: absolute; inset: 14px 14px auto 14px; z-index: 2;
+         display: flex; align-items: center; gap: 9px; color: #fff; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px;
+          border-radius: 99px; background: rgba(12,16,24,.52); font-size: 12.5px;
+          font-weight: 650; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff4d5e;
+         animation: pulse 1.5s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25 } }
+  .who { margin-left: auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .bar { position: absolute; inset: auto 0 0 0; z-index: 3;
+         padding: 0 18px calc(26px + env(safe-area-inset-bottom));
+         display: flex; align-items: center; justify-content: center; gap: 16px; }
+  .rb { width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer;
+        display: grid; place-items: center; color: #fff;
+        background: rgba(255,255,255,.18); -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px); transition: background .15s, transform .08s; }
+  .rb:active { transform: scale(.94); }
+  .rb.on { background: #fff; color: #11151f; }
+  .rb.end { background: #ff3b4e; width: 64px; height: 64px; }
+  .rb svg { width: 24px; height: 24px; }
+  .cap { position: absolute; bottom: calc(6px + env(safe-area-inset-bottom));
+         left: 0; right: 0; text-align: center; font-size: 11px; color: rgba(255,255,255,.72); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="stage" id="stage">
+    <video id="self" autoplay muted playsinline></video>
+    <div class="camoff">
+      <div class="avatar" id="initials">?</div>
+      <span id="camnote">Camera off</span>
+    </div>
+  </div>
+  <div class="tophaze"></div>
+  <div class="scrim"></div>
+
+  <!-- In call -->
+  <div id="hud" class="hud" hidden>
+    <span class="pill"><span class="dot"></span>Live</span>
+    <span class="pill who" id="who"></span>
+  </div>
+  <div id="bar" class="bar" hidden>
+    <button class="rb on" id="mute" title="Mute">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/></svg>
+    </button>
+    <button class="rb end" id="leave" title="Leave">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-2.3 0-4.5.4-6.5 1.1v3.1c0 .5-.3.9-.7 1.1-.9.4-1.8 1-2.6 1.6-.2.2-.5.3-.8.3-.3 0-.6-.1-.8-.4L.3 13.8a1.1 1.1 0 0 1 0-1.6C3.3 9.5 7.5 8 12 8s8.7 1.5 11.7 4.2c.4.4.4 1.1 0 1.6l-2.3 2c-.2.3-.5.4-.8.4-.3 0-.6-.1-.8-.3-.8-.6-1.7-1.2-2.6-1.6-.4-.2-.7-.6-.7-1.1v-3.1C16.5 9.4 14.3 9 12 9z"/></svg>
+    </button>
+    <button class="rb on" id="hide" title="Stop video">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10.5V7a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3.5l6 4.5V6z"/></svg>
+    </button>
+    <div class="cap" id="cap">The producer decides when you are on screen</div>
+  </div>
+
+  <!-- Pre-join -->
+  <div id="sheet" class="sheet">
+    <div class="grab"></div>
+    <h1>Join the call</h1>
+    <p class="sub">You will appear in the live production. Nothing to install.</p>
+    <label for="name">Your name — shown on screen</label>
+    <input id="name" maxlength="48" placeholder="e.g. Amina Okafor" autocomplete="name" />
+    <div class="pair">
+      <div><label for="cam">Camera</label><select id="cam"></select></div>
+      <div><label for="mic">Microphone</label><select id="mic"></select></div>
+    </div>
+    <button class="join" id="join" disabled>Allow camera to continue</button>
+    <div id="msg"></div>
+    <p class="note">Use headphones if you can — it stops your own audio feeding
+      back into the programme.</p>
+  </div>
+</div>
+
+<script type="module">
+const room = location.pathname.replace(/\/+$/, '').split('/').pop();
+const $ = id => document.getElementById(id);
+const msg = (t, c = 'err') => { $('msg').innerHTML = t ? `<div class="msg ${c}">${t}</div>` : ''; };
+
+let stream = null, lk = null, lkRoom = null;
+$('stage').classList.add('off');
+
+$('name').addEventListener('input', e => {
+  const v = e.target.value.trim();
+  $('initials').textContent = v
+    ? v.split(/\s+/).slice(0, 2).map(w => w[0].toUpperCase()).join('')
+    : '?';
+});
+
+async function listDevices() {
+  const ds = await navigator.mediaDevices.enumerateDevices();
+  for (const [sel, kind] of [[$('cam'), 'videoinput'], [$('mic'), 'audioinput']]) {
+    const keep = sel.value;
+    sel.innerHTML = '';
+    ds.filter(d => d.kind === kind).forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.textContent = d.label || `${kind === 'videoinput' ? 'Camera' : 'Mic'} ${i + 1}`;
+      sel.appendChild(o);
+    });
+    if (keep) sel.value = keep;
+  }
+}
+
+async function preview() {
+  try {
+    stream?.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: $('cam').value || undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
+      // Left on: a guest is usually on a laptop in a room, and without these
+      // the programme picks up their own speakers as an echo.
+      audio: { deviceId: $('mic').value || undefined, echoCancellation: true, noiseSuppression: true },
+    });
+    $('self').srcObject = stream;
+    $('stage').classList.remove('off');
+    await listDevices();
+    $('join').disabled = false;
+    $('join').textContent = 'Join the call';
+    msg('');
+  } catch (e) {
+    $('stage').classList.add('off');
+    msg(e.name === 'NotAllowedError'
+      ? 'Camera and microphone are blocked. Allow them in your browser’s address bar, then reload.'
+      : `Could not open your camera: ${e.message}`);
+  }
+}
+$('cam').onchange = preview;
+$('mic').onchange = preview;
+
+$('join').onclick = async () => {
+  const name = $('name').value.trim();
+  if (!name) { msg('Please enter your name so the producer knows who you are.'); return; }
+  $('join').disabled = true; $('join').textContent = 'Connecting…';
+  try {
+    const r = await fetch(`/api/v1/calls/${encodeURIComponent(room)}/guest-token`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!r.ok) throw new Error('The call could not be found. Check the link.');
+    // The API wraps every response as { success, data }; reading the body
+    // directly got undefined and the connect failed with nothing useful.
+    const body = await r.json();
+    const { token, url } = body.data ?? body;
+    if (!token) throw new Error('The call did not return a token.');
+
+    lk = await import('https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.esm.mjs');
+    lkRoom = new lk.Room({ adaptiveStream: false, dynacast: false });
+    await lkRoom.connect(url, token);
+    await lkRoom.localParticipant.enableCameraAndMicrophone();
+
+    $('sheet').hidden = true; $('hud').hidden = false; $('bar').hidden = false;
+    $('who').textContent = name;
+
+    lkRoom.on(lk.RoomEvent.Disconnected, () => {
+      $('hud').hidden = true; $('bar').hidden = true; $('sheet').hidden = false;
+      $('join').disabled = false; $('join').textContent = 'Re-join the call';
+      msg('You left the call.', 'ok');
+    });
+  } catch (e) {
+    $('join').disabled = false; $('join').textContent = 'Join the call';
+    msg(e.message);
+  }
+};
+
+$('mute').onclick = async () => {
+  const on = lkRoom.localParticipant.isMicrophoneEnabled;
+  await lkRoom.localParticipant.setMicrophoneEnabled(!on);
+  $('mute').classList.toggle('on', !on);
+  $('cap').textContent = on ? 'You are muted' : 'The producer decides when you are on screen';
+};
+$('hide').onclick = async () => {
+  const on = lkRoom.localParticipant.isCameraEnabled;
+  await lkRoom.localParticipant.setCameraEnabled(!on);
+  $('hide').classList.toggle('on', !on);
+  $('stage').classList.toggle('off', on);
+};
+$('leave').onclick = () => lkRoom?.disconnect();
+
+preview();
+</script>
+</body>
+</html>

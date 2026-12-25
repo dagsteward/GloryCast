@@ -68,7 +68,9 @@ export default () => ({
   livekit: {
     url:       process.env.LIVEKIT_URL        ?? 'ws://localhost:7880',
     apiKey:    process.env.LIVEKIT_API_KEY    ?? 'devkey',
-    apiSecret: process.env.LIVEKIT_API_SECRET ?? 'secret',
+    // Matches infrastructure/docker/docker-compose.yml. A mismatch here
+    // fails token auth with nothing in the logs to explain it.
+    apiSecret: process.env.LIVEKIT_API_SECRET ?? 'devsecret',
   },
 
   throttle: {
