@@ -854,6 +854,8 @@ function BackRow({ onClick }: { onClick: () => void }) {
 // unwired) SourceGrid component used — protocol-specific hint and placeholder
 // so an operator knows exactly what to paste.
 
+interface NdiSender { name: string; host?: string; address?: string; port?: number }
+
 const NETWORK_PROTOCOLS: NetworkProtocol[] = ['ndi', 'rtmp', 'srt', 'hls', 'whep']
 
 const PROTOCOL_META: Record<NetworkProtocol, { label: string; hint: string; placeholder: string }> = {
@@ -874,6 +876,26 @@ function NetworkConnectForm({
   const meta = PROTOCOL_META[protocol]
   const [label, setLabel] = useState('')
   const [url, setUrl] = useState('')
+  const [found, setFound] = useState<NdiSender[] | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [runtime, setRuntime] = useState<{ installed: boolean } | null>(null)
+
+  // NDI senders advertise over mDNS, so they can be FOUND without the NDI
+  // SDK. Receiving the pictures is what needs the runtime, and that is a
+  // separate thing to say rather than a source that joins the rail and
+  // never shows an image.
+  const scan = async () => {
+    const api = window.glorycast?.ndi
+    if (!api) { setFound([]); return }
+    setScanning(true)
+    try {
+      const [senders, rt] = await Promise.all([api.discover(2500), api.runtime()])
+      setFound(senders)
+      setRuntime(rt)
+    } catch { setFound([]) } finally { setScanning(false) }
+  }
+
+  useEffect(() => { if (protocol === 'ndi') void scan() }, [protocol])
 
   return (
     <div className="p-1.5 space-y-2">
@@ -882,6 +904,51 @@ function NetworkConnectForm({
         <p className="text-[11px] font-semibold text-white/85">{meta.label}</p>
         <p className="text-[9px] text-white/35 leading-snug mt-0.5">{meta.hint}</p>
       </div>
+
+      {protocol === 'ndi' && (
+        <div className="rounded-md border border-white/10 bg-well p-1.5 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-bold text-white/45">
+              ON THIS NETWORK{found ? ` (${found.length})` : ''}
+            </span>
+            <button
+              onClick={scan} disabled={scanning}
+              className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 text-white/60 disabled:opacity-40"
+            >{scanning ? 'Scanning…' : 'Rescan'}</button>
+          </div>
+
+          {scanning && <p className="text-[9px] text-white/35">Listening for NDI senders…</p>}
+
+          {!scanning && found?.length === 0 && (
+            <p className="text-[9px] text-white/35 leading-snug">
+              None found. NDI senders announce themselves over the local network —
+              check the sender is running and on this subnet.
+            </p>
+          )}
+
+          {!scanning && found?.map(f => (
+            <button
+              key={f.name}
+              onClick={() => { setLabel(f.name); setUrl(f.name) }}
+              className="w-full text-left px-1.5 py-1 rounded bg-white/[0.04] hover:bg-white/10 transition-colors"
+            >
+              <span className="block text-[10px] text-white/85 truncate">{f.name}</span>
+              {(f.address || f.host) && (
+                <span className="block text-[8.5px] font-mono text-white/35 truncate">
+                  {f.address ?? f.host}{f.port ? `:${f.port}` : ''}
+                </span>
+              )}
+            </button>
+          ))}
+
+          {runtime && !runtime.installed && (found?.length ?? 0) > 0 && (
+            <p className="text-[9px] text-amber-300/80 leading-snug border-t border-white/10 pt-1">
+              Found, but the NDI runtime is not installed on this machine, so the
+              pictures cannot be received yet. Install NDI Tools to receive.
+            </p>
+          )}
+        </div>
+      )}
       <input
         value={label} onChange={e => setLabel(e.target.value)}
         placeholder="Display name (optional)"

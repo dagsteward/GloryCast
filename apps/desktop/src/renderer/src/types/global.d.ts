@@ -81,6 +81,13 @@ export interface GloryCastAPI {
     >
   }
   /** Clipping the last N seconds of a live feed. Desktop only. */
+  ndi?: {
+    discover: (ms?: number) => Promise<
+      { name: string; host?: string; address?: string; port?: number }[]
+    >
+    runtime: () => Promise<{ installed: boolean; path?: string }>
+  }
+
   clips?: {
     prepare: (feed: string) => Promise<string>
     grab: (feed: string, seconds: number, label?: string) =>

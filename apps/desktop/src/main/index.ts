@@ -5,6 +5,7 @@ import { createWindowManager } from './window-manager'
 import { registerSystemStats } from './system-stats'
 import { registerEncoder, shutdownEncoder } from './encoder'
 import { registerClips } from './clips'
+import { registerNdi } from './ndi'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
 import { registerBible } from './bible'
@@ -245,6 +246,7 @@ async function bootstrap() {
   registerSystemStats()
   registerEncoder(() => mainWindow)
   registerClips(() => mainWindow)
+  registerNdi()
   registerWhisper()
   registerLicensing()
   registerBible()

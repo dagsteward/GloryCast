@@ -33,6 +33,13 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.invoke('whisper:transcribe', payload),
   },
 
+  ndi: {
+    /** Find NDI senders advertising on the local network. */
+    discover: (ms?: number) => ipcRenderer.invoke('ndi:discover', ms),
+    /** Whether the NDI runtime needed to RECEIVE a sender is installed. */
+    runtime: () => ipcRenderer.invoke('ndi:runtime'),
+  },
+
   clips: {
     /** Cut the last `seconds` of a feed out of its rolling buffer. */
     /** Create and clear a feed's buffer directory; returns its path. */
