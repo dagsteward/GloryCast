@@ -402,3 +402,96 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
 .cmp-bad h4 { color: var(--orange); }
 .cmp-good h4 { color: var(--purple); }
 @media (max-width: 640px) { .compare { grid-template-columns: 1fr; } }
+
+/* ── Photography ───────────────────────────────────────────────────────
+   Every photograph here is atmosphere: equipment and wide rooms, never a
+   person presented as a customer. Each sits under a scrim so the text
+   above it keeps the contrast it was designed with, and each carries its
+   own intrinsic size so nothing reflows when it arrives.             */
+
+/* The hero photograph, beneath the aurora rather than over it. */
+.hero-photo {
+  position: absolute; inset: 0; z-index: 0; overflow: hidden;
+  pointer-events: none;
+}
+.hero-photo img {
+  width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%;
+  opacity: .34; filter: saturate(.75) contrast(1.05);
+  animation: kenburns 34s ease-in-out infinite alternate;
+}
+/* A scrim shaped like the copy: densest at the left, where the words are. */
+.hero-photo::after {
+  content: ''; position: absolute; inset: 0;
+  background:
+    linear-gradient(100deg, var(--night) 18%, rgba(8,8,14,.72) 52%, rgba(8,8,14,.45) 100%),
+    linear-gradient(to bottom, rgba(8,8,14,.5), transparent 30%, var(--night) 97%);
+}
+@keyframes kenburns {
+  from { transform: scale(1) translate3d(0,0,0); }
+  to   { transform: scale(1.09) translate3d(-1.5%,-1%,0); }
+}
+.hero::before, .hero::after { z-index: 1; }
+.hero .wrap { z-index: 2; }
+
+/* A photograph at the head of a card. */
+.card-photo {
+  margin: -22px -22px 18px; height: 132px; overflow: hidden;
+  border-radius: 13px 13px 0 0; position: relative; background: var(--line);
+}
+.card-photo img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: transform .7s cubic-bezier(.2,.7,.3,1);
+}
+.card:hover .card-photo img { transform: scale(1.06); }
+.card-photo::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to bottom, rgba(16,14,24,.1), rgba(255,255,255,.06) 88%, var(--card) 100%);
+}
+
+/* A section's own photograph, beside its argument. */
+.figure {
+  border-radius: 14px; overflow: hidden; position: relative;
+  border: 1px solid var(--line); background: var(--line);
+  box-shadow: 0 24px 60px -34px rgba(16,14,24,.55);
+}
+.figure img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.figure figcaption {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 20px 14px;
+  font-size: 12.5px; color: #fff; letter-spacing: .01em;
+  background: linear-gradient(to top, rgba(10,9,16,.82), transparent);
+}
+.band .figure { border-color: rgba(16,14,24,.1); }
+
+/* Arriving: the frame rises with its block, the picture settles out of a
+   slight zoom. Both are one-shot, both stop dead under reduced motion. */
+.rise .figure img, .rise.figure img { transform: scale(1.07); transition: transform 1.1s cubic-bezier(.2,.7,.3,1); }
+.rise.in .figure img, .rise.figure.in img { transform: scale(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-photo img { animation: none; }
+  .card:hover .card-photo img { transform: none; }
+  .rise .figure img, .rise.figure img,
+  .rise.in .figure img, .rise.figure.in img { transform: none; transition: none; }
+}
+
+/* The closing band carries a photograph the same way the hero does. */
+.band-dark { position: relative; overflow: hidden; }
+.band-dark .wrap { position: relative; z-index: 2; }
+/* Blurred, because a recognisable object sitting behind the closing words
+   competes with them. Out of focus it reads as texture, which is its job. */
+.band-dark .hero-photo img {
+  object-position: 50% 55%; opacity: .2;
+  filter: blur(3px) saturate(.6); transform: scale(1.08);
+  animation: none;
+}
+.band-dark .hero-photo::after {
+  background: linear-gradient(to bottom, var(--night) 4%, rgba(8,8,14,.62) 45%, var(--night) 96%);
+}
+
+/* On a narrow screen the two nav buttons were 8px wider than the viewport,
+   which gave the whole page a sideways drag. Sign in also lives in the
+   footer, so the trial button is the one worth keeping up here. */
+@media (max-width: 430px) {
+  .nav-cta .btn-ghost { display: none; }
+  .nav-cta .btn-primary { padding-left: 14px; padding-right: 14px; }
+}
