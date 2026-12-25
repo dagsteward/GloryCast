@@ -98,6 +98,33 @@ function uid(prefix: string) { return `${prefix}-${++_uid}` }
  * and when it ends. Read it; drive it through the store's transport methods
  * so state stays in step.
  */
+/**
+ * Decode one frame of a paused clip so it has a picture before it is played.
+ *
+ * A paused <video> emits nothing through captureStream, so a cued clip
+ * arrived on preview, programme and every thumbnail as pure black — and
+ * since clips are cued paused on purpose, every imported clip looked broken
+ * until someone pressed play. Seeking a paused element forces exactly one
+ * decode, which the capture then carries: a poster frame, with nothing
+ * playing and no audio.
+ *
+ * Nudged slightly off zero because seeking to the position it already holds
+ * is not a seek, and some containers decode nothing at exactly 0.
+ */
+function primePosterFrame(video: HTMLVideoElement): void {
+  const seek = () => {
+    // Only while paused and untouched: doing this to a clip already playing
+    // would jump it backwards on air.
+    if (!video.paused || video.currentTime > 0) return
+    try {
+      const d = video.duration
+      video.currentTime = Number.isFinite(d) && d > 0 ? Math.min(0.04, d / 2) : 0.04
+    } catch { /* nothing to show is better than throwing on import */ }
+  }
+  if (video.readyState >= 1) seek()
+  else video.addEventListener('loadedmetadata', seek, { once: true })
+}
+
 export function getMediaElement(id: string | null | undefined): HTMLVideoElement | null {
   return id ? _mediaVideos.get(id) ?? null : null
 }
@@ -519,6 +546,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       video.volume = 1
       _mediaVideos.set(id, video)
       _fits.set(id, 'contain')
+      primePosterFrame(video)
 
       const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
       if (stream) _streams.set(id, stream)
@@ -565,6 +593,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       // transport, and captureStream gives the mixer a channel either way.
       _mediaVideos.set(id, video)
       _fits.set(id, 'contain')
+      primePosterFrame(video)
 
       const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
       if (stream) _streams.set(id, stream)
