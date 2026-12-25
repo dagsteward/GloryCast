@@ -53,12 +53,35 @@ uniform float u_brightness;
 uniform float u_contrast;
 uniform float u_saturation;
 uniform float u_cornerRadius;   // normalised to rect height
+uniform float u_blur;           // radius in UV units; 0 = off
 uniform vec2  u_rectAspect;     // rect size in pixels, for correct corner rounding
 
 out vec4 outColor;
 
 // Rec.709 luma — the broadcast standard weighting.
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+/**
+ * Cheap two-ring blur.
+ *
+ * Only ever used on a blur-fill backdrop, which is already out of focus by
+ * intent and sits behind the real picture. A separable gaussian would cost
+ * a second pass and a spare target for a difference nobody can see at that
+ * radius, on a frame that has to land in time.
+ */
+vec4 blurred(sampler2D t, vec2 uv, float r) {
+  vec4 sum = texture(t, uv) * 0.18;
+  float w = 0.82 / 12.0;
+  // Two rings, the inner one offset so the taps do not line up into spokes.
+  for (int i = 0; i < 6; i++) {
+    float a = float(i) * 1.0472;                 // 60 degrees
+    vec2 o = vec2(cos(a), sin(a));
+    sum += texture(t, clamp(uv + o * r, 0.0, 1.0)) * w;
+    vec2 p = vec2(cos(a + 0.5236), sin(a + 0.5236));
+    sum += texture(t, clamp(uv + p * r * 0.5, 0.0, 1.0)) * w;
+  }
+  return sum;
+}
 
 /** Signed distance to a rounded box centred at the origin. */
 float roundedBoxSDF(vec2 p, vec2 halfSize, float r) {
@@ -73,7 +96,7 @@ void main() {
     discard;
   }
 
-  vec4 texel = texture(u_tex, v_uv);
+  vec4 texel = u_blur > 0.0 ? blurred(u_tex, v_uv, u_blur) : texture(u_tex, v_uv);
   vec3 c = texel.rgb;
 
   // Colour pipeline: brightness -> contrast -> saturation.

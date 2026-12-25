@@ -15,9 +15,12 @@ import { monitorFrame } from '../../lib/monitorFrame'
  * to watch it against the picture while dragging.
  */
 export function VerticalMonitor({ streaming }: { streaming: boolean }) {
-  const { enabled, shape, framing, setEnabled, setShape, setFraming, resetFraming } = useVerticalStore()
+  const { enabled, shape, framing, sourceId, fit,
+          setEnabled, setShape, setFraming, resetFraming, setSource, setFit } = useVerticalStore()
   const programId = useMediaEngine(s => s.programId)
   const sources = useMediaEngine(s => s.sources)
+  // Audio-only sources would compose as a black frame.
+  const videoSources = sources.filter(s => s.hasVideo !== false)
   const prog = sources.find(s => s.id === programId)
 
   const hostRef = useRef<HTMLDivElement>(null)
@@ -165,6 +168,38 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
               Cropping keeps {Math.round(softness * 100)}% of the width this feed needs.
               {' '}A higher-resolution camera, or a smaller vertical size, keeps it sharp.
             </p>
+          )}
+
+          {/* Its own camera. A phone or a camera turned on its side is
+              natively 9:16, so it fills the frame with nothing cropped and
+              nothing upscaled — the only way this feed loses no detail at
+              all. Following programme crops the wide shot instead. */}
+          <select
+            value={sourceId ?? ''}
+            onChange={e => setSource(e.target.value || null)}
+            title="Give this feed its own camera, or follow programme"
+            className="w-full h-[24px] rounded bg-well border border-white/10 text-[10px] text-white/80 px-1 outline-none focus:border-[rgb(var(--accent))]"
+          >
+            <option value="">Follows programme</option>
+            {videoSources.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+
+          {/* Only meaningful on a source that is not already 9:16. */}
+          {sourceId && (
+            <div className="flex gap-1">
+              {([
+                ['blur', 'BLUR', 'Whole frame over a blurred copy of itself — fills the screen, crops nothing'],
+                ['fit',  'FIT',  'Whole frame with bars either side — crops nothing'],
+                ['fill', 'FILL', 'Crops the sides to fill the frame'],
+              ] as const).map(([k, label, title]) => (
+                <button
+                  key={k} onClick={() => setFit(k)} title={title}
+                  className={cn('flex-1 text-[9px] py-1 rounded font-bold transition-colors',
+                    fit === k ? 'bg-[rgb(var(--accent))] text-white'
+                              : 'bg-white/5 text-white/45 hover:bg-white/10')}
+                >{label}</button>
+              ))}
+            </div>
           )}
 
           <div className="flex gap-1">

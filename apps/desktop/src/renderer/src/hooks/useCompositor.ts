@@ -13,6 +13,7 @@ import { useMediaEngine, getStream } from './useMediaEngine'
 import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
 import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
+import { useVerticalStore, VERTICAL_FEED, type VerticalFit } from '../stores/verticalStore'
 import { useGraphicsStore } from '../stores/graphicsStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -163,6 +164,40 @@ function buildScene(
   return createScene(id, name, layers)
 }
 
+/**
+ * The vertical feed's own scene.
+ *
+ * 'fit' and 'blur' both keep the whole frame — nothing cropped — and differ
+ * only in what fills the space either side. 'blur' puts a zoomed, blurred,
+ * dimmed copy of the same picture behind it, so the screen is filled
+ * without inventing or discarding anything; it is what the vertical
+ * platforms do themselves. 'fill' crops, and is right only when the source
+ * is already close to 9:16.
+ */
+export function buildVerticalScene(
+  sourceId: string, label: string, fit: VerticalFit, withGraphics: boolean,
+): Scene {
+  const layers = []
+
+  if (fit === 'blur') {
+    layers.push(createLayer('vert-bg', sourceId, {
+      fit: 'cover',
+      blur: 0.03,
+      // Pulled down so the backdrop reads as background and the real
+      // picture in front of it is unmistakably the subject.
+      color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },
+    }))
+  }
+
+  layers.push(createLayer('vert-base', sourceId, {
+    fit: fit === 'fill' ? 'cover' : 'contain',
+  }))
+
+  // Graphics are authored at frame size, so they are never refitted.
+  if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_SOURCE_ID))
+  return createScene('vertical', label, layers)
+}
+
 /** Source fit → compositor fit. 'fill' is the engine's 'stretch'. */
 function toFitMode(fit?: string): FitMode {
   return fit === 'contain' ? 'contain' : fit === 'fill' ? 'stretch' : 'cover'
@@ -231,6 +266,8 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
   const programId = useMediaEngine(s => s.programId)
   const previewId = useMediaEngine(s => s.previewId)
   const liveGraphics = useGraphicsStore(s => s.live)
+  const vertSource = useVerticalStore(s => s.sourceId)
+  const vertFit    = useVerticalStore(s => s.fit)
   const pipSource = usePipStore(s => s.sourceId)
   const pipCorner = usePipStore(s => s.corner)
   const pipSize   = usePipStore(s => s.size)
@@ -320,7 +357,17 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip),
     )
-  }, [programId, previewId, sources, liveGraphic, liveGraphics, pipSource, pipCorner, pipSize, pipRadius])
+
+    // A vertical feed on its own camera stops being a crop of programme and
+    // becomes a second shot. Null puts it back on programme, where the
+    // compositor's own fit and reframe apply instead.
+    const vertLabel = sources.find(s => s.id === vertSource)?.label ?? 'Vertical'
+    compositor.setOutputScene(
+      VERTICAL_FEED,
+      vertSource ? buildVerticalScene(vertSource, vertLabel, vertFit, graphicsOn) : null,
+    )
+  }, [programId, previewId, sources, liveGraphic, liveGraphics,
+      pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit])
 
   return {
     take: (kind, durationMs) => {

@@ -469,6 +469,15 @@ export class Compositor {
 
   /** Compose one feed at its own shape and copy it to its own surface. */
   private renderOutput(out: OutputInternal, progress: number): void {
+    // A feed on its own source stands apart from programme entirely: its
+    // own scene, and none of programme's transition.
+    if (out.scene) {
+      this.drawScene(out.scene, out.from, out)
+      this.present(out.from, out)
+      this.finishOutput(out)
+      return
+    }
+
     this.drawScene(this.programScene, out.from, out)
 
     if (!this.transition) {
@@ -478,6 +487,11 @@ export class Compositor {
       this.presentBlend(this.transition.spec, progress, out)
     }
 
+    this.finishOutput(out)
+  }
+
+  /** Copy a composited feed off the shared scratch surface onto its canvas. */
+  private finishOutput(out: OutputInternal): void {
     // Force this feed's draw to complete before it is copied off. Without
     // it every feed showed whichever one was composited last: the copy reads
     // the drawing buffer, and with a desynchronised context the GL commands
@@ -524,7 +538,13 @@ export class Compositor {
 
     // Graphics and scripture are authored at frame size and are already
     // marked 'stretch'; only real camera and clip layers get refitted.
-    const fit = out?.fit && layer.fit !== 'stretch' ? out.fit : layer.fit
+    // The feed-wide fit override exists for the programme-crop case, where
+    // there is no scene of this feed's own to express fill-versus-fit. A
+    // feed that HAS its own scene carries that intent per layer, and letting
+    // the override win there forced a blur-fill backdrop and the sharp
+    // picture in front of it to the same fit, collapsing the effect into a
+    // plain crop — all three fit modes rendered identically.
+    const fit = out?.fit && !out.scene && layer.fit !== 'stretch' ? out.fit : layer.fit
     const texRect = fitTextureRect(
       fit,
       texture.width,
@@ -546,6 +566,7 @@ export class Compositor {
     // wrong. Silently erasing a shot is the worst way for this to fail on
     // air, and a caller passing pixels by mistake hits it immediately.
     p.setFloat('u_cornerRadius', Math.max(0, Math.min(0.5, layer.cornerRadius)))
+    p.setFloat('u_blur', Math.max(0, Math.min(0.1, layer.blur ?? 0)))
     p.setVec2('u_rectAspect', rect.width * target.width, rect.height * target.height)
     p.setTexture('u_tex', texture.texture, 0)
 
@@ -725,6 +746,7 @@ export class Compositor {
       // exists because its shape differs, so it fills unless told otherwise.
       fit: id === PRIMARY_OUTPUT ? null : 'cover',
       reframe: new Map(),
+      scene: null,
       from: new RenderTarget(this.gl, width, height),
       to: new RenderTarget(this.gl, width, height),
     }
@@ -773,6 +795,18 @@ export class Compositor {
   }
 
   /** Frame one shot within one feed, leaving the other feeds untouched. */
+  /**
+   * Give a feed its own source instead of a crop of programme.
+   *
+   * Pass null to put it back on programme. A dedicated source is the only
+   * way a vertical feed loses nothing: cropping 9:16 out of a 16:9 camera
+   * keeps under a third of its width, and no setting recovers that.
+   */
+  setOutputScene(id: string, scene: Scene | null): void {
+    const out = this.outputs.get(id)
+    if (out) out.scene = scene
+  }
+
   setReframe(outputId: string, sourceId: string, reframe: Partial<Reframe>): void {
     const out = this.outputs.get(outputId)
     if (!out) return
@@ -967,6 +1001,15 @@ interface OutputInternal extends ProgramOutput {
   fit: FitMode | null
   /** Per-source framing within this feed. */
   reframe: Map<string, Reframe>
+  /**
+   * A scene of this feed's own, instead of programme.
+   *
+   * Set when the vertical feed is given its own camera rather than a crop
+   * of the wide shot. A feed on its own source is deliberately NOT carried
+   * through programme's transitions: cutting the wide shot must not flash
+   * a vertical feed that is not changing.
+   */
+  scene: Scene | null
 }
 
 export function fitTextureRect(

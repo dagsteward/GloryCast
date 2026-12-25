@@ -28,20 +28,43 @@ export const VERTICAL_SHAPES: VerticalShape[] = [
 
 export interface Framing { x: number; y: number; zoom: number }
 
+/**
+ * How a source that is not already 9:16 meets the vertical frame.
+ *
+ *  fill — crop to fill. Loses the sides, which on a 16:9 camera is most of
+ *         the picture: 9:16 out of 16:9 keeps under a third of its width.
+ *  fit  — the whole frame, pillarboxed. Loses nothing, but a phone screen
+ *         is then mostly black.
+ *  blur — the whole frame centred over a blurred, zoomed copy of itself.
+ *         Loses nothing AND fills the screen, which is what the vertical
+ *         platforms themselves do. The right default for a wide source.
+ *
+ * None of this applies to a source that is natively 9:16 — a phone, or a
+ * camera turned on its side — which fills the frame exactly, with nothing
+ * cropped and nothing upscaled. That is why a feed can have its own source.
+ */
+export type VerticalFit = 'fill' | 'fit' | 'blur'
+
 interface VerticalState {
   enabled: boolean
   shape: VerticalShape
+  /** A camera of this feed's own, or null to follow programme. */
+  sourceId: string | null
+  fit: VerticalFit
   /** Per-source framing, so each shot is placed once and stays placed. */
   framing: Record<string, Framing>
   setEnabled: (v: boolean) => void
   setShape: (s: VerticalShape) => void
+  /** A source of this feed's own; null follows programme. */
+  setSource: (id: string | null) => void
+  setFit: (fit: VerticalFit) => void
   setFraming: (sourceId: string, f: Partial<Framing>) => void
   resetFraming: (sourceId: string) => void
 }
 
 const KEY = 'gc-vertical-feed'
 
-function load(): { enabled: boolean; shape: VerticalShape; framing: Record<string, Framing> } {
+function load(): Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'sourceId' | 'fit'> {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}')
     const shape = VERTICAL_SHAPES.find(s => s.width === raw?.shape?.width) ?? VERTICAL_SHAPES[0]
@@ -51,15 +74,20 @@ function load(): { enabled: boolean; shape: VerticalShape; framing: Record<strin
       enabled: raw?.enabled === true,
       shape,
       framing: typeof raw?.framing === 'object' && raw.framing ? raw.framing : {},
+      // The source is deliberately not persisted: it would point at a
+      // camera that is not plugged in next week, and the feed would go to
+      // air black with no sign of why.
+      sourceId: null,
+      fit: ['fill', 'fit', 'blur'].includes(raw?.fit) ? raw.fit : 'blur',
     }
   } catch {
-    return { enabled: false, shape: VERTICAL_SHAPES[0], framing: {} }
+    return { enabled: false, shape: VERTICAL_SHAPES[0], framing: {}, sourceId: null, fit: 'blur' }
   }
 }
 
-function persist(s: Pick<VerticalState, 'enabled' | 'shape' | 'framing'>): void {
+function persist(s: Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'fit'>): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ enabled: s.enabled, shape: s.shape, framing: s.framing }))
+    localStorage.setItem(KEY, JSON.stringify({ enabled: s.enabled, shape: s.shape, framing: s.framing, fit: s.fit }))
   } catch { /* a full quota must not stop a service */ }
 }
 
@@ -68,6 +96,8 @@ export const useVerticalStore = create<VerticalState>((set, get) => ({
 
   setEnabled: (enabled) => { set({ enabled }); persist({ ...get(), enabled }) },
   setShape: (shape) => { set({ shape }); persist({ ...get(), shape }) },
+  setSource: (sourceId) => set({ sourceId }),
+  setFit: (fit) => { set({ fit }); persist({ ...get(), fit }) },
 
   setFraming: (sourceId, f) => {
     const current = get().framing[sourceId] ?? { x: 0, y: 0, zoom: 1 }
