@@ -47,9 +47,13 @@ const DIRECTION_INDEX: Record<WipeDirection, number> = {
   left: 0, right: 1, up: 2, down: 3,
 }
 
-/** Preview readback resolution. Small on purpose — see renderPreviewInto(). */
-const PREVIEW_WIDTH = 480
-const PREVIEW_HEIGHT = 270
+/**
+ * Preview readback budget. Small on purpose — see renderPreviewInto(). Held
+ * as an area rather than fixed dimensions so a vertical project gets a
+ * preview of the same cost and the right shape: a fixed 480x270 would
+ * squash a 9:16 programme into a letterbox.
+ */
+const PREVIEW_PIXELS = 480 * 270
 const PREVIEW_INTERVAL_MS = 1000 / 15
 
 export interface CompositorEvents {
@@ -111,7 +115,9 @@ export class Compositor {
   private statsWindowStart = 0
 
   // Preview readback scratch, reused to avoid per-frame allocation.
-  private previewPixels = new Uint8Array(PREVIEW_WIDTH * PREVIEW_HEIGHT * 4)
+  private previewWidth = 480
+  private previewHeight = 270
+  private previewPixels = new Uint8Array(480 * 270 * 4)
   private previewImage: ImageData | null = null
   private lastPreviewAt = 0
 
@@ -150,7 +156,8 @@ export class Compositor {
 
     this.fromTarget = new RenderTarget(gl, this.config.width, this.config.height)
     this.toTarget = new RenderTarget(gl, this.config.width, this.config.height)
-    this.previewTarget = new RenderTarget(gl, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+    this.previewTarget = new RenderTarget(gl, this.previewWidth, this.previewHeight)
+    this.sizePreview(this.config.width, this.config.height)
 
     // Layers are drawn premultiplied, so this is the correct blend function.
     gl.enable(gl.BLEND)
@@ -555,8 +562,32 @@ export class Compositor {
   attachPreviewCanvas(canvas: HTMLCanvasElement | null): void {
     this.previewCanvas = canvas
     if (canvas) {
-      canvas.width = PREVIEW_WIDTH
-      canvas.height = PREVIEW_HEIGHT
+      canvas.width = this.previewWidth
+      canvas.height = this.previewHeight
+    }
+  }
+
+  /**
+   * Match the preview buffers to the programme's shape, keeping roughly the
+   * same pixel count. Called on construction and on every resize.
+   */
+  private sizePreview(width: number, height: number): void {
+    const scale = Math.sqrt(PREVIEW_PIXELS / (width * height))
+    // Even dimensions, and never zero on an extreme ratio.
+    const w = Math.max(2, Math.round(width * scale / 2) * 2)
+    const h = Math.max(2, Math.round(height * scale / 2) * 2)
+    if (w === this.previewWidth && h === this.previewHeight) return
+
+    this.previewWidth = w
+    this.previewHeight = h
+    this.previewPixels = new Uint8Array(w * h * 4)
+    // Dropped rather than resized: it is sized at creation, and a stale one
+    // would be written with rows of the wrong length.
+    this.previewImage = null
+    this.previewTarget.resize(w, h)
+    if (this.previewCanvas) {
+      this.previewCanvas.width = w
+      this.previewCanvas.height = h
     }
   }
 
@@ -570,7 +601,7 @@ export class Compositor {
 
     this.previewTarget.bind()
     gl.readPixels(
-      0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT,
+      0, 0, this.previewWidth, this.previewHeight,
       gl.RGBA, gl.UNSIGNED_BYTE, this.previewPixels,
     )
 
@@ -578,14 +609,14 @@ export class Compositor {
     if (!ctx) return
 
     if (!this.previewImage) {
-      this.previewImage = ctx.createImageData(PREVIEW_WIDTH, PREVIEW_HEIGHT)
+      this.previewImage = ctx.createImageData(this.previewWidth, this.previewHeight)
     }
 
     // readPixels returns rows bottom-up; flip into the ImageData buffer.
     const dst = this.previewImage.data
-    const rowBytes = PREVIEW_WIDTH * 4
-    for (let y = 0; y < PREVIEW_HEIGHT; y++) {
-      const srcOffset = (PREVIEW_HEIGHT - 1 - y) * rowBytes
+    const rowBytes = this.previewWidth * 4
+    for (let y = 0; y < this.previewHeight; y++) {
+      const srcOffset = (this.previewHeight - 1 - y) * rowBytes
       dst.set(this.previewPixels.subarray(srcOffset, srcOffset + rowBytes), y * rowBytes)
     }
     ctx.putImageData(this.previewImage, 0, 0)
@@ -612,6 +643,7 @@ export class Compositor {
     this.canvas.height = height
     this.fromTarget.resize(width, height)
     this.toTarget.resize(width, height)
+    this.sizePreview(width, height)
   }
 
   dispose(): void {

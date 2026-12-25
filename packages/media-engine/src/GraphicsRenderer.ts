@@ -117,6 +117,13 @@ export interface GraphicDef {
 
 type Phase = 'hidden' | 'in' | 'held' | 'out'
 
+/**
+ * Design frame. Graphics are authored against a 1920-wide frame and scaled
+ * uniformly to the canvas, so type keeps the same proportion of the picture
+ * at any output size. Height is derived from the canvas rather than fixed:
+ * on a 9:16 programme a fixed 1080 would mean scaling x and y by different
+ * amounts, which stretches every graphic.
+ */
 const W = 1920
 const H = 1080
 const ENTER_MS = 420
@@ -139,6 +146,11 @@ export class GraphicsRenderer {
   private lastFrame = 0
   private raf = 0
   private running = false
+
+  /** Design-frame height for this canvas: 1080 at 16:9, 3413 at 9:16. */
+  private get frameH(): number {
+    return W * (this.canvas.height / this.canvas.width)
+  }
 
   constructor(width = W, height = H) {
     this.canvas = document.createElement('canvas')
@@ -249,11 +261,13 @@ export class GraphicsRenderer {
 
     // Author against 1920x1080 regardless of the real backing size.
     ctx.save()
-    ctx.scale(this.canvas.width / W, this.canvas.height / H)
+    // Uniform, not per-axis: scaling x and y differently stretches text.
+    const k = this.canvas.width / W
+    ctx.scale(k, k)
     // Applied once here rather than inside each draw, so every kind honours
     // it and none can forget to.
     if (this.def.offsetX || this.def.offsetY) {
-      ctx.translate((this.def.offsetX ?? 0) * W, (this.def.offsetY ?? 0) * H)
+      ctx.translate((this.def.offsetX ?? 0) * W, (this.def.offsetY ?? 0) * this.frameH)
     }
 
     const theme = GRAPHIC_THEMES[this.def.theme ?? 'worship'] ?? GRAPHIC_THEMES.worship
@@ -273,7 +287,10 @@ export class GraphicsRenderer {
   private drawLowerThird(def: GraphicDef, theme: GraphicTheme, reveal: number): void {
     const { ctx } = this
     const style = def.style ?? 'panel'
-    const y = 760
+    // A proportion of the frame, not 760 flat. It is called a lower third
+    // because of where it sits in the picture; on a 9:16 programme a fixed
+    // 760 would put it near the top.
+    const y = this.frameH * 0.704
 
     ctx.save()
     ctx.globalAlpha = reveal
@@ -383,7 +400,7 @@ export class GraphicsRenderer {
   private drawTicker(def: GraphicDef, theme: GraphicTheme, reveal: number, dt: number): void {
     const { ctx } = this
     const barH = 72
-    const y = H - barH
+    const y = this.frameH - barH
 
     ctx.save()
     ctx.globalAlpha = reveal
@@ -451,16 +468,16 @@ export class GraphicsRenderer {
     if (def.primary) {
       ctx.fillStyle = theme.textMuted
       ctx.font = `600 44px ${FONT}`
-      ctx.fillText(def.primary.toUpperCase(), W / 2, H / 2 - 120)
+      ctx.fillText(def.primary.toUpperCase(), W / 2, this.frameH / 2 - 120)
     }
 
     ctx.fillStyle = done ? theme.accentSoft : theme.text
     ctx.font = `800 ${done ? 140 : 210}px ${FONT}`
-    ctx.fillText(label, W / 2, H / 2 + (done ? 50 : 80))
+    ctx.fillText(label, W / 2, this.frameH / 2 + (done ? 50 : 80))
 
     ctx.fillStyle = theme.accent
     const barW = 260 * reveal
-    ctx.fillRect(W / 2 - barW / 2, H / 2 + 150, barW, 6)
+    ctx.fillRect(W / 2 - barW / 2, this.frameH / 2 + 150, barW, 6)
     ctx.restore()
   }
 
@@ -471,24 +488,24 @@ export class GraphicsRenderer {
     // the camera stays legible underneath.
     ctx.globalAlpha = reveal * 0.82
     ctx.fillStyle = theme.panel
-    ctx.fillRect(0, 0, W, H)
+    ctx.fillRect(0, 0, W, this.frameH)
 
     ctx.globalAlpha = reveal
     ctx.textAlign = 'center'
     ctx.fillStyle = theme.text
     const size = fitOneLine(ctx, def.primary, W * 0.8, 136, FONT, 800)
     ctx.font = `800 ${size}px ${FONT}`
-    ctx.fillText(def.primary, W / 2, H / 2 + (def.secondary ? 0 : size * 0.34))
+    ctx.fillText(def.primary, W / 2, this.frameH / 2 + (def.secondary ? 0 : size * 0.34))
 
     if (def.secondary) {
       ctx.fillStyle = theme.textMuted
       ctx.font = `500 46px ${FONT}`
-      ctx.fillText(def.secondary, W / 2, H / 2 + 86)
+      ctx.fillText(def.secondary, W / 2, this.frameH / 2 + 86)
     }
 
     ctx.fillStyle = theme.accent
     const barW = 200 * reveal
-    ctx.fillRect(W / 2 - barW / 2, H / 2 - size * 0.9, barW, 6)
+    ctx.fillRect(W / 2 - barW / 2, this.frameH / 2 - size * 0.9, barW, 6)
     ctx.restore()
   }
 

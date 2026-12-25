@@ -10,6 +10,7 @@ import {
   type FitMode,
 } from '@glorycast/media-engine'
 import { useMediaEngine, getStream } from './useMediaEngine'
+import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
 import { useGraphicsStore } from '../stores/graphicsStore'
 
@@ -60,12 +61,15 @@ export interface ProgramGraphic {
 export function getCompositor(): Compositor | null {
   if (_compositor) return _compositor
   try {
-    _compositor = new Compositor(undefined, { width: 1920, height: 1080, fps: 60 })
+    // The producer's chosen output shape, not a fixed 16:9 — a vertical
+    // programme has to be rendered vertical, not cropped from a wide one.
+    const { width, height } = useFormatStore.getState().format
+    _compositor = new Compositor(undefined, { width, height, fps: 60 })
 
-    _textRenderer = new TextRenderer(1920, 1080)
+    _textRenderer = new TextRenderer(width, height)
     _compositor.registerSource(GRAPHIC_SOURCE_ID, _textRenderer.canvas)
 
-    _graphics = new GraphicsRenderer(1920, 1080)
+    _graphics = new GraphicsRenderer(width, height)
     _compositor.registerSource(GRAPHICS_SOURCE_ID, _graphics.canvas)
 
     _compositor.on('stats', (stats) => {
@@ -172,7 +176,41 @@ export interface CompositorController {
  * Call once per page. Keeps textures, scenes and the scripture overlay in sync
  * with the media engine and the currently projected graphic.
  */
+/**
+ * Re-shape the whole render chain. The compositor's scenes are normalised so
+ * nothing moves, but the two overlay canvases are pixel buffers and have to
+ * be rebuilt, or a vertical programme would composite a wide graphic layer
+ * stretched across it.
+ */
+export function applyOutputFormat(width: number, height: number): void {
+  const c = getCompositor()
+  if (!c) return
+  c.resize(width, height)
+
+  if (_textRenderer) {
+    _textRenderer.canvas.width = width
+    _textRenderer.canvas.height = height
+    // Re-register: the texture is bound to the old canvas backing store.
+    c.registerSource(GRAPHIC_SOURCE_ID, _textRenderer.canvas)
+  }
+  if (_graphics) {
+    _graphics.canvas.width = width
+    _graphics.canvas.height = height
+    c.registerSource(GRAPHICS_SOURCE_ID, _graphics.canvas)
+    // Resizing a canvas clears it, so anything on air has to be redrawn —
+    // otherwise a graphic would vanish the moment the format changed.
+    const live = _graphics.current
+    if (live) _graphics.show(live)
+  }
+}
+
 export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorController {
+  // Follow the producer's format for as long as the switcher is mounted.
+  const format = useFormatStore(s => s.format)
+  useEffect(() => {
+    applyOutputFormat(format.width, format.height)
+  }, [format.width, format.height])
+
   const sources   = useMediaEngine(s => s.sources)
   const programId = useMediaEngine(s => s.programId)
   const previewId = useMediaEngine(s => s.previewId)

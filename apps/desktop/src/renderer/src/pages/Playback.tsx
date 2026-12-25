@@ -7,6 +7,8 @@ import { useMediaEngine, getMediaElement } from '../hooks/useMediaEngine'
 import { usePlaylistStore, type PlaylistItem, type PlaylistMode } from '../stores/playlistStore'
 import { assetUrl } from './MediaLibrary'
 import { cn } from '../lib/utils'
+import { useFormatStore } from '../stores/formatStore'
+import { FormatPicker } from '../components/production/FormatPicker'
 
 const MODES: { value: PlaylistMode; label: string; hint: string }[] = [
   { value: 'manual', label: 'Manual', hint: 'Stop at the end of each clip and wait for you' },
@@ -50,6 +52,7 @@ export function PlaybackPage() {
   const [vol, setVol] = useState(1)
 
   const current = items.find(i => i.id === currentId) ?? null
+  const outputRatio = useFormatStore(s => s.format.ratio)
 
   // ── Load an item onto the player ───────────────────────────────────────
   const load = useCallback((item: PlaylistItem | null, autoplay: boolean) => {
@@ -200,12 +203,15 @@ export function PlaybackPage() {
 
   return (
     <div className="h-full flex flex-col bg-app">
-      <header className="px-6 pt-5 pb-4">
+      <header className="px-6 pt-5 pb-4 flex items-start justify-between gap-4">
+        <div>
         <h1 className="text-[22px] font-bold text-white/95">Playback</h1>
         <p className="text-[12.5px] text-white/45 mt-1 max-w-2xl">
           A run of clips, cued in order and played out to preview. One decoder
           at a time, so the list can be as long as the service needs.
         </p>
+        </div>
+        <FormatPicker />
       </header>
 
       <div className="flex-1 min-h-0 px-6 pb-6 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4">
@@ -216,7 +222,11 @@ export function PlaybackPage() {
               window would push the transport and the playlist's own buttons
               off the bottom of a short screen with no way to reach them. The
               picture is letterboxed to fit whatever room is left. */}
-          <div className="relative flex-1 min-h-[120px] rounded-xl overflow-hidden bg-black border border-white/[0.08]">
+          <div className="relative flex-1 min-h-[120px] rounded-xl overflow-hidden bg-black border border-white/[0.08] flex items-center justify-center">
+            {/* The clip is letterboxed inside the programme's own shape, so
+                what is seen here is what a take would put out — a 16:9 clip
+                in a vertical show has bars, and that is the point. */}
+            <div className="relative h-full" style={{ aspectRatio: outputRatio }}>
             {source ? (
               <PlayerSurface sourceId={source.id} />
             ) : (
@@ -226,6 +236,7 @@ export function PlaybackPage() {
                 <p className="text-[11px] text-white/25">Pick a clip from the list to cue it</p>
               </div>
             )}
+            </div>
           </div>
 
           {/* Scrub */}

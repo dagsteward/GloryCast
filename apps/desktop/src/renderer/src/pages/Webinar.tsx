@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '../lib/utils'
+import { useFormatStore } from '../stores/formatStore'
+import { FormatPicker } from '../components/production/FormatPicker'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -48,6 +50,7 @@ export function WebinarPage() {
   const [ended,        setEnded]        = useState(false)
   const [activeTab,    setActiveTab]    = useState<'chat' | 'qa' | 'polling' | 'participants'>('chat')
   const [layout,       setLayout]       = useState<LayoutMode>('spotlight')
+  const outputRatio = useFormatStore(s => s.format.ratio)
   const [spotlight,    setSpotlight]    = useState('1')   // participant id in spotlight
   const [reactions,    setReactions]    = useState<Reaction[]>([])
   const [viewerCount,  setViewerCount]  = useState(247)
@@ -339,6 +342,13 @@ export function WebinarPage() {
               <Radio size={10} />
               Lower Third
             </button>
+
+            <div>
+              {/* The webinar goes out through the same encoder as everything
+                  else, so it is the same choice — and a guest grid composed
+                  for 16:9 is unusable once the output is vertical. */}
+              <FormatPicker compact />
+            </div>
           </div>
 
           {/* Video tiles */}
@@ -439,7 +449,8 @@ export function WebinarPage() {
             {/* PRESENTATION layout */}
             {layout === 'presentation' && (
               <div className="h-full flex gap-2">
-                <div className="flex-1 rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center relative">
+                <div className="flex-1 rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center relative"
+                  style={{ aspectRatio: outputRatio, maxWidth: '100%', margin: '0 auto' }}>
                   {sharing ? (
                     <>
                       <div className="text-white/20 text-sm">Screen Share Active</div>

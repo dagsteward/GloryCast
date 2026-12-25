@@ -23,6 +23,17 @@ import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
 import { useGraphicsStore } from '../stores/graphicsStore'
+import { useFormatStore } from '../stores/formatStore'
+import { FormatPicker } from '../components/production/FormatPicker'
+
+/**
+ * Ceiling on monitor height. The switcher's lower half — sources, the mixer,
+ * streaming — has to stay reachable, and the layout clips instead of
+ * scrolling, so a monitor that grew with its column would push all of it off
+ * the bottom the moment the format went vertical. The picture is pillarboxed
+ * within this instead.
+ */
+const MONITOR_MAX_H = '42vh'
 import { Knob } from '../components/audio/Knob'
 import { Meter } from '../components/audio/Meter'
 
@@ -218,6 +229,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
 function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   elapsed: number; streaming: boolean; graphic: Graphic | null; clearGraphic: () => void
 }) {
+  const outputRatio = useFormatStore(s => s.format.ratio)
   const programId = useMediaEngine(s => s.programId)
   const sources   = useMediaEngine(s => s.sources)
   const prog = sources.find(s => s.id === programId)
@@ -238,7 +250,10 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
       {/* The composited program frame. This canvas IS the output — what the
           congregation and the stream see — so any graphic must be a compositor
           layer, never a DOM overlay sitting on top of it. */}
-      <div className="relative aspect-video bg-black group">
+      <div
+        className="relative bg-black group mx-auto"
+        style={{ aspectRatio: outputRatio, maxHeight: MONITOR_MAX_H, maxWidth: '100%' }}
+      >
         <div ref={hostRef} className="absolute inset-0" />
 
         {!programId && (
@@ -280,6 +295,7 @@ const TRANSITIONS = [
 const DURATIONS = [0.5, 1.0, 1.5, 2.0]
 
 function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
+  const outputRatio = useFormatStore(s => s.format.ratio)
   const previewId = useMediaEngine(s => s.previewId)
   const sources   = useMediaEngine(s => s.sources)
   const prev = sources.find(s => s.id === previewId)
@@ -351,7 +367,8 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
         onPointerUp={gfxUp}
         onPointerCancel={gfxUp}
         onDoubleClick={() => liveGfx && nudgeGfx(0, 0)}
-        className={cn('relative aspect-video bg-black touch-none',
+        style={{ aspectRatio: outputRatio, maxHeight: MONITOR_MAX_H, maxWidth: '100%' }}
+        className={cn('relative bg-black touch-none mx-auto',
           liveGfx && 'cursor-move')}
       >
         <canvas ref={canvasRef} className="w-full h-full object-cover" />
@@ -581,6 +598,9 @@ function SourcesPanel() {
           ))}
         </div>
         <div className="ml-auto relative flex items-center gap-2 shrink-0">
+          {/* Beside Add Source because both answer "what am I making?", and
+              because the shape has to be settled before sources are framed. */}
+          <FormatPicker compact />
           <button onClick={() => setMenuOpen(o => !o)} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-600/80 hover:bg-purple-600 text-[11px] font-medium text-white">
             <Plus size={12} /> Add Source
           </button>
