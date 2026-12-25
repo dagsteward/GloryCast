@@ -49,6 +49,27 @@
   .flip:active { transform: scale(.93); }
   .flip svg { width: 20px; height: 20px; }
   .stage.off video { opacity: 0; }
+  /* The programme return. Behind the self-view until it arrives, so the
+     guest sees their own camera from the moment the page opens. */
+  #prog {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; background: #0b0b12;
+  }
+  /* Once the programme is on the stage, the guest's own camera becomes a
+     small self-view. Mirrored still -- it is them. */
+  .stage.selfview #self {
+    position: absolute; right: 12px; bottom: 12px; z-index: 3;
+    width: 26%; max-width: 116px; height: auto; aspect-ratio: 3/4;
+    object-fit: cover; border-radius: 11px;
+    border: 1.5px solid rgba(255,255,255,.55);
+    box-shadow: 0 8px 26px rgba(0,0,0,.45);
+  }
+  .stage.selfview .camoff { inset: auto 12px 12px auto; width: 26%; max-width: 116px;
+    aspect-ratio: 3/4; border-radius: 11px; padding-top: 0;
+    justify-content: center; background: #15151f; z-index: 3; }
+  .stage.selfview .camoff .avatar { width: 38px; height: 38px; font-size: 15px; }
+  .stage.selfview .camoff span { font-size: 10px; }
+
   .camoff {
     position: absolute; inset: 0; display: none;
     /* Not dead centre: while the join sheet is up it would sit behind it,
@@ -166,6 +187,7 @@
 <body>
 <div class="phone">
   <div class="stage" id="stage">
+    <video id="prog" autoplay playsinline hidden></video>
     <video id="self" autoplay muted playsinline></video>
     <div class="camoff">
       <div class="avatar" id="initials">?</div>
@@ -463,10 +485,21 @@ $('join').onclick = async () => {
     const { token, url } = body.data ?? body;
     if (!token) throw new Error('The call did not return a token.');
 
-    lk = await import('https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.esm.mjs');
+    // Served from this origin rather than a CDN: a guest joining a service
+    // that is already running should not depend on a third party being up,
+    // and their address is nobody else's business.
+    lk = await import('./livekit-client.esm.mjs');
     lkRoom = new lk.Room({ adaptiveStream: false, dynacast: false });
-    await lkRoom.connect(url, token);
+
+    wireReturn();
+
+    // autoSubscribe off: the studio publishes one return per guest, so
+    // subscribing to everything would pull down every other guest's mix as
+    // well -- several copies of nearly the same audio, all of them wrong
+    // for this listener.
+    await lkRoom.connect(url, token, { autoSubscribe: false });
     await lkRoom.localParticipant.enableCameraAndMicrophone();
+    takeWhatIsMine();
 
     stopMeter();
     $('sheet').hidden = true; $('hud').hidden = false; $('bar').hidden = false;
@@ -496,6 +529,70 @@ $('hide').onclick = async () => {
   $('hide').classList.toggle('on', !on);
   $('stage').classList.toggle('off', on);
 };
+/* ── The return feed ──────────────────────────────────────────────────
+   Two things come back from the studio: one shared programme picture, and
+   an audio mix made for this guest alone. The audio is the part that has
+   to be per-guest -- it is the programme with this guest's own voice taken
+   out, because hearing yourself a round trip late makes it impossible to
+   speak. Seeing yourself is ordinary, so the picture is shared.          */
+
+let returnAudio = null;
+
+function mine(trackName) {
+  const id = lkRoom?.localParticipant?.identity;
+  return trackName === 'program' || (id && trackName === 'mix-' + id);
+}
+
+/* Subscribe to whatever is already published; called once after connect. */
+function takeWhatIsMine() {
+  for (const p of lkRoom.remoteParticipants.values()) {
+    for (const pub of p.trackPublications.values()) {
+      if (mine(pub.trackName)) pub.setSubscribed(true);
+    }
+  }
+}
+
+function wireReturn() {
+  /* The studio publishes this guest's mix only once it has seen them, so
+     the track usually turns up a moment after joining, not before. */
+  lkRoom.on(lk.RoomEvent.TrackPublished, (pub) => {
+    if (mine(pub.trackName)) pub.setSubscribed(true);
+  });
+
+  lkRoom.on(lk.RoomEvent.TrackSubscribed, (track, pub) => {
+    if (track.kind === 'audio') {
+      /* Its own element, not the stage video: the stage is muted so a guest
+         never hears their own microphone out of their own speakers. */
+      returnAudio = returnAudio || Object.assign(document.createElement('audio'), { autoplay: true });
+      document.body.appendChild(returnAudio);
+      track.attach(returnAudio);
+      returnAudio.play?.().catch(() => {
+        /* Some browsers refuse audio until a gesture; the join tap counts,
+           but say so rather than leaving them in silence wondering. */
+        msg('Tap anywhere to hear the studio.', 'ok');
+        document.body.addEventListener('pointerdown',
+          () => returnAudio.play().catch(() => {}), { once: true });
+      });
+    }
+    if (track.kind === 'video' && pub.trackName === 'program') {
+      /* The programme becomes the stage and the guest's own camera shrinks
+         to a self-view, which is the right way round: what they need to
+         watch is the show, not themselves. */
+      track.attach($('prog'));
+      $('prog').hidden = false;
+      $('stage').classList.add('selfview');
+    }
+  });
+
+  lkRoom.on(lk.RoomEvent.TrackUnsubscribed, (track, pub) => {
+    track.detach();
+    if (pub.trackName === 'program') {
+      $('prog').hidden = true;
+      $('stage').classList.remove('selfview');
+    }
+  });
+}
+
 $('leave').onclick = () => lkRoom?.disconnect();
 
 preview();

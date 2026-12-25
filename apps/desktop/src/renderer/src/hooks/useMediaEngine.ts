@@ -47,6 +47,8 @@ export type SourceType =
   | 'ndi' | 'network'
   /** Audio only — a desk feed or lapel mic. Carries no video. */
   | 'microphone'
+  /** A remote guest joining over the call link, from a browser. */
+  | 'guest'
 
 /** Sources fed over the network (NDI / RTMP-SRT-HLS relays). */
 export type NetworkProtocol = 'ndi' | 'rtmp' | 'srt' | 'hls' | 'whep'
@@ -383,6 +385,7 @@ interface MediaEngineState {
   requestPermission: () => Promise<boolean>
   addCamera:         (deviceId: string, label: string) => Promise<string | null>
   addMicrophone:     (deviceId: string, label: string) => Promise<string | null>
+  addRemoteStream:   (id: string, label: string, stream: MediaStream) => string
   addScreenSource:   () => Promise<string | null>
   addMediaFile:      (file: File) => string
   /** Put a Media Library asset on the rail, by its gcmedia:// URL. */
@@ -497,6 +500,28 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
      * suppression and AGC are tuned for a laptop mic on a call; on a board
      * feed they pump and gate exactly where a preacher pauses for effect.
      */
+    /**
+     * Register a stream we did not capture ourselves -- a remote guest's.
+     *
+     * Everything else here opens a device and owns the result. A guest's
+     * tracks arrive from the call instead, so this takes the stream as given
+     * and only does the registration half. The id is the caller's, not a
+     * fresh one, so the same guest reconnecting lands on the same strip
+     * rather than piling up a new channel each time their Wi-Fi drops.
+     */
+    addRemoteStream: (id, label, stream) => {
+      _streams.set(id, stream)
+      const hasVideo = stream.getVideoTracks().length > 0
+      const hasAudio = stream.getAudioTracks().length > 0
+      set(s => ({
+        sources: [
+          ...s.sources.filter(x => x.id !== id),
+          { id, label, type: 'guest' as const, active: true, hasVideo, hasAudio },
+        ],
+      }))
+      return id
+    },
+
     addMicrophone: async (deviceId, label) => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({

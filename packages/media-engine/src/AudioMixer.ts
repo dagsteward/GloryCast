@@ -208,6 +208,19 @@ class Channel {
   }
 }
 
+/**
+ * A return feed for one guest: the desk, minus that guest.
+ *
+ * It carries its own limiter for the same reason the master does -- a guest
+ * on a laptop has no desk to catch a hot moment, and clipping in their ear
+ * is worse than it is on the stream, because they cannot turn it down.
+ */
+interface MixMinusBus {
+  gain: GainNode
+  limiter: DynamicsCompressorNode
+  destination: MediaStreamAudioDestinationNode
+}
+
 export class AudioMixer {
   private context: AudioContext
   private master: GainNode
@@ -218,6 +231,19 @@ export class AudioMixer {
   private programSource: string | null = null
 
   private readonly channels = new Map<string, Channel>()
+  /**
+   * One return bus per remote guest: everything on the desk EXCEPT that
+   * guest's own channel.
+   *
+   * A guest cannot be sent the programme mix. Their own voice is inside it,
+   * delayed by the round trip, and hearing yourself a quarter-second late
+   * makes it impossible to speak -- it is the single thing that makes a
+   * call unusable. So each guest gets a bus of their own, built by summing
+   * every channel but theirs. Built additively rather than by subtracting
+   * their channel back out: phase cancellation only works if both paths are
+   * sample-identical, which they are not once a fader or EQ moves.
+   */
+  private readonly busses = new Map<string, MixMinusBus>()
   private readonly masterBuffer: Float32Array<ArrayBuffer>
   private masterPeakHold = 0
   private masterClipped = false
@@ -298,6 +324,13 @@ export class AudioMixer {
     })
     channel.gainNode.connect(this.master)
     this.channels.set(id, channel)
+
+    // Every existing guest should hear this new channel -- except the guest
+    // it belongs to, if this channel IS a guest.
+    for (const [guestId, bus] of this.busses) {
+      if (guestId !== id) channel.gainNode.connect(bus.gain)
+    }
+
     this.refreshGains()
     return true
   }
@@ -305,9 +338,61 @@ export class AudioMixer {
   removeChannel(id: string): void {
     const channel = this.channels.get(id)
     if (!channel) return
+    // disconnect() drops every destination at once, the busses included.
     channel.disconnect()
     this.channels.delete(id)
     this.refreshGains()
+  }
+
+  // ── Mix-minus return busses ───────────────────────────────────────────────
+
+  /**
+   * Open a return feed for `guestChannelId` and hand back the stream to send
+   * them. Safe to call for a guest with no channel of their own yet: the
+   * wiring in addChannel keeps them out of their own bus when it arrives.
+   */
+  openReturn(guestChannelId: string): MediaStream {
+    this.closeReturn(guestChannelId)
+
+    const gain = this.context.createGain()
+    const limiter = this.context.createDynamicsCompressor()
+    limiter.threshold.value = -1.5
+    limiter.knee.value = 0
+    limiter.ratio.value = 20
+    limiter.attack.value = 0.003
+    limiter.release.value = 0.12
+    const destination = this.context.createMediaStreamDestination()
+
+    gain.connect(limiter)
+    limiter.connect(destination)
+
+    for (const [id, channel] of this.channels) {
+      if (id !== guestChannelId) channel.gainNode.connect(gain)
+    }
+
+    this.busses.set(guestChannelId, { gain, limiter, destination })
+    return destination.stream
+  }
+
+  closeReturn(guestChannelId: string): void {
+    const bus = this.busses.get(guestChannelId)
+    if (!bus) return
+    // Drop the feeds first, or the orphaned bus keeps pulling on every
+    // channel that still points at it.
+    for (const [id, channel] of this.channels) {
+      if (id !== guestChannelId) {
+        try { channel.gainNode.disconnect(bus.gain) } catch { /* never connected */ }
+      }
+    }
+    for (const node of [bus.gain, bus.limiter]) {
+      try { node.disconnect() } catch { /* already torn down */ }
+    }
+    this.busses.delete(guestChannelId)
+  }
+
+  /** Which guests currently have a return feed open. */
+  get returns(): string[] {
+    return [...this.busses.keys()]
   }
 
   hasChannel(id: string): boolean {

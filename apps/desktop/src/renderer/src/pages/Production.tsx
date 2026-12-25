@@ -29,6 +29,7 @@ import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS 
 import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
+import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { useFormatStore } from '../stores/formatStore'
 import { FormatPicker } from '../components/production/FormatPicker'
@@ -262,7 +263,14 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
         <SourcesPanel />
       </div>
       <div className="col-span-2"><AiAssistant onLive={setLiveGraphic} onStage={setStageGraphic} liveRef={liveGraphic?.ref} stageRef={stageGraphic?.ref} /></div>
-      <div className="col-span-3"><StagePanel graphic={stageGraphic} clearGraphic={() => setStageGraphic(null)} /></div>
+      <div className="col-span-3 flex flex-col gap-3 min-h-0">
+        {/* Guests belong beside the stage rail rather than in Add Source:
+            a call is opened once for a show, while sources come and go. */}
+        <CallPanel />
+        <div className="flex-1 min-h-0">
+          <StagePanel graphic={stageGraphic} clearGraphic={() => setStageGraphic(null)} />
+        </div>
+      </div>
     </div>
   )
 }
