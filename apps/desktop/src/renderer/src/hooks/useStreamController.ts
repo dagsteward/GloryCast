@@ -190,6 +190,18 @@ export function useStreamController(): StreamController {
       if (audioTrack) capture.addTrack(audioTrack)
       _captureStream = capture
 
+      const { width, height, fps } = compositor.config
+      const pixels = width * height
+      const rateScale = fps > 40 ? 1.5 : 1
+      const bitrate = Math.round(
+        (pixels >= 3840 * 2160 ? 20000
+          : pixels >= 2560 * 1440 ? 9000
+          : pixels >= 1920 * 1080 ? 4500
+          : pixels >= 1280 * 720 ? 2500
+          : pixels >= 854 * 480 ? 1000
+          : 700) * rateScale,
+      )
+
       const started = await api.start({
         destinations: enabled.map(d => ({
           id: d.id,
@@ -200,9 +212,13 @@ export function useStreamController(): StreamController {
         width: compositor.config.width,
         height: compositor.config.height,
         fps: compositor.config.fps,
-        videoBitrate: 6000,
+        // Matched to what is actually being composed. A flat 6000 starved a
+        // 4K programme and wasted half the uplink on a vertical one.
+        videoBitrate: bitrate,
         audioBitrate: 160,
         preset: 'veryfast',
+        encoder: 'auto',
+        latency: 'normal',
       })
 
       if (!started.ok) {
@@ -214,7 +230,10 @@ export function useStreamController(): StreamController {
 
       const recorder = new MediaRecorder(capture, {
         mimeType,
-        videoBitsPerSecond: 6_000_000,
+        // The capture feeding FFmpeg must carry at least what will be sent
+        // out, or the encoder is re-compressing something already thrown
+        // away. Headroom, since MediaRecorder treats this as a target.
+        videoBitsPerSecond: Math.round(bitrate * 1000 * 1.25),
         audioBitsPerSecond: 160_000,
       })
       _recorder = recorder

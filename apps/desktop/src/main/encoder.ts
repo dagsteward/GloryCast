@@ -35,6 +35,39 @@ export interface EncoderConfig {
   preset: string
   /** Optional local recording path. */
   recordPath?: string
+  /**
+   * Encoder to use. 'auto' picks a hardware encoder when one is present and
+   * falls back to libx264. Hardware frees the CPU for compositing, which on
+   * a mid-range machine is the difference between 30 and 60fps on programme.
+   */
+  encoder?: EncoderChoice
+  /**
+   * Latency profile. 'normal' lets x264 use B-frames and lookahead, which is
+   * worth several hundred kbps of apparent quality. 'low' gives them up for
+   * responsiveness, and only matters when someone is interacting live.
+   */
+  latency?: 'normal' | 'low'
+}
+
+export type EncoderChoice = 'auto' | 'x264' | 'nvenc' | 'qsv' | 'amf' | 'videotoolbox'
+
+/**
+ * Bitrate guidance by pixel count and frame rate, in kbps, from what YouTube
+ * and Facebook publish. Returned as a suggestion for the UI — a producer on
+ * a thin uplink still has the final say.
+ */
+export function suggestedBitrate(width: number, height: number, fps: number): number {
+  const pixels = width * height
+  // Above 30fps both platforms ask for roughly half as much again.
+  const rate = fps > 40 ? 1.5 : 1
+  let base: number
+  if (pixels >= 3840 * 2160) base = 20000
+  else if (pixels >= 2560 * 1440) base = 9000
+  else if (pixels >= 1920 * 1080) base = 4500
+  else if (pixels >= 1280 * 720) base = 2500
+  else if (pixels >= 854 * 480) base = 1000
+  else base = 700
+  return Math.round(base * rate)
 }
 
 export interface EncoderStats {
@@ -84,6 +117,9 @@ class Encoder extends EventEmitter {
   /** Tail of FFmpeg's stderr, kept so a failure can be reported usefully. */
   private stderrTail: string[] = []
 
+  /** Hardware encoders this build of FFmpeg was compiled with. */
+  private encoders: EncoderChoice[] = ['x264']
+
   async detect(): Promise<boolean> {
     this.available = await new Promise<boolean>((resolve) => {
       try {
@@ -94,7 +130,55 @@ class Encoder extends EventEmitter {
         resolve(false)
       }
     })
+    if (this.available) await this.detectEncoders()
     return this.available
+  }
+
+  /**
+   * Which encoders this FFmpeg actually has. Compiled-in is not the same as
+   * usable — a build can list h264_nvenc on a machine with no NVIDIA card —
+   * but it rules out the ones that could never work, and a real failure is
+   * caught at start and falls back.
+   */
+  private async detectEncoders(): Promise<void> {
+    const listed = await new Promise<string>((resolve) => {
+      try {
+        const probe = spawn(this.ffmpegPath, ['-hide_banner', '-encoders'])
+        let out = ''
+        probe.stdout?.on('data', (d: Buffer) => { out += d.toString() })
+        probe.on('close', () => resolve(out))
+        probe.on('error', () => resolve(''))
+      } catch { resolve('') }
+    })
+
+    const found: EncoderChoice[] = ['x264']
+    if (listed.includes('h264_nvenc')) found.push('nvenc')
+    if (listed.includes('h264_qsv')) found.push('qsv')
+    if (listed.includes('h264_amf')) found.push('amf')
+    if (listed.includes('h264_videotoolbox')) found.push('videotoolbox')
+    this.encoders = found
+  }
+
+  /** Encoders available to the UI, so it offers only what can be selected. */
+  get availableEncoders(): EncoderChoice[] {
+    return [...this.encoders]
+  }
+
+  /**
+   * Settle 'auto' against what this machine has, in order of how well each
+   * holds quality at a live bitrate. Anything explicitly chosen but absent
+   * falls back to x264 rather than failing to go on air.
+   */
+  private resolveEncoder(choice: EncoderChoice): Exclude<EncoderChoice, 'auto'> {
+    if (choice !== 'auto') {
+      return this.encoders.includes(choice)
+        ? choice as Exclude<EncoderChoice, 'auto'>
+        : 'x264'
+    }
+    for (const c of ['nvenc', 'qsv', 'videotoolbox', 'amf'] as const) {
+      if (this.encoders.includes(c)) return c
+    }
+    return 'x264'
   }
 
   get isAvailable(): boolean {
@@ -114,43 +198,48 @@ class Encoder extends EventEmitter {
    */
   private buildArgs(config: EncoderConfig): string[] {
     const gop = config.fps * 2
+    const lowLatency = config.latency === 'low'
+    const bitrate = config.videoBitrate
 
     const args = [
       '-hide_banner',
       '-loglevel', 'info',
+      // MediaRecorder's timestamps drift and occasionally go backwards.
+      // Without this a long service accumulates A/V skew that no platform
+      // corrects, and the audio ends up seconds adrift by the sermon.
+      '-fflags', '+genpts+discardcorrupt',
+      '-use_wallclock_as_timestamps', '1',
       // Read the live WebM stream from stdin.
       '-f', 'matroska',
       '-i', 'pipe:0',
+    ]
 
-      // ── Video ──
-      '-c:v', 'libx264',
-      '-preset', config.preset,
-      '-tune', 'zerolatency',
-      '-profile:v', 'high',
-      '-pix_fmt', 'yuv420p',
-      '-b:v', `${config.videoBitrate}k`,
-      '-maxrate', `${config.videoBitrate}k`,
-      // A 2s buffer is what YouTube and Facebook both expect for stable ABR.
-      '-bufsize', `${config.videoBitrate * 2}k`,
-      '-g', String(gop),
-      '-keyint_min', String(gop),
-      // Closed GOP with no scene-cut keyframes: platforms segment on keyframe
-      // boundaries, and an irregular cadence causes visible stalls on HLS.
-      '-sc_threshold', '0',
-      '-r', String(config.fps),
+    args.push(...this.videoArgs(config, gop, lowLatency, bitrate))
 
+    args.push(
       // ── Audio ──
       '-c:a', 'aac',
       '-b:a', `${config.audioBitrate}k`,
-      '-ar', '44100',
+      // 48kHz, not 44.1: it is what both YouTube and Facebook ask for, and
+      // what every capture device produces. Resampling 48 to 44.1 costs
+      // quality for nothing.
+      '-ar', '48000',
       '-ac', '2',
-    ]
+      // Hold audio to the video clock. A live source that runs slightly fast
+      // or slow drifts out of lip-sync over an hour; this stretches it
+      // rather than letting the gap accumulate.
+      '-af', 'aresample=async=1:min_hard_comp=0.100:first_pts=0',
+    )
 
     const outputs: string[] = config.destinations.map(
       d => `[f=flv:onfail=ignore]${d.url}`,
     )
     if (config.recordPath) {
-      outputs.push(`[f=mp4]${config.recordPath}`)
+      // Fragmented MP4. A normal MP4 writes its index at the end, so a crash,
+      // a power cut or a force-quit leaves the entire recording unplayable —
+      // the one copy of a service that cannot be repeated. Fragments are
+      // written as they go, so whatever was captured survives.
+      outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov+default_base_moof]${config.recordPath}`)
     }
 
     if (outputs.length === 1 && !config.recordPath) {
@@ -162,6 +251,95 @@ class Encoder extends EventEmitter {
     }
 
     return args
+  }
+
+  /**
+   * Video arguments for the chosen encoder. Hardware encoders take different
+   * flags for the same ideas, and silently ignore x264's, so they cannot
+   * share one list.
+   */
+  private videoArgs(
+    config: EncoderConfig, gop: number, lowLatency: boolean, bitrate: number,
+  ): string[] {
+    const choice = this.resolveEncoder(config.encoder ?? 'auto')
+    const common = [
+      '-pix_fmt', 'yuv420p',
+      '-b:v', `${bitrate}k`,
+      '-maxrate', `${bitrate}k`,
+      // Two seconds of buffer. Both platforms size their jitter buffer to
+      // about this, and a larger one lets quality swing visibly between
+      // scenes.
+      '-bufsize', `${bitrate * 2}k`,
+      '-g', String(gop),
+      '-keyint_min', String(gop),
+      // Keyframes on a fixed cadence and nowhere else: platforms cut HLS
+      // segments on keyframe boundaries, and an irregular cadence shows up
+      // as stalling for viewers.
+      '-sc_threshold', '0',
+      '-r', String(config.fps),
+    ]
+
+    // The compositor's own size, so the stream is what was composed. Scaling
+    // here would be a second resample of an already-encoded picture.
+    const scale = ['-s', `${config.width}x${config.height}`]
+
+    switch (choice) {
+      case 'nvenc':
+        return [
+          '-c:v', 'h264_nvenc',
+          '-preset', lowLatency ? 'p1' : 'p5',
+          '-tune', lowLatency ? 'ull' : 'hq',
+          '-rc', 'cbr',
+          // Two passes and look-ahead cost the GPU, not the CPU, which is
+          // the whole reason for using it.
+          '-multipass', lowLatency ? 'disabled' : 'qres',
+          '-rc-lookahead', lowLatency ? '0' : '20',
+          '-bf', lowLatency ? '0' : '2',
+          '-profile:v', 'high',
+          ...scale, ...common,
+        ]
+      case 'qsv':
+        return [
+          '-c:v', 'h264_qsv',
+          '-preset', lowLatency ? 'veryfast' : 'medium',
+          '-profile:v', 'high',
+          '-look_ahead', lowLatency ? '0' : '1',
+          ...scale, ...common,
+        ]
+      case 'amf':
+        return [
+          '-c:v', 'h264_amf',
+          '-quality', lowLatency ? 'speed' : 'quality',
+          '-rc', 'cbr',
+          '-profile:v', 'high',
+          ...scale, ...common,
+        ]
+      case 'videotoolbox':
+        return [
+          '-c:v', 'h264_videotoolbox',
+          '-profile:v', 'high',
+          '-realtime', '1',
+          ...scale, ...common,
+        ]
+      default:
+        return [
+          '-c:v', 'libx264',
+          '-preset', config.preset,
+          // zerolatency was wrong here. It switches off B-frames and
+          // lookahead, which costs real quality at a given bitrate, and buys
+          // sub-second latency that matters to a video call and not at all
+          // to a platform that buffers ten seconds anyway. Only used when
+          // someone is genuinely interacting live.
+          ...(lowLatency ? ['-tune', 'zerolatency'] : []),
+          '-profile:v', 'high',
+          '-level', '4.2',
+          ...(lowLatency ? [] : ['-bf', '3', '-refs', '3', '-rc-lookahead', '30']),
+          // True CBR. Platforms police the ceiling and will throttle or drop
+          // a stream that overshoots, and VBV alone still lets it spike.
+          '-x264-params', `nal-hrd=cbr:force-cfr=1:keyint=${gop}:min-keyint=${gop}`,
+          ...scale, ...common,
+        ]
+    }
   }
 
   async start(config: EncoderConfig): Promise<void> {
