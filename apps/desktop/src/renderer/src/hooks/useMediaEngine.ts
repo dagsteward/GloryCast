@@ -326,6 +326,8 @@ interface MediaEngineState {
   addMicrophone:     (deviceId: string, label: string) => Promise<string | null>
   addScreenSource:   () => Promise<string | null>
   addMediaFile:      (file: File) => string
+  /** Put a Media Library asset on the rail, by its gcmedia:// URL. */
+  addLibraryAsset:   (url: string, name: string, kind: 'video' | 'image' | 'audio') => string
   addTestPattern:    () => string
   // ── Generated sources (native palette — no external switcher needed) ──
   addColorSource:    (color: string, label?: string) => string
@@ -509,6 +511,55 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         sources: [...s.sources, {
           id, label: file.name.replace(/\.[^.]+$/, ''), type: 'media',
           active: !!stream, hasVideo: true, hasAudio: true,
+          fit: 'contain', playing: false, loop: true, volume: 1, muted: true,
+        }],
+      }))
+      return id
+    },
+
+    // ── addLibraryAsset ─────────────────────────────────────────────────────
+    // Same construction as addMediaFile, but fed by a URL the main process
+    // serves rather than a blob from a file picker, so the clip survives a
+    // restart and is never pulled into memory whole.
+    addLibraryAsset: (url, name, kind) => {
+      const id = uid(kind === 'image' ? 'img' : 'media')
+
+      if (kind === 'image') {
+        // Same path as a dropped image: a canvas stream the compositor can
+        // sample, which is also what makes the fit control work on it.
+        _fits.set(id, 'contain')
+        _streams.set(id, createImageStream(url, id))
+        set(s => ({
+          sources: [...s.sources, {
+            id, label: name.replace(/\.[^.]+$/, ''), type: 'image',
+            active: true, hasVideo: true, hasAudio: false, fit: 'contain',
+          }],
+        }))
+        return id
+      }
+
+      const video = document.createElement('video')
+      video.src = url
+      video.loop = true
+      // Paused and silent until cued, so adding a clip never puts audio on
+      // air or out of the local speakers by surprise.
+      video.muted = true
+      video.volume = 1
+      // An audio-only file still rides a <video> element — it is the same
+      // transport, and captureStream gives the mixer a channel either way.
+      _mediaVideos.set(id, video)
+      _fits.set(id, 'contain')
+
+      const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
+      if (stream) _streams.set(id, stream)
+
+      set(s => ({
+        sources: [...s.sources, {
+          id, label: name.replace(/\.[^.]+$/, ''),
+          type: 'media',
+          active: !!stream,
+          hasVideo: kind !== 'audio',
+          hasAudio: true,
           fit: 'contain', playing: false, loop: true, volume: 1, muted: true,
         }],
       }))

@@ -75,6 +75,15 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.invoke('bibleapi:download', payload),
   },
 
+  media: {
+    list: () => ipcRenderer.invoke('media:list'),
+    add: () => ipcRenderer.invoke('media:add'),
+    addFolder: () => ipcRenderer.invoke('media:addFolder'),
+    remove: (id: string) => ipcRenderer.invoke('media:remove', id),
+    reveal: (id: string) => ipcRenderer.invoke('media:reveal', id),
+    rescan: () => ipcRenderer.invoke('media:rescan'),
+  },
+
   shell: {
     openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),

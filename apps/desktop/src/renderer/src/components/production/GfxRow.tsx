@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pencil, X } from 'lucide-react'
-import type { GraphicDef } from '@glorycast/media-engine'
+import { GRAPHIC_THEMES, type GraphicDef, type GraphicStyle } from '@glorycast/media-engine'
 import { useGraphicsStore } from '../../stores/graphicsStore'
 import { cn } from '../../lib/utils'
 
@@ -208,6 +208,53 @@ export function GfxRow() {
                   className="mt-2 w-full accent-purple-500"
                 />
               </label>
+            )}
+          </div>
+
+          {/* Colour and shape, so a look can be matched to the moment without
+              leaving the switcher — the palette is as much part of a graphic
+              as its words. */}
+          <div className="flex items-start gap-5 mt-3 pt-2.5 border-t border-white/[0.07]">
+            <div className="min-w-0">
+              <span className="text-[9.5px] uppercase tracking-wider text-white/40">Colour</span>
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {Object.keys(GRAPHIC_THEMES).map(key => (
+                  <button
+                    key={key}
+                    onClick={() => patch({ theme: key })}
+                    title={key}
+                    aria-label={`${key} palette`}
+                    className={cn(
+                      'w-5 h-5 rounded-md border transition-all capitalize',
+                      draft.theme === key
+                        ? 'border-white scale-110'
+                        : 'border-white/15 hover:border-white/45',
+                    )}
+                    style={{ background: GRAPHIC_THEMES[key].accent }}
+                  />
+                ))}
+              </div>
+              <span className="block text-[9px] text-white/35 mt-1 capitalize">{draft.theme}</span>
+            </div>
+
+            {draft.kind === 'lower-third' && (
+              <div className="shrink-0">
+                <span className="text-[9.5px] uppercase tracking-wider text-white/40">Shape</span>
+                <div className="flex gap-1 mt-1.5">
+                  {(['panel', 'bar', 'minimal', 'stack'] as GraphicStyle[]).map(st => (
+                    <button
+                      key={st}
+                      onClick={() => patch({ style: st })}
+                      className={cn(
+                        'px-2.5 py-1 rounded-md text-[10px] font-medium capitalize transition-colors',
+                        (draft.style ?? 'panel') === st
+                          ? 'bg-purple-600 text-white'
+                          : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]',
+                      )}
+                    >{st}</button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 

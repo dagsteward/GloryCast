@@ -1,3 +1,13 @@
+export interface MediaAsset {
+  id: string
+  filePath: string
+  name: string
+  kind: 'video' | 'image' | 'audio'
+  bytes: number
+  addedAt: number
+  missing?: boolean
+}
+
 /**
  * Types for the preload bridge exposed at `window.glorycast`.
  *
@@ -120,7 +130,15 @@ export interface GloryCastAPI {
       total: number
     }>
   }
-  shell: {
+  media: {
+      list(): Promise<MediaAsset[]>
+      add(): Promise<MediaAsset[]>
+      addFolder(): Promise<MediaAsset[]>
+      remove(id: string): Promise<boolean>
+      reveal(id: string): Promise<void>
+      rescan(): Promise<MediaAsset[]>
+    }
+    shell: {
     openPath: (path: string) => Promise<string>
     openExternal: (url: string) => Promise<void>
   }
