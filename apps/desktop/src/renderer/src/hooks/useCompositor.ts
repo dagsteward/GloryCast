@@ -8,8 +8,9 @@ import {
   type Scene,
   type TransitionKind,
   type FitMode,
+  type Layer,
 } from '@glorycast/media-engine'
-import { useMediaEngine, getStream } from './useMediaEngine'
+import { useMediaEngine, getStream, NO_TRANSFORM, type SourceTransform } from './useMediaEngine'
 import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
 import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
@@ -136,16 +137,52 @@ function releaseVideo(id: string): void {
 /** Build the layer stack for a source, optionally with the graphic on top. */
 interface PipSpec { sourceId: string; rect: PipRect; radius: number }
 
+/**
+ * The layers for one source: the picture, plus a blurred backdrop when it
+ * is asked for, placed and sized by the source's own transform.
+ *
+ * Shared by every feed, because the problem is symmetrical — a 9:16 clip
+ * on a wide programme loses its top and bottom exactly as a wide camera
+ * loses its sides on a vertical feed, and the same three answers apply.
+ */
+function baseLayers(
+  id: string, sourceId: string, fit: FitMode | 'blur', transform?: SourceTransform,
+): Layer[] {
+  const t = transform ?? NO_TRANSFORM
+  const moved = t.scale !== 1 || t.x !== 0 || t.y !== 0
+  // Scaling happens about the centre, so a source grows and shrinks where
+  // the operator is looking rather than crawling out of the top-left.
+  const rect = moved
+    ? { x: (1 - t.scale) / 2 + t.x, y: (1 - t.scale) / 2 + t.y, width: t.scale, height: t.scale }
+    : undefined
+
+  const out: Layer[] = []
+  if (fit === 'blur') {
+    out.push(createLayer(`${id}-bg`, sourceId, {
+      ...(rect ? { rect } : {}),
+      fit: 'cover',
+      blur: 0.03,
+      color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },
+    }))
+  }
+  out.push(createLayer(id, sourceId, {
+    ...(rect ? { rect } : {}),
+    fit: fit === 'blur' ? 'contain' : fit,
+  }))
+  return out
+}
+
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
-  fit: FitMode = 'cover', withGraphics = false, pip?: PipSpec | null,
+  fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
+  transform?: SourceTransform,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
   // anything that is not 16:9, which silently cut the top and bottom off a
   // portrait clip with no way to see the whole frame. The compositor has
   // always supported contain/stretch; nothing passed the value through.
-  if (sourceId) layers.push(createLayer(`${id}-base`, sourceId, { fit }))
+  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform))
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
   // PiP sits above the base shot and below every graphic: a name strap or a
@@ -176,22 +213,11 @@ function buildScene(
  */
 export function buildVerticalScene(
   sourceId: string, label: string, fit: VerticalFit, withGraphics: boolean,
+  transform?: SourceTransform,
 ): Scene {
-  const layers = []
+  const layers: Layer[] = []
 
-  if (fit === 'blur') {
-    layers.push(createLayer('vert-bg', sourceId, {
-      fit: 'cover',
-      blur: 0.03,
-      // Pulled down so the backdrop reads as background and the real
-      // picture in front of it is unmistakably the subject.
-      color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },
-    }))
-  }
-
-  layers.push(createLayer('vert-base', sourceId, {
-    fit: fit === 'fill' ? 'cover' : 'contain',
-  }))
+  layers.push(...baseLayers('vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform))
 
   // Graphics are authored at frame size, so they are never refitted.
   if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_SOURCE_ID))
@@ -199,7 +225,8 @@ export function buildVerticalScene(
 }
 
 /** Source fit → compositor fit. 'fill' is the engine's 'stretch'. */
-function toFitMode(fit?: string): FitMode {
+function toFitMode(fit?: string): FitMode | 'blur' {
+  if (fit === 'blur') return 'blur'
   return fit === 'contain' ? 'contain' : fit === 'fill' ? 'stretch' : 'cover'
 }
 
@@ -339,8 +366,10 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
 
     // A transition in flight owns the program scene; replacing it mid-flight
     // would tear the animation.
-    const programFit = toFitMode(sources.find(s => s.id === programId)?.fit)
-    const previewFit = toFitMode(sources.find(s => s.id === previewId)?.fit)
+    const programSrc = sources.find(s => s.id === programId)
+    const previewSrc = sources.find(s => s.id === previewId)
+    const programFit = toFitMode(programSrc?.fit)
+    const previewFit = toFitMode(previewSrc?.fit)
 
     // The inset follows the output's shape, so a square box is not stamped
     // onto a vertical frame.
@@ -350,12 +379,14 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
 
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
-        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip),
+        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
+          programSrc?.transform),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
-      buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip),
+      buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
+                 previewSrc?.transform),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and

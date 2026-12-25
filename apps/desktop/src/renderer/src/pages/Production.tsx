@@ -19,7 +19,7 @@ import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
 } from '../hooks/useCompositor'
-import { useMediaEngine, getStream, type SourceType, type NetworkProtocol, type SourceFit } from '../hooks/useMediaEngine'
+import { useMediaEngine, getStream, type SourceType, type NetworkProtocol, type SourceFit, NO_TRANSFORM} from '../hooks/useMediaEngine'
 import { getAudioMixer } from '../hooks/useAudioMixer'
 import { useServiceStore } from '../stores/serviceStore'
 import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
@@ -387,6 +387,43 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
 
   const gfxUp = () => { gfxDrag.current = null; setDraggingGfx(false) }
 
+  // ── Move and resize the source itself ──────────────────────────────────
+  // The case this exists for is a phone clip on a wide programme, or a wide
+  // camera on the vertical feed: the shapes do not match and no single fit
+  // is right for every shot. Deliberately a mode rather than always-on,
+  // because dragging would otherwise be ambiguous whenever a graphic is up.
+  const setTransform   = useMediaEngine(s => s.setSourceTransform)
+  const resetTransform = useMediaEngine(s => s.resetSourceTransform)
+  const [placing, setPlacing] = useState(false)
+  const tf = prev?.transform ?? NO_TRANSFORM
+  const srcDrag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+
+  const srcDown = (e: React.PointerEvent) => {
+    if (!previewId) return
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    srcDrag.current = { x: e.clientX, y: e.clientY, ox: tf.x, oy: tf.y }
+  }
+  const srcMove = (e: React.PointerEvent) => {
+    const d = srcDrag.current
+    if (!d || !previewId) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setTransform(previewId, {
+      x: d.ox + (e.clientX - d.x) / r.width,
+      y: d.oy + (e.clientY - d.y) / r.height,
+    })
+  }
+  const srcUp = () => { srcDrag.current = null }
+  const srcWheel = (e: React.WheelEvent) => {
+    if (!previewId) return
+    // Read the live value rather than the render's copy: a spin of the wheel
+    // fires many events before React re-renders, and off the stale closure
+    // every one of them computed from the same starting scale, so a fast
+    // spin moved it one notch.
+    const live = useMediaEngine.getState().sources.find(x => x.id === previewId)?.transform ?? NO_TRANSFORM
+    // Proportional, so one notch feels the same at every size.
+    setTransform(previewId, { scale: live.scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06) })
+  }
+
   const take = () => {
     if (!previewId || busy) return
     if (trans.kind === 'cut') {
@@ -404,19 +441,34 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
     <div className="rounded-xl overflow-hidden border border-emerald-500/30 bg-black flex flex-col">
       <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="text-[12px] font-bold text-emerald-300/90">PREVIEW</span>
-        <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prev?.label ?? '—'}</span>
+        <div className="flex items-center gap-1.5">
+          {previewId && (
+            <button
+              onClick={() => setPlacing(v => !v)}
+              title="Move and resize this source in the frame — drag to move, scroll to resize"
+              className={cn('text-[9px] px-1.5 py-0.5 rounded font-bold transition-colors',
+                placing ? 'bg-emerald-500 text-white' : 'bg-white/5 text-white/45 hover:bg-white/10')}
+            >
+              PLACE
+            </button>
+          )}
+          <span className="text-[11px] text-white/40 font-mono truncate max-w-[90px]">{prev?.label ?? '—'}</span>
+        </div>
       </div>
       {/* Composed preview — the same render path as program, so what you see
           here is exactly what a TAKE will put on air. */}
       <div
-        onPointerDown={gfxDown}
-        onPointerMove={gfxMove}
-        onPointerUp={gfxUp}
-        onPointerCancel={gfxUp}
-        onDoubleClick={() => liveGfx && nudgeGfx(0, 0)}
+        onPointerDown={placing ? srcDown : gfxDown}
+        onPointerMove={placing ? srcMove : gfxMove}
+        onPointerUp={placing ? srcUp : gfxUp}
+        onPointerCancel={placing ? srcUp : gfxUp}
+        onWheel={placing ? srcWheel : undefined}
+        onDoubleClick={() => placing
+          ? previewId && resetTransform(previewId)
+          : liveGfx && nudgeGfx(0, 0)}
         style={monitorFrame(outputRatio, MONITOR_MAX_H)}
         className={cn('relative bg-black touch-none mx-auto',
-          liveGfx && 'cursor-move')}
+          (placing ? previewId : liveGfx) && 'cursor-move')}
       >
         <canvas ref={canvasRef} className="w-full h-full object-cover" />
         {/* Guides belong on preview most of all: this is where a shot is
@@ -427,7 +479,15 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
             <span className="text-[11px] text-white/30">Select a source below</span>
           </div>
         )}
-        {liveGfx && (
+        {placing && previewId && (
+          <span
+            title="Drag to move · scroll to resize · double-click resets"
+            className="absolute bottom-1 right-1.5 text-[9px] text-emerald-300 pointer-events-none font-mono whitespace-nowrap bg-black/55 px-1 rounded"
+          >
+            {Math.round(tf.scale * 100)}% · drag · scroll
+          </span>
+        )}
+        {!placing && liveGfx && (
           <span className={cn('absolute bottom-1 right-1.5 text-[9px] pointer-events-none transition-colors',
             draggingGfx ? 'text-purple-300' : 'text-white/35')}>
             {(liveGfx.offsetX || liveGfx.offsetY)
@@ -826,7 +886,9 @@ function SourcesPanel() {
                   <button
                     onClick={e => {
                       e.stopPropagation()
-                      const order: SourceFit[] = ['contain', 'cover', 'fill']
+                      // 'blur' sits next to 'contain' because it is the same choice —
+                      // keep the whole frame — with the dead space filled.
+                      const order: SourceFit[] = ['contain', 'blur', 'cover', 'fill']
                       const next = order[(order.indexOf(s.fit ?? 'contain') + 1) % order.length]
                       setSourceFit(s.id, next)
                     }}

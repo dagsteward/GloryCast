@@ -65,6 +65,8 @@ export interface MediaSourceMeta {
   status?: 'connecting' | 'live' | 'offline'
   /** How the source is fitted into the frame. */
   fit?: SourceFit
+  /** Position and size within the frame; absent means fills it. */
+  transform?: SourceTransform
   /** Media clips only — transport and per-clip audio. */
   playing?: boolean
   loop?: boolean
@@ -206,7 +208,27 @@ function createColorStream(color: string): MediaStream {
  *   fill    — stretch to the frame, ignoring aspect ratio
  * Matches the fit control a vMix operator expects on an image input.
  */
-export type SourceFit = 'cover' | 'contain' | 'fill'
+/**
+ * How a source meets a frame of a different shape.
+ *
+ * The case that matters both ways round: a 9:16 phone clip on a 16:9
+ * programme loses its top and bottom to 'cover', and a 16:9 camera on a
+ * 9:16 feed loses most of its width. 'blur' is the answer to both — the
+ * whole frame, centred over a blurred copy of itself, so nothing is
+ * cropped and no screen is left half black.
+ */
+export type SourceFit = 'cover' | 'contain' | 'fill' | 'blur'
+
+/**
+ * Where a source sits in the frame and how big it is.
+ *
+ * scale is a multiple of the frame, x and y are offsets from centre as a
+ * fraction of it — so a placement survives a change of output resolution,
+ * and the same numbers mean the same thing on the wide and vertical feeds.
+ */
+export interface SourceTransform { x: number; y: number; scale: number }
+
+export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
 
 /**
  * Live fit mode per source id. Held outside React (like the stream pool) so the
@@ -370,6 +392,9 @@ interface MediaEngineState {
   addColorSource:    (color: string, label?: string) => string
   addImageSource:    (file: File) => string
   setSourceFit:      (id: string, fit: SourceFit) => void
+  /** Move and resize a source within the frame. */
+  setSourceTransform: (id: string, t: Partial<SourceTransform>) => void
+  resetSourceTransform: (id: string) => void
   toggleMediaPlayback: (id: string) => void
   seekMedia:         (id: string, seconds: number) => void
   setMediaVolume:    (id: string, volume: number) => void
@@ -698,6 +723,31 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     setSourceFit: (id, fit) => {
       _fits.set(id, fit)
       set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, fit } : x) }))
+    },
+
+    setSourceTransform: (id, t) => {
+      set(s => ({
+        sources: s.sources.map(x => {
+          if (x.id !== id) return x
+          const cur = x.transform ?? NO_TRANSFORM
+          return {
+            ...x,
+            transform: {
+              // Scale is bounded: below a tenth the source is a speck that
+              // cannot be grabbed again, and above four it is unusable mush.
+              scale: Math.max(0.1, Math.min(4, t.scale ?? cur.scale)),
+              // Offsets are allowed past the edge on purpose — pushing a
+              // source part-way out of frame is a real framing choice.
+              x: Math.max(-2, Math.min(2, t.x ?? cur.x)),
+              y: Math.max(-2, Math.min(2, t.y ?? cur.y)),
+            },
+          }
+        }),
+      }))
+    },
+
+    resetSourceTransform: (id) => {
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, transform: undefined } : x) }))
     },
 
     addCountdownSource: (minutes, label) => {
