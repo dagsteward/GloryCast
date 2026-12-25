@@ -316,11 +316,41 @@ async function listDevices() {
   }
 }
 
-// Which lens. A phone has two and no useful labels for them, so the flip
-// asks by facing rather than by id; picking from the list sets it back to
-// an explicit device.
+// Which camera.
+//
+// A phone has two lenses and no useful labels, so there the flip asks by
+// facing. Anywhere else -- a laptop with a USB camera, a capture card
+// carrying a proper camera, a visualiser -- there may be three or more
+// and facing means nothing, so the flip walks the actual device list.
 let facing = 'user';
 let useFacing = false;
+
+async function videoInputs() {
+  return (await navigator.mediaDevices.enumerateDevices())
+    .filter(d => d.kind === 'videoinput');
+}
+
+/** The camera after the one in use, wrapping round. */
+async function nextCamera() {
+  const cams = await videoInputs();
+  if (cams.length < 2) return null;
+  const now = stream?.getVideoTracks()[0]?.getSettings?.().deviceId ?? $('cam').value;
+  const at = cams.findIndex(d => d.deviceId === now);
+  return cams[(at + 1) % cams.length] ?? cams[0];
+}
+
+/**
+ * Mirror a camera that is pointed at the guest, and only that one.
+ *
+ * A front lens and a webcam are both mirrors, so they flip. A rear lens
+ * is pointed at the world, and flipping it makes writing in shot read
+ * backwards. An external camera reports no facing at all, and a webcam
+ * is the overwhelmingly likelier case, so it is treated as a mirror.
+ */
+function applyMirror() {
+  const f = stream?.getVideoTracks()[0]?.getSettings?.().facingMode;
+  $('stage').classList.toggle('rear', f === 'environment');
+}
 
 async function preview() {
   try {
@@ -335,13 +365,13 @@ async function preview() {
     });
     $('self').srcObject = stream;
     $('stage').classList.remove('off');
-    $('stage').classList.toggle('rear', useFacing && facing === 'environment');
+    applyMirror();
     startMeter(stream);
     await listDevices();
     // Only offer the flip where there is something to flip to.
-    const cams = (await navigator.mediaDevices.enumerateDevices())
-      .filter(d => d.kind === 'videoinput').length;
+    const cams = (await videoInputs()).length;
     $('flip').classList.toggle('show', cams > 1);
+    $('flip').title = cams > 2 ? 'Next camera' : 'Switch camera';
     syncCamSelect();
     $('join').disabled = false;
     $('join').textContent = 'Join the call';
@@ -354,7 +384,18 @@ async function preview() {
       : `Could not open your camera: ${e.message}`);
   }
 }
-$('cam').onchange = () => { useFacing = false; preview(); };
+$('cam').onchange = () => { useFacing = false; // A camera plugged in or unplugged mid-session should appear in the list
+// rather than requiring a reload.
+navigator.mediaDevices.addEventListener?.('devicechange', () => {
+  if (!lkRoom) listDevices().then(async () => {
+    const n = (await videoInputs()).length;
+    $('flip').classList.toggle('show', n > 1);
+    $('flip').title = n > 2 ? 'Next camera' : 'Switch camera';
+    syncCamSelect();
+  });
+});
+
+preview(); };
 $('mic').onchange = preview;
 
 // After a flip the list still named the old lens, which is the one thing a
@@ -366,15 +407,30 @@ function syncCamSelect() {
 
 // ── Switch camera, before and during the call ──────────────────────────────
 $('flip').onclick = async () => {
-  facing = facing === 'user' ? 'environment' : 'user';
-  useFacing = true;
+  const cams = await videoInputs();
+  // Two cameras with no meaningful names is a phone; ask by facing, which
+  // is the only thing that reliably picks the lens there.
+  const phoneLike = cams.length === 2;
+  let nextId = null;
+  if (phoneLike) {
+    facing = facing === 'user' ? 'environment' : 'user';
+    useFacing = true;
+  } else {
+    const n = await nextCamera();
+    if (!n) return;
+    nextId = n.deviceId;
+    useFacing = false;
+    $('cam').value = nextId;
+  }
   if (!lkRoom) { await preview(); return; }
   // In the call the track is LiveKit's, so republish rather than swapping
   // the element's source -- otherwise the picture changes here and the
   // programme keeps the old lens.
   try {
     const next = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: nextId
+        ? { deviceId: { exact: nextId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
     });
     const track = next.getVideoTracks()[0];
     const pub = lkRoom.localParticipant.getTrackPublication(lk.Track.Source.Camera);
@@ -383,7 +439,7 @@ $('flip').onclick = async () => {
     stream?.getVideoTracks().forEach(t => t.stop());
     stream = new MediaStream([track, ...(stream?.getAudioTracks() ?? [])]);
     $('self').srcObject = stream;
-    $('stage').classList.toggle('rear', facing === 'environment');
+    applyMirror();
     syncCamSelect();
   } catch (e) {
     // A failed switch must not leave the guest off air.
