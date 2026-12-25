@@ -35,9 +35,9 @@ const THEME_KEYS = Object.keys(GRAPHIC_THEMES)
 
 /** Sensible starting content per kind, so nothing opens blank. */
 const SEED: Record<GraphicKind, Partial<GraphicDef>> = {
-  'lower-third': { primary: 'Pastor James Wilson', secondary: 'Senior Pastor' },
-  ticker:        { primary: 'Welcome to Grace Community Church · Youth meets Wednesday 7pm · Baptism class Sunday after service', speed: 120 },
-  countdown:     { primary: 'Service begins in', completeText: 'Welcome' },
+  'lower-third': { primary: 'Alex Morgan', secondary: 'Guest Speaker' },
+  ticker:        { primary: 'Welcome to the live stream · Subscribe for more · Questions in the chat', speed: 120 },
+  countdown:     { primary: 'Starting in', completeText: 'Welcome' },
   message:       { primary: 'Please stand', secondary: 'as we worship together' },
   bug:           { primary: 'GRACE COMMUNITY' },
 }
@@ -52,7 +52,7 @@ export function GraphicsPage() {
 
   const [kind, setKind] = useState<GraphicKind>('lower-third')
   const [style, setStyle] = useState<GraphicStyle>('panel')
-  const [theme, setTheme] = useState('worship')
+  const [theme, setTheme] = useState('amethyst')
   const [primary, setPrimary] = useState(SEED['lower-third'].primary ?? '')
   const [secondary, setSecondary] = useState(SEED['lower-third'].secondary ?? '')
   const [minutes, setMinutes] = useState(5)

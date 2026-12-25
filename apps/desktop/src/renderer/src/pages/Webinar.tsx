@@ -28,8 +28,8 @@ type LayoutMode = 'grid' | 'spotlight' | 'presentation'
 type Reaction = { id: number; emoji: string; x: number }
 
 const DEMO_PARTICIPANTS: Participant[] = [
-  { id: '1', name: 'Pastor James',   role: 'host',     videoOn: true,  audioOn: true,  handRaised: false, isSpeaking: true,  avatarColor: 'from-purple-600 to-indigo-700' },
-  { id: '2', name: 'Worship Leader', role: 'speaker',  videoOn: true,  audioOn: false, handRaised: false, isSpeaking: false, avatarColor: 'from-blue-600 to-cyan-700' },
+  { id: '1', name: 'Alex Morgan',   role: 'host',     videoOn: true,  audioOn: true,  handRaised: false, isSpeaking: true,  avatarColor: 'from-purple-600 to-indigo-700' },
+  { id: '2', name: 'Jordan Reeves', role: 'speaker',  videoOn: true,  audioOn: false, handRaised: false, isSpeaking: false, avatarColor: 'from-blue-600 to-cyan-700' },
   { id: '3', name: 'Online Guest 1', role: 'attendee', videoOn: false, audioOn: false, handRaised: true,  avatarColor: 'from-emerald-600 to-teal-700' },
   { id: '4', name: 'Online Guest 2', role: 'attendee', videoOn: true,  audioOn: false, handRaised: false, avatarColor: 'from-orange-600 to-red-700' },
   { id: '5', name: 'Online Guest 3', role: 'attendee', videoOn: false, audioOn: false, handRaised: false, avatarColor: 'from-pink-600 to-rose-700' },
@@ -55,7 +55,7 @@ export function WebinarPage() {
   const [reactions,    setReactions]    = useState<Reaction[]>([])
   const [viewerCount,  setViewerCount]  = useState(247)
   const [duration,     setDuration]     = useState(0)     // seconds
-  const [lowerThird,   setLowerThird]   = useState<string | null>('Pastor James')
+  const [lowerThird,   setLowerThird]   = useState<string | null>('Alex Morgan')
   const [showLowerThird, setShowLowerThird] = useState(true)
   const [streamHealth, setStreamHealth] = useState<'excellent' | 'good' | 'poor'>('excellent')
 
@@ -385,7 +385,7 @@ export function WebinarPage() {
                               {spotlightParticipant.name}
                             </div>
                             <div className="text-[11px] text-purple-300/80 capitalize">
-                              {spotlightParticipant.role} — Sunday Service
+                              {spotlightParticipant.role}
                             </div>
                           </div>
                           {spotlightParticipant.isSpeaking && (

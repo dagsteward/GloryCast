@@ -48,7 +48,7 @@ export interface Slide {
 // ─── Background presets ───────────────────────────────────────────────────────
 
 const BG_PRESETS = [
-  { id: 'gradient-purple', label: 'Worship',  class: 'bg-gradient-to-br from-purple-900 via-indigo-900 to-black' },
+  { id: 'gradient-purple', label: 'Indigo',   class: 'bg-gradient-to-br from-purple-900 via-indigo-900 to-black' },
   { id: 'slide-bg-grace',  label: 'Grace',    class: 'bg-gradient-to-br from-blue-900 via-indigo-900 to-black'   },
   { id: 'slide-bg-fire',   label: 'Fire',     class: 'bg-gradient-to-br from-orange-900 via-red-900 to-black'    },
   { id: 'slide-bg-nature', label: 'Nature',   class: 'bg-gradient-to-br from-emerald-900 to-black'                },
@@ -117,7 +117,7 @@ const DEMO_SLIDES: Slide[] = [
     id: 'announce-1',
     type: 'announcement',
     title: 'Welcome',
-    body: 'Welcome to Sunday Service',
+    body: 'Welcome',
     background: 'gradient-purple',
   },
   {

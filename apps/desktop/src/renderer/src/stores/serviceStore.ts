@@ -156,7 +156,7 @@ export const useServiceStore = create<ServiceState>()(
     (set, get) => ({
       // ── Service lifecycle ──
       serviceActive:    false,
-      serviceTitle:     'Sunday Morning Service',
+      serviceTitle:     'Untitled Production',
       serviceStartedAt: null,
       segments:         DEFAULT_SEGMENTS,
       activeSegmentId:  null,

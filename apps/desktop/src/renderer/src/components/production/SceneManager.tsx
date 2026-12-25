@@ -4,11 +4,11 @@ import { useAppStore } from '../../stores/appStore'
 import { cn } from '../../lib/utils'
 
 const SCENES = [
-  { id: 'pre-service', name: 'Pre-Service', sources: ['Media Loop', 'Lower Third', 'Music'] },
-  { id: 'worship', name: 'Main Worship', sources: ['CAM 1', 'CAM 2', 'Audio Mix'] },
-  { id: 'sermon', name: 'Sermon', sources: ['CAM 1 — Wide', 'Slides', 'Lower Third'] },
-  { id: 'altar-call', name: 'Altar Call', sources: ['CAM 3', 'Music', 'Prayer Overlay'] },
-  { id: 'offering', name: 'Offering', sources: ['Slides', 'Music'] },
+  { id: 'pre-show', name: 'Pre-Show', sources: ['Media Loop', 'Lower Third', 'Music'] },
+  { id: 'opening', name: 'Opening', sources: ['CAM 1', 'CAM 2', 'Audio Mix'] },
+  { id: 'main', name: 'Main Segment', sources: ['CAM 1 — Wide', 'Slides', 'Lower Third'] },
+  { id: 'guest', name: 'Guest / Interview', sources: ['CAM 3', 'Music', 'Lower Third'] },
+  { id: 'break', name: 'Break', sources: ['Slides', 'Music'] },
   { id: 'announcements', name: 'Announcements', sources: ['Slides', 'CAM 1'] },
 ]
 

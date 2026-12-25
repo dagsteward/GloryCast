@@ -14,7 +14,7 @@ interface Message {
 
 const QUICK_ACTIONS = [
   { icon: BookOpen, label: 'Find Scripture', prompt: 'Find scriptures about hope and faith', color: 'text-purple-400' },
-  { icon: FileText, label: 'Sermon Summary', prompt: 'Summarize the sermon transcript', color: 'text-blue-400' },
+  { icon: FileText, label: 'Talk Summary', prompt: 'Summarize the sermon transcript', color: 'text-blue-400' },
   { icon: Sparkles, label: 'Social Post', prompt: 'Create a social media post from today\'s sermon', color: 'text-orange-400' },
   { icon: Zap, label: 'Prayer Points', prompt: 'Extract prayer points from the sermon', color: 'text-emerald-400' },
 ]
@@ -82,7 +82,7 @@ export function AIAssistantPanel() {
           </div>
           <div>
             <div className="text-sm font-semibold text-white/90">GloryCast AI</div>
-            <div className="text-[10px] text-orange-400">Worship Intelligence</div>
+            <div className="text-[10px] text-orange-400">Production Intelligence</div>
           </div>
         </div>
         <button

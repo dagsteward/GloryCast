@@ -9,10 +9,10 @@ import { cn } from '../lib/utils'
 type ContentType = 'devotional' | 'newsletter' | 'social' | 'summary' | 'bible-study' | 'prayer'
 
 const CONTENT_TYPES = [
-  { id: 'devotional' as ContentType, icon: BookOpen, label: 'Devotional', description: 'Daily devotional from sermon', color: 'text-purple-400', bg: 'bg-purple-600/10 border-purple-500/20' },
-  { id: 'newsletter' as ContentType, icon: Newspaper, label: 'Newsletter', description: 'Church newsletter article', color: 'text-blue-400', bg: 'bg-blue-600/10 border-blue-500/20' },
+  { id: 'devotional' as ContentType, icon: BookOpen, label: 'Devotional', description: 'Daily devotional from a talk', color: 'text-purple-400', bg: 'bg-purple-600/10 border-purple-500/20' },
+  { id: 'newsletter' as ContentType, icon: Newspaper, label: 'Newsletter', description: 'Long-form article or email', color: 'text-blue-400', bg: 'bg-blue-600/10 border-blue-500/20' },
   { id: 'social' as ContentType, icon: Instagram, label: 'Social Media', description: 'Instagram, Facebook, X posts', color: 'text-orange-400', bg: 'bg-orange-600/10 border-orange-500/20' },
-  { id: 'summary' as ContentType, icon: FileText, label: 'Sermon Summary', description: 'Key points & outline', color: 'text-emerald-400', bg: 'bg-emerald-600/10 border-emerald-500/20' },
+  { id: 'summary' as ContentType, icon: FileText, label: 'Talk Summary', description: 'Key points & outline', color: 'text-emerald-400', bg: 'bg-emerald-600/10 border-emerald-500/20' },
   { id: 'bible-study' as ContentType, icon: BookOpen, label: 'Bible Study', description: 'Study guide with questions', color: 'text-cyan-400', bg: 'bg-cyan-600/10 border-cyan-500/20' },
   { id: 'prayer' as ContentType, icon: MessageSquare, label: 'Prayer Points', description: 'Intercession & prayer list', color: 'text-yellow-400', bg: 'bg-yellow-600/10 border-yellow-500/20' },
 ]
@@ -138,7 +138,7 @@ export function AiStudioPage() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-[10px] text-white/40 uppercase tracking-widest">
-                  Sermon Transcript
+                  Transcript
                 </label>
                 <div className="flex gap-1">
                   <button className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-white/40 hover:text-white/70 hover:bg-white/[0.04] transition-colors">
@@ -166,7 +166,7 @@ export function AiStudioPage() {
                 onChange={e => setTranscript(e.target.value)}
                 rows={12}
                 className="w-full px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs text-white/65 placeholder:text-white/25 outline-none focus:border-orange-500/40 resize-none transition-colors leading-relaxed"
-                placeholder="Paste sermon transcript here..."
+                placeholder="Paste the transcript of your talk, sermon or episode here..."
               />
             </div>
           </div>

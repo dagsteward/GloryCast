@@ -25,8 +25,8 @@ export interface SlideBackground {
 
 export const BUILTIN_BACKGROUNDS: SlideBackground[] = [
   // Static gradients
-  { id: 'worship', label: 'Worship', kind: 'gradient', className: 'slide-bg-worship' },
-  { id: 'grace',   label: 'Grace',   kind: 'gradient', className: 'slide-bg-grace' },
+  { id: 'worship', label: 'Indigo',  kind: 'gradient', className: 'slide-bg-worship' },
+  { id: 'grace',   label: 'Rose',    kind: 'gradient', className: 'slide-bg-grace' },
   { id: 'fire',    label: 'Fire',    kind: 'gradient', className: 'slide-bg-fire' },
   { id: 'nature',  label: 'Nature',  kind: 'gradient', className: 'slide-bg-nature' },
   { id: 'gold',    label: 'Gold',    kind: 'gradient', className: 'slide-bg-gold' },

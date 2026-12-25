@@ -181,7 +181,7 @@ export const useAppStore = create<AppState>()(
 
         // Schedule
         upcomingService: {
-          title:       'Sunday Morning Service',
+          title:       'Untitled Production',
           date:        (() => {
             const d = new Date()
             d.setDate(d.getDate() + (7 - d.getDay()) % 7 || 7)

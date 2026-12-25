@@ -918,7 +918,7 @@ function BibleSettings() {
 // ─── General settings ─────────────────────────────────────────────────────────
 
 function GeneralSettings() {
-  const [eventName,    setEventName]    = useState('Sunday Morning Service')
+  const [eventName,    setEventName]    = useState('Untitled Production')
   const [venueName,    setVenueName]    = useState('Main Sanctuary')
   const [autoSave,     setAutoSave]     = useState(true)
   const [startOnBoot,  setStartOnBoot]  = useState(false)
@@ -928,7 +928,7 @@ function GeneralSettings() {
       <SectionHeader title="General" description="Event info and application behaviour" />
       <div className="space-y-0">
         <SettingRow label="Event Name" description="Shown on stage display and in reports">
-          <Input value={eventName} onChange={setEventName} placeholder="Sunday Morning Service" />
+          <Input value={eventName} onChange={setEventName} placeholder="e.g. Sunday Service, Episode 14, Launch Webinar" />
         </SettingRow>
         <SettingRow label="Venue Name" description="Location shown on lower thirds">
           <Input value={venueName} onChange={setVenueName} placeholder="Main Sanctuary" />

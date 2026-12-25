@@ -86,7 +86,7 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDef> = {
     name: 'Cinematic Broadcast',
     tagline: 'Powerful broadcast experience',
     description:
-      'Powerful broadcast experience for churches, studios and live productions.',
+      'Powerful broadcast experience for studios, churches and live productions.',
     highlights: [
       'Advanced Switcher',
       'Multi-Camera',
@@ -109,7 +109,7 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDef> = {
     nav: [
       { icon: Clapperboard,      label: 'Production',       path: '/production'   },
       { icon: Library,           label: 'Media Library',    path: '/media'        },
-      { icon: Music4,            label: 'Worship',          path: '/presentation' },
+      { icon: Music4,            label: 'Presentation',     path: '/presentation' },
       { icon: BookOpen,          label: 'Bible',            path: '/bible'        },
       { icon: Sparkles,          label: 'AI Studio',        path: '/ai-studio'    },
       { icon: Users,             label: 'Webinar & Guests', path: '/webinar'      },
@@ -132,7 +132,7 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDef> = {
     name: 'Minimal AI Workspace',
     tagline: 'Simple, clean and AI-powered',
     description:
-      'Simple, clean and AI-powered workspace for pastors and volunteer teams.',
+      'Simple, clean and AI-powered workspace for solo creators and volunteer teams.',
     highlights: [
       'AI Scripture Detection',
       'Smart Suggestions',
@@ -151,7 +151,7 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDef> = {
     ],
     nav: [
       { icon: Home,       label: 'Home',         path: '/home'         },
-      { icon: Music4,     label: 'Worship',      path: '/presentation' },
+      { icon: Music4,     label: 'Presentation', path: '/presentation' },
       { icon: BookOpen,   label: 'Bible',        path: '/bible'        },
       { icon: Sparkles,   label: 'AI Assistant', path: '/ai-studio'    },
       { icon: Library,    label: 'Media',        path: '/media'        },
@@ -171,7 +171,7 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDef> = {
     name: 'Command Center',
     tagline: 'Advanced control for large events',
     description:
-      'Advanced command center for large events, conferences and global ministries.',
+      'Advanced command center for large events, conferences and multi-site organisations.',
     highlights: [
       'Real-time Analytics',
       'Multi-Event Control',

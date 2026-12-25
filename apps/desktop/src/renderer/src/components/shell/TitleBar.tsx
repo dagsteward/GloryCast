@@ -55,7 +55,7 @@ export function TitleBar() {
 
       {/* Center: App title */}
       <div className="absolute left-1/2 -translate-x-1/2 text-[11px] text-white/30 font-medium tracking-wider">
-        Worship · Broadcast · AI
+        Live Production · Streaming · AI
       </div>
 
       {/* Right: Connection + Window controls */}

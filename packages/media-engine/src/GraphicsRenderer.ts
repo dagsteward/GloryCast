@@ -42,11 +42,11 @@ export interface GraphicTheme {
 }
 
 export const GRAPHIC_THEMES: Record<string, GraphicTheme> = {
-  // Worship palettes — the GloryCast house looks.
-  worship:  { accent: '#7c3aed', accentSoft: '#a855f7', panel: 'rgba(10,10,18,0.86)',  text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+  // House looks.
+  amethyst: { accent: '#7c3aed', accentSoft: '#a855f7', panel: 'rgba(10,10,18,0.86)',  text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
   dawn:     { accent: '#f97316', accentSoft: '#fb923c', panel: 'rgba(18,10,6,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
   still:    { accent: '#0d9488', accentSoft: '#2dd4bf', panel: 'rgba(5,16,16,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
-  grace:    { accent: '#db2777', accentSoft: '#f472b6', panel: 'rgba(20,6,14,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
+  rose:     { accent: '#db2777', accentSoft: '#f472b6', panel: 'rgba(20,6,14,0.86)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.72)' },
 
   // Broadcast palettes — the register news and sport graphics use.
   news:     { accent: '#dc2626', accentSoft: '#f87171', panel: 'rgba(8,12,24,0.90)',   text: '#ffffff', textMuted: 'rgba(255,255,255,0.70)' },
@@ -107,7 +107,7 @@ export interface GraphicDef {
   offsetX?: number
   offsetY?: number
 
-  /** Theme key from GRAPHIC_THEMES. Unknown keys fall back to worship. */
+  /** Theme key from GRAPHIC_THEMES. Unknown keys fall back to amethyst. */
   theme?: string
   /** Shape. Defaults to 'panel'. */
   style?: GraphicStyle
@@ -270,7 +270,7 @@ export class GraphicsRenderer {
       ctx.translate((this.def.offsetX ?? 0) * W, (this.def.offsetY ?? 0) * this.frameH)
     }
 
-    const theme = GRAPHIC_THEMES[this.def.theme ?? 'worship'] ?? GRAPHIC_THEMES.worship
+    const theme = GRAPHIC_THEMES[this.def.theme ?? 'amethyst'] ?? GRAPHIC_THEMES.amethyst
     switch (this.def.kind) {
       case 'lower-third': this.drawLowerThird(this.def, theme, reveal); break
       case 'ticker':      this.drawTicker(this.def, theme, reveal, dt); break
