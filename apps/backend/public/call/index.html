@@ -31,7 +31,23 @@
 
   /* ── Video fills the screen, as a call does ── */
   .stage { position: absolute; inset: 0; background: #0f1218; overflow: hidden; }
-  .stage video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  /* Mirrored for the front lens only: a self view should behave like a
+     mirror, but the rear camera is pointed at the world, and flipping that
+     makes any writing in shot read backwards. */
+  .stage video { width: 100%; height: 100%; object-fit: cover; display: block;
+                 transform: scaleX(-1); }
+  .stage.rear video { transform: none; }
+
+  .flip {
+    position: absolute; top: 14px; right: 14px; z-index: 4;
+    width: 42px; height: 42px; border-radius: 50%; border: 0; cursor: pointer;
+    display: none; place-items: center; color: #fff;
+    background: rgba(12,16,24,.52);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  .flip.show { display: grid; }
+  .flip:active { transform: scale(.93); }
+  .flip svg { width: 20px; height: 20px; }
   .stage.off video { opacity: 0; }
   .camoff {
     position: absolute; inset: 0; display: none;
@@ -67,7 +83,33 @@
     border-radius: 24px 24px 28px 28px; padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
     box-shadow: 0 -12px 40px -20px rgba(10,14,25,.45);
   }
-  .grab { width: 38px; height: 4px; border-radius: 99px; background: #cdd2dc; margin: 0 auto 14px; }
+  .grab { width: 38px; height: 4px; border-radius: 99px; background: #cdd2dc; margin: 0 auto 14px;
+          cursor: pointer; }
+  /* Collapsed, the sheet gets out of the way so the guest can see the whole
+     frame they are about to be seen in -- the thing a mirror is for. */
+  .sheet { transition: transform .26s cubic-bezier(.32,.72,0,1); }
+  .sheet.min { transform: translateY(calc(100% - 92px)); }
+  .sheet.min .body { opacity: 0; pointer-events: none; }
+  .body { transition: opacity .18s; }
+  .peek { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          margin-bottom: 14px; }
+  .peek h1 { margin: 0; }
+  .eye { border: 0; background: #f0f1f6; color: var(--mut); font-size: 12.5px;
+         font-weight: 700; padding: 8px 13px; border-radius: 99px; cursor: pointer;
+         display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .eye svg { width: 15px; height: 15px; }
+
+  /* Mic level: the only way to know the microphone works before going live. */
+  .level { display: flex; align-items: center; gap: 3px; height: 18px; margin-top: 8px; }
+  .level i { flex: 1; height: 5px; border-radius: 99px; background: #dfe2ea;
+             transition: background .08s, height .08s; }
+  .level i.lit { background: rgb(var(--ac)); height: 10px; }
+  .level i.hot { background: #ff8b3d; }
+  .level i.clip { background: #ff3b4e; }
+  .levrow { display: flex; align-items: center; gap: 9px; margin-top: 10px; }
+  .levrow span { font-size: 11px; color: var(--mut); font-weight: 700;
+                 letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+  .levrow .level { flex: 1; margin: 0; }
   h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -.015em; }
   .sub { margin: 0 0 16px; color: var(--mut); font-size: 13.5px; }
 
@@ -130,6 +172,14 @@
       <span id="camnote">Camera off</span>
     </div>
   </div>
+  <button class="flip" id="flip" type="button" title="Switch camera">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 7h3.5l1.6-2.2A1 1 0 0 1 8.9 4h6.2a1 1 0 0 1 .8.4L17.5 7H21a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/>
+      <path d="M9.5 13.5a2.5 2.5 0 0 1 4.3-1.7M14.5 13.5a2.5 2.5 0 0 1-4.3 1.7"/>
+      <path d="M13.8 10.6h1.9v-1.9M10.2 16.4H8.3v1.9"/>
+    </svg>
+  </button>
   <div class="tophaze"></div>
   <div class="scrim"></div>
 
@@ -153,19 +203,32 @@
 
   <!-- Pre-join -->
   <div id="sheet" class="sheet">
-    <div class="grab"></div>
-    <h1>Join the call</h1>
-    <p class="sub">You will appear in the live production. Nothing to install.</p>
+    <div class="grab" id="grab"></div>
+    <div class="peek">
+      <h1>Join the call</h1>
+      <button class="eye" id="eye" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        Preview
+      </button>
+    </div>
+    <div class="body" id="body">
+    <p class="sub">See how you look and sound before anyone does.</p>
     <label for="name">Your name — shown on screen</label>
     <input id="name" maxlength="48" placeholder="e.g. Amina Okafor" autocomplete="name" />
     <div class="pair">
       <div><label for="cam">Camera</label><select id="cam"></select></div>
       <div><label for="mic">Microphone</label><select id="mic"></select></div>
     </div>
+    <div class="levrow">
+      <span>Mic</span>
+      <div class="level" id="level"></div>
+    </div>
     <button class="join" id="join" disabled>Allow camera to continue</button>
     <div id="msg"></div>
     <p class="note">Use headphones if you can — it stops your own audio feeding
       back into the programme.</p>
+    </div>
   </div>
 </div>
 
@@ -176,6 +239,60 @@ const msg = (t, c = 'err') => { $('msg').innerHTML = t ? `<div class="msg ${c}">
 
 let stream = null, lk = null, lkRoom = null;
 $('stage').classList.add('off');
+
+// ── Mic meter ──────────────────────────────────────────────────────────────
+// Reading the level is the only way a guest can tell their microphone works
+// before they are live, which is exactly the wrong moment to find out.
+const BARS = 14;
+for (let i = 0; i < BARS; i++) $('level').appendChild(document.createElement('i'));
+let ac = null, analyser = null, meterRaf = 0;
+
+function startMeter(s) {
+  stopMeter();
+  const track = s.getAudioTracks()[0];
+  if (!track) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = ac.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0.6;
+  ac.createMediaStreamSource(s).connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  const bars = [...$('level').children];
+
+  const tick = () => {
+    analyser.getFloatTimeDomainData(buf);
+    let peak = 0;
+    for (const v of buf) { const a = Math.abs(v); if (a > peak) peak = a; }
+    // dBFS, floored where a quiet room sits, so the meter answers "is my
+    // voice getting through" rather than drawing room noise.
+    const db = 20 * Math.log10(peak || 1e-6);
+    const lit = Math.round(((Math.max(-54, Math.min(0, db)) + 54) / 54) * BARS);
+    bars.forEach((b, i) => {
+      b.className = i < lit
+        ? (i >= BARS - 1 ? 'lit clip' : i >= BARS - 3 ? 'lit hot' : 'lit')
+        : '';
+    });
+    meterRaf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function stopMeter() {
+  cancelAnimationFrame(meterRaf); meterRaf = 0;
+  analyser = null;
+  ac?.close().catch(() => {}); ac = null;
+  [...$('level').children].forEach(b => { b.className = ''; });
+}
+
+// ── Preview: get the sheet out of the way ──────────────────────────────────
+const togglePreview = () => {
+  const min = $('sheet').classList.toggle('min');
+  $('eye').innerHTML = min
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg> Back`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg> Preview`;
+};
+$('eye').onclick = togglePreview;
+$('grab').onclick = togglePreview;
 
 $('name').addEventListener('input', e => {
   const v = e.target.value.trim();
@@ -199,30 +316,80 @@ async function listDevices() {
   }
 }
 
+// Which lens. A phone has two and no useful labels for them, so the flip
+// asks by facing rather than by id; picking from the list sets it back to
+// an explicit device.
+let facing = 'user';
+let useFacing = false;
+
 async function preview() {
   try {
     stream?.getTracks().forEach(t => t.stop());
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: $('cam').value || undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: useFacing
+        ? { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { deviceId: $('cam').value || undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
       // Left on: a guest is usually on a laptop in a room, and without these
       // the programme picks up their own speakers as an echo.
       audio: { deviceId: $('mic').value || undefined, echoCancellation: true, noiseSuppression: true },
     });
     $('self').srcObject = stream;
     $('stage').classList.remove('off');
+    $('stage').classList.toggle('rear', useFacing && facing === 'environment');
+    startMeter(stream);
     await listDevices();
+    // Only offer the flip where there is something to flip to.
+    const cams = (await navigator.mediaDevices.enumerateDevices())
+      .filter(d => d.kind === 'videoinput').length;
+    $('flip').classList.toggle('show', cams > 1);
+    syncCamSelect();
     $('join').disabled = false;
     $('join').textContent = 'Join the call';
     msg('');
   } catch (e) {
     $('stage').classList.add('off');
+    stopMeter();
     msg(e.name === 'NotAllowedError'
       ? 'Camera and microphone are blocked. Allow them in your browser’s address bar, then reload.'
       : `Could not open your camera: ${e.message}`);
   }
 }
-$('cam').onchange = preview;
+$('cam').onchange = () => { useFacing = false; preview(); };
 $('mic').onchange = preview;
+
+// After a flip the list still named the old lens, which is the one thing a
+// device picker must never do.
+function syncCamSelect() {
+  const id = stream?.getVideoTracks()[0]?.getSettings?.().deviceId;
+  if (id && [...$('cam').options].some(o => o.value === id)) $('cam').value = id;
+}
+
+// ── Switch camera, before and during the call ──────────────────────────────
+$('flip').onclick = async () => {
+  facing = facing === 'user' ? 'environment' : 'user';
+  useFacing = true;
+  if (!lkRoom) { await preview(); return; }
+  // In the call the track is LiveKit's, so republish rather than swapping
+  // the element's source -- otherwise the picture changes here and the
+  // programme keeps the old lens.
+  try {
+    const next = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    const track = next.getVideoTracks()[0];
+    const pub = lkRoom.localParticipant.getTrackPublication(lk.Track.Source.Camera);
+    if (pub?.track) await lkRoom.localParticipant.unpublishTrack(pub.track, true);
+    await lkRoom.localParticipant.publishTrack(track, { source: lk.Track.Source.Camera });
+    stream?.getVideoTracks().forEach(t => t.stop());
+    stream = new MediaStream([track, ...(stream?.getAudioTracks() ?? [])]);
+    $('self').srcObject = stream;
+    $('stage').classList.toggle('rear', facing === 'environment');
+    syncCamSelect();
+  } catch (e) {
+    // A failed switch must not leave the guest off air.
+    $('cap').textContent = 'Could not switch camera';
+  }
+};
 
 $('join').onclick = async () => {
   const name = $('name').value.trim();
@@ -245,11 +412,13 @@ $('join').onclick = async () => {
     await lkRoom.connect(url, token);
     await lkRoom.localParticipant.enableCameraAndMicrophone();
 
+    stopMeter();
     $('sheet').hidden = true; $('hud').hidden = false; $('bar').hidden = false;
     $('who').textContent = name;
 
     lkRoom.on(lk.RoomEvent.Disconnected, () => {
-      $('hud').hidden = true; $('bar').hidden = true; $('sheet').hidden = false;
+      $('hud').hidden = true; $('bar').hidden = true;
+      $('sheet').hidden = false; $('sheet').classList.remove('min');
       $('join').disabled = false; $('join').textContent = 'Re-join the call';
       msg('You left the call.', 'ok');
     });
