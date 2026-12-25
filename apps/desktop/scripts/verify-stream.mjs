@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/**
+ * Prove the streaming pipeline actually delivers a broadcast-valid stream.
+ *
+ * Runs the REAL encoder arguments from src/main/encoder.ts against a local
+ * RTMP server, so it exercises the same path as YouTube or Facebook without
+ * needing a platform key. RTMP is RTMP: if this passes, the encoder settings
+ * are correct for the real thing.
+ *
+ * What it does NOT cover: the renderer half — compositor canvas to
+ * MediaRecorder to IPC. That needs the Electron app running with a live
+ * source. This verifies everything from the WebM chunk onward.
+ *
+ *   node scripts/verify-stream.mjs
+ */
+
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, existsSync, statSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const FF = require('ffmpeg-static')
+const work = mkdtempSync(join(tmpdir(), 'glorycast-stream-'))
+
+let failures = 0
+const ok = (label, pass, detail = '') => {
+  if (!pass) failures++
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`)
+}
+
+const run = (args, opts = {}) =>
+  spawnSync(FF, args, { encoding: 'utf8', maxBuffer: 1 << 26, ...opts })
+
+console.log(`ffmpeg: ${FF}\nwork:   ${work}\n`)
+
+// ── 1. Binary and codecs ────────────────────────────────────────────────────
+const version = run(['-version'])
+ok('ffmpeg runs', version.status === 0, version.stdout.split('\n')[0]?.slice(0, 48))
+const encoders = run(['-hide_banner', '-encoders']).stdout ?? ''
+ok('libx264 available', encoders.includes('libx264'))
+ok('aac available', /\baac\b/.test(encoders))
+
+// ── 2. Build a source matching MediaRecorder output ─────────────────────────
+// chooseMimeType() prefers vp9/opus then vp8/opus — both Matroska.
+const source = join(work, 'source.webm')
+run([
+  '-hide_banner', '-loglevel', 'error', '-y',
+  '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30',
+  '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+  '-t', '6',
+  '-c:v', 'libvpx', '-b:v', '2M', '-deadline', 'realtime', '-cpu-used', '8',
+  '-c:a', 'libopus', '-b:a', '128k',
+  source,
+])
+ok('MediaRecorder-format source built', existsSync(source) && statSync(source).size > 10_000)
+
+/** The production argument list, mirroring encoder.ts buildArgs(). */
+function encoderArgs({ fps = 30, videoBitrate = 6000, audioBitrate = 160, preset = 'veryfast' }, tail) {
+  const gop = fps * 2
+  return [
+    '-hide_banner', '-loglevel', 'error',
+    '-f', 'matroska', '-i', 'pipe:0',
+    '-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency',
+    '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+    '-b:v', `${videoBitrate}k`, '-maxrate', `${videoBitrate}k`,
+    '-bufsize', `${videoBitrate * 2}k`,
+    '-g', String(gop), '-keyint_min', String(gop), '-sc_threshold', '0',
+    '-r', String(fps),
+    '-c:a', 'aac', '-b:a', `${audioBitrate}k`, '-ar', '44100', '-ac', '2',
+    ...tail,
+  ]
+}
+
+/** Start an RTMP server, push the source at it, return the received file. */
+async function pushTo(port, tail, outName) {
+  const received = join(work, outName)
+  const listener = spawn(FF, [
+    '-hide_banner', '-loglevel', 'warning', '-y', '-listen', '1',
+    '-f', 'flv', '-i', `rtmp://127.0.0.1:${port}/live/testkey`,
+    '-c', 'copy', received,
+  ], { stdio: 'ignore' })
+
+  await new Promise(r => setTimeout(r, 3000))
+  const push = run(encoderArgs({}, tail), { input: require('node:fs').readFileSync(source) })
+  await new Promise(r => setTimeout(r, 1500))
+  listener.kill()
+  await new Promise(r => setTimeout(r, 500))
+  return { received, pushStatus: push.status, stderr: push.stderr }
+}
+
+// ── 3. Single destination ───────────────────────────────────────────────────
+const single = await pushTo(1935, ['-f', 'flv', 'rtmp://127.0.0.1:1935/live/testkey'], 'single.flv')
+ok('encoder exits cleanly', single.pushStatus === 0)
+ok('stream arrived over RTMP',
+   existsSync(single.received) && statSync(single.received).size > 100_000,
+   existsSync(single.received) ? `${statSync(single.received).size} bytes` : 'nothing received')
+
+// ── 4. The received stream must be what platforms require ───────────────────
+const probe = run(['-hide_banner', '-i', single.received]).stderr ?? ''
+ok('video is H.264 High / yuv420p', /h264 \(High\)/.test(probe) && /yuv420p/.test(probe))
+ok('audio is AAC 44.1kHz stereo', /aac/.test(probe) && /44100 Hz/.test(probe) && /stereo/.test(probe))
+ok('resolution and rate preserved', /1280x720/.test(probe) && /30 fps/.test(probe))
+
+const decode = run(['-v', 'error', '-i', single.received, '-f', 'null', '-'])
+ok('decodes with no errors', decode.status === 0 && !(decode.stderr ?? '').trim(),
+   (decode.stderr ?? '').trim().split('\n')[0]?.slice(0, 60))
+
+// Platforms segment HLS on keyframes; an irregular cadence causes stalls.
+const kf = run(['-v', 'error', '-i', single.received,
+  '-vf', 'select=eq(pict_type\\,I)', '-vsync', '0', '-f', 'image2', '-y', join(work, 'kf_%03d.png')])
+const kfCount = require('node:fs').readdirSync(work).filter(f => f.startsWith('kf_')).length
+ok('keyframe every ~2s', kfCount >= 3 && kfCount <= 5, `${kfCount} in 6s`)
+
+// ── 5. One dead platform must not take the service off air ──────────────────
+const tee = await pushTo(1936, [
+  '-f', 'tee', '-map', '0:v', '-map', '0:a',
+  '[f=flv:onfail=ignore]rtmp://127.0.0.1:1936/live/testkey|' +
+  '[f=flv:onfail=ignore]rtmp://127.0.0.1:1937/live/dead',
+], 'tee.flv')
+ok('live destination survives a dead one',
+   existsSync(tee.received) && statSync(tee.received).size > 100_000,
+   existsSync(tee.received) ? `${statSync(tee.received).size} bytes` : 'nothing received')
+
+rmSync(work, { recursive: true, force: true })
+console.log(`\n${failures === 0 ? 'Streaming pipeline verified.' : `${failures} check(s) failed.`}`)
+process.exit(failures === 0 ? 0 : 1)

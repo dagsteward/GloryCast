@@ -427,7 +427,11 @@
       "Bash(awk '{print $5, $9}')",
       "Bash(node scripts/build-strongs.mjs /tmp/sg.js /tmp/sh.js)",
       "Bash(awk '{print \"size:\", $5}')",
-      "Bash(rm -f /tmp/sg.js /tmp/sh.js)"
+      "Bash(rm -f /tmp/sg.js /tmp/sh.js)",
+      "Bash(npm audit *)",
+      "Bash(node -e \"let d='';process.stdin.on\\('data',c=>d+=c\\);process.stdin.on\\('end',\\(\\)=>{try{const r=JSON.parse\\(d\\);for\\(const [name,v] of Object.entries\\(r.vulnerabilities||{}\\)\\){console.log\\(name, v.severity, v.range, \\(v.via||[]\\).map\\(x=>typeof x==='string'?x:x.title\\).join\\('; '\\)\\)}}catch\\(e\\){console.log\\('parse fail'\\);console.log\\(d.slice\\(0,1000\\)\\)}}\\)\")",
+      "Bash(curl -s \"https://theyvedltd.vercel.app/_next/static/css/\" -o /dev/null -w \"%{http_code}\")",
+      "Bash(xargs -I{} curl -s \"https://theyvedltd.vercel.app/{}\")"
     ]
   }
 }

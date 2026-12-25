@@ -4,46 +4,67 @@
     {
       "name": "GloryCast UI",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:renderer"],
+      "runtimeArgs": [
+        "run",
+        "dev:renderer"
+      ],
       "port": 5173,
       "cwd": "apps/desktop"
     },
     {
       "name": "signaturedna-ai",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5174,
       "cwd": "D:\\PROJECTS\\Signature AI\\app"
     },
     {
       "name": "genematch-web",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "cd /d D:\\PROJECTS\\GeneMatchAI\\app && flutter run -d web-server --web-port 5317"],
+      "runtimeArgs": [
+        "/c",
+        "cd /d D:\\PROJECTS\\GeneMatchAI\\app && flutter run -d web-server --web-port 5317"
+      ],
       "port": 5317
-    },
-    {
-      "name": "churchflow-web",
-      "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "cd /d D:\\PROJECTS\\ChurchFlow\\apps\\web && npm run dev"],
-      "port": 5273
-    },
-    {
-      "name": "churchflow-mobile",
-      "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "cd /d D:\\PROJECTS\\ChurchFlow\\apps\\mobile && npx expo start --web --port 5279"],
-      "port": 5279
-    },
-    {
-      "name": "churchflow-api",
-      "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "cd /d D:\\PROJECTS\\ChurchFlow\\apps\\api && npm run dev"],
-      "port": 3101
     },
     {
       "name": "theyvedltd",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "cd /d D:\\PROJECTS\\theyvedltd && npm run dev"],
+      "runtimeArgs": [
+        "/c",
+        "cd /d D:\\PROJECTS\\theyvedltd && npm run dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "theyved-tech",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d D:\\PROJECTS\\theyved-tech && npm run dev"
+      ],
+      "port": 3002
+    },
+    {
+      "name": "esgflow",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d D:\\PROJECTS\\ESG Project && npm run dev"
+      ],
+      "port": 5180
+    },
+    {
+      "name": "theyved-wp",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d D:\\PROJECTS\\theyved-group-wp\\preview && npx --no-install wp-playground-cli server --port=9400 --login --mount-dir D:\\PROJECTS\\theyved-group-wp\\theyved-group /wordpress/wp-content/themes/theyved-group --blueprint=D:\\PROJECTS\\theyved-group-wp\\preview\\blueprint.json"
+      ],
+      "port": 9400
     }
   ]
 }

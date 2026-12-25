@@ -16,7 +16,8 @@
     "electron": "electron .",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
-    "type-check": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
+    "type-check": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "verify:stream": "node scripts/verify-stream.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
