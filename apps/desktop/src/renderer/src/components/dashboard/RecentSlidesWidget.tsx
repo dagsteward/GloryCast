@@ -6,7 +6,7 @@ const RECENT_SLIDES = [
   { title: 'Amazing Grace — V1', type: 'song', time: '10:18 AM', active: false },
   { title: 'John 3:16', type: 'scripture', time: '10:12 AM', active: false },
   { title: 'Welcome Slide', type: 'announcement', time: '9:45 AM', active: false },
-  { title: 'Offering', type: 'announcement', time: '9:30 AM', active: false },
+  { title: 'Announcements', type: 'announcement', time: '9:30 AM', active: false },
 ]
 
 const TYPE_COLORS: Record<string, string> = {

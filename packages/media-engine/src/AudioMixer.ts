@@ -21,13 +21,39 @@ export interface ChannelState {
   soloed: boolean
   /** True when the channel's source actually carries audio. */
   hasSignal: boolean
+  /** Stereo position, -1 (hard left) .. 1 (hard right). */
+  pan: number
+  /** Lip-sync delay in milliseconds, 0..1000. */
+  delayMs: number
+  /**
+   * Follow video: the channel is heard only while its source is on
+   * programme, and silent otherwise.
+   *
+   * This is the setting that stops a camera's open microphone leaking the
+   * gallery, a side conversation or a backing track into the mix the whole
+   * time it is merely in preview. Off by default — a desk feed or a lapel
+   * mic is not tied to a camera and should stay up whatever is on screen.
+   */
+  followVideo: boolean
+  /**
+   * Three-band EQ in dB, -12..12.
+   *
+   * Chosen over a parametric EQ deliberately: a volunteer at a church desk
+   * needs "less boom, more clarity", not frequency and Q controls. The bands
+   * are fixed at the points that matter for spoken word — low shelf tames
+   * handling noise and room rumble, mid is presence, high shelf is air.
+   */
+  eq: { low: number; mid: number; high: number }
 }
 
 /** Instantaneous level readings for one channel, in dBFS. */
 export interface ChannelLevels {
-  /** RMS level — what a VU meter shows. -Infinity when silent. */
+  /**
+   * RMS level in dBFS, floored at MIN_DB (-60). NOT a linear 0..1 amplitude:
+   * silence reads -60 and full scale reads 0.
+   */
   rms: number
-  /** Sample peak since the last read. */
+  /** Sample peak since the last read, in dBFS. Same scale as `rms`. */
   peak: number
   /** True if any sample hit full scale since the last read. */
   clipped: boolean
@@ -45,6 +71,11 @@ class Channel {
   readonly source: MediaStreamAudioSourceNode
   readonly gainNode: GainNode
   readonly analyser: AnalyserNode
+  readonly low: BiquadFilterNode
+  readonly mid: BiquadFilterNode
+  readonly high: BiquadFilterNode
+  readonly panner: StereoPannerNode
+  readonly delay: DelayNode
 
   // Explicit ArrayBuffer backing: getFloatTimeDomainData rejects a
   // SharedArrayBuffer-backed view, which is what the bare Float32Array type
@@ -68,8 +99,59 @@ class Channel {
 
     this.buffer = new Float32Array(this.analyser.fftSize)
 
-    this.source.connect(this.gainNode)
+    // EQ band frequencies chosen for spoken word on a church desk:
+    // 120Hz shelf for rumble and plosives, 2.5kHz for intelligibility,
+    // 8kHz shelf for air without pushing sibilance.
+    this.low = context.createBiquadFilter()
+    this.low.type = 'lowshelf'
+    this.low.frequency.value = 120
+
+    this.mid = context.createBiquadFilter()
+    this.mid.type = 'peaking'
+    this.mid.frequency.value = 2500
+    this.mid.Q.value = 0.9
+
+    this.high = context.createBiquadFilter()
+    this.high.type = 'highshelf'
+    this.high.frequency.value = 8000
+
+    this.panner = context.createStereoPanner()
+
+    // Per-channel delay, for lip-sync. A camera down an SDI or NDI path
+    // arrives later than the desk feed taken straight off the stage, and
+    // without this the preacher's voice runs ahead of their mouth. The
+    // maximum is generous: a long encode chain can be most of a second.
+    this.delay = context.createDelay(1.0)
+
+    // EQ sits BEFORE the fader so a gain change does not alter the tonal
+    // balance, and the meter reads post-fader — what actually reaches the bus.
+    this.source.connect(this.low)
+    this.low.connect(this.mid)
+    this.mid.connect(this.high)
+    this.high.connect(this.panner)
+    // Delay sits after the tone shaping and before the fader, so holding a
+    // channel back does not change how it sounds or what the meter reads.
+    this.panner.connect(this.delay)
+    this.delay.connect(this.gainNode)
     this.gainNode.connect(this.analyser)
+  }
+
+  /**
+   * Ramped: jumping a delay line resamples it and clicks, which on air is
+   * worse than the sync error being corrected.
+   */
+  applyDelay(context: AudioContext): void {
+    this.delay.delayTime.setTargetAtTime(
+      Math.max(0, Math.min(1, this.state.delayMs / 1000)), context.currentTime, 0.03)
+  }
+
+  /** Ramped, like gain — a stepped filter change is audible on air. */
+  applyEq(context: AudioContext): void {
+    const t = context.currentTime
+    this.low.gain.setTargetAtTime(this.state.eq.low, t, 0.02)
+    this.mid.gain.setTargetAtTime(this.state.eq.mid, t, 0.02)
+    this.high.gain.setTargetAtTime(this.state.eq.high, t, 0.02)
+    this.panner.pan.setTargetAtTime(this.state.pan, t, 0.02)
   }
 
   /**
@@ -77,8 +159,11 @@ class Channel {
    * Ramped rather than stepped — an abrupt gain change is an audible click on
    * air.
    */
-  applyGain(context: AudioContext, anySoloed: boolean): void {
-    const audible = !this.state.muted && (!anySoloed || this.state.soloed)
+  applyGain(context: AudioContext, anySoloed: boolean, onProgram?: boolean): void {
+    // Solo wins over follow: soloing a channel is an explicit instruction to
+    // hear it now, and it would be useless if the feature silenced it again.
+    const followed = !this.state.followVideo || onProgram === true || this.state.soloed
+    const audible = !this.state.muted && followed && (!anySoloed || this.state.soloed)
     const target = audible ? this.state.gain : 0
     this.gainNode.gain.setTargetAtTime(target, context.currentTime, 0.015)
   }
@@ -115,10 +200,25 @@ class Channel {
   }
 
   disconnect(): void {
-    try { this.source.disconnect() } catch { /* already torn down */ }
-    try { this.gainNode.disconnect() } catch { /* already torn down */ }
-    try { this.analyser.disconnect() } catch { /* already torn down */ }
+    // Every node in the chain, or removing a channel leaks the EQ and panner
+    // and the AudioContext keeps them alive for the life of the app.
+    for (const node of [this.source, this.low, this.mid, this.high, this.panner, this.gainNode, this.analyser]) {
+      try { node.disconnect() } catch { /* already torn down */ }
+    }
   }
+}
+
+/**
+ * A return feed for one guest: the desk, minus that guest.
+ *
+ * It carries its own limiter for the same reason the master does -- a guest
+ * on a laptop has no desk to catch a hot moment, and clipping in their ear
+ * is worse than it is on the stream, because they cannot turn it down.
+ */
+interface MixMinusBus {
+  gain: GainNode
+  limiter: DynamicsCompressorNode
+  destination: MediaStreamAudioDestinationNode
 }
 
 export class AudioMixer {
@@ -127,8 +227,23 @@ export class AudioMixer {
   private limiter: DynamicsCompressorNode
   private masterAnalyser: AnalyserNode
   private destination: MediaStreamAudioDestinationNode
+  /** Which source is on programme, for channels that follow video. */
+  private programSource: string | null = null
 
   private readonly channels = new Map<string, Channel>()
+  /**
+   * One return bus per remote guest: everything on the desk EXCEPT that
+   * guest's own channel.
+   *
+   * A guest cannot be sent the programme mix. Their own voice is inside it,
+   * delayed by the round trip, and hearing yourself a quarter-second late
+   * makes it impossible to speak -- it is the single thing that makes a
+   * call unusable. So each guest gets a bus of their own, built by summing
+   * every channel but theirs. Built additively rather than by subtracting
+   * their channel back out: phase cancellation only works if both paths are
+   * sample-identical, which they are not once a fader or EQ moves.
+   */
+  private readonly busses = new Map<string, MixMinusBus>()
   private readonly masterBuffer: Float32Array<ArrayBuffer>
   private masterPeakHold = 0
   private masterClipped = false
@@ -204,9 +319,18 @@ export class AudioMixer {
 
     const channel = new Channel(this.context, stream, {
       id, label, gain: 1, muted: false, soloed: false, hasSignal: true,
+      pan: 0, eq: { low: 0, mid: 0, high: 0 }, followVideo: false,
+      delayMs: 0,
     })
     channel.gainNode.connect(this.master)
     this.channels.set(id, channel)
+
+    // Every existing guest should hear this new channel -- except the guest
+    // it belongs to, if this channel IS a guest.
+    for (const [guestId, bus] of this.busses) {
+      if (guestId !== id) channel.gainNode.connect(bus.gain)
+    }
+
     this.refreshGains()
     return true
   }
@@ -214,9 +338,61 @@ export class AudioMixer {
   removeChannel(id: string): void {
     const channel = this.channels.get(id)
     if (!channel) return
+    // disconnect() drops every destination at once, the busses included.
     channel.disconnect()
     this.channels.delete(id)
     this.refreshGains()
+  }
+
+  // ── Mix-minus return busses ───────────────────────────────────────────────
+
+  /**
+   * Open a return feed for `guestChannelId` and hand back the stream to send
+   * them. Safe to call for a guest with no channel of their own yet: the
+   * wiring in addChannel keeps them out of their own bus when it arrives.
+   */
+  openReturn(guestChannelId: string): MediaStream {
+    this.closeReturn(guestChannelId)
+
+    const gain = this.context.createGain()
+    const limiter = this.context.createDynamicsCompressor()
+    limiter.threshold.value = -1.5
+    limiter.knee.value = 0
+    limiter.ratio.value = 20
+    limiter.attack.value = 0.003
+    limiter.release.value = 0.12
+    const destination = this.context.createMediaStreamDestination()
+
+    gain.connect(limiter)
+    limiter.connect(destination)
+
+    for (const [id, channel] of this.channels) {
+      if (id !== guestChannelId) channel.gainNode.connect(gain)
+    }
+
+    this.busses.set(guestChannelId, { gain, limiter, destination })
+    return destination.stream
+  }
+
+  closeReturn(guestChannelId: string): void {
+    const bus = this.busses.get(guestChannelId)
+    if (!bus) return
+    // Drop the feeds first, or the orphaned bus keeps pulling on every
+    // channel that still points at it.
+    for (const [id, channel] of this.channels) {
+      if (id !== guestChannelId) {
+        try { channel.gainNode.disconnect(bus.gain) } catch { /* never connected */ }
+      }
+    }
+    for (const node of [bus.gain, bus.limiter]) {
+      try { node.disconnect() } catch { /* already torn down */ }
+    }
+    this.busses.delete(guestChannelId)
+  }
+
+  /** Which guests currently have a return feed open. */
+  get returns(): string[] {
+    return [...this.busses.keys()]
   }
 
   hasChannel(id: string): boolean {
@@ -234,10 +410,64 @@ export class AudioMixer {
     this.refreshGains()
   }
 
+  /** Stereo position, clamped to -1..1. */
+  setPan(id: string, pan: number): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.pan = Math.max(-1, Math.min(1, pan))
+    channel.applyEq(this.context)
+  }
+
+  /** Set one EQ band in dB, clamped to -12..12. */
+  setEq(id: string, band: 'low' | 'mid' | 'high', db: number): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.eq[band] = Math.max(-12, Math.min(12, db))
+    channel.applyEq(this.context)
+  }
+
+  /** Flatten EQ and centre pan — the "start again" a desk always needs. */
+  resetChannel(id: string): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.pan = 0
+    channel.state.eq = { low: 0, mid: 0, high: 0 }
+    channel.applyEq(this.context)
+  }
+
   setMuted(id: string, muted: boolean): void {
     const channel = this.channels.get(id)
     if (!channel) return
     channel.state.muted = muted
+    this.refreshGains()
+  }
+
+  /** Make a channel follow programme, or stop following. */
+  /** Hold a channel back to match a late picture. */
+  setDelay(id: string, ms: number): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.delayMs = Math.max(0, Math.min(1000, ms))
+    channel.applyDelay(this.context)
+  }
+
+  setFollowVideo(id: string, follow: boolean): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    channel.state.followVideo = follow
+    this.refreshGains()
+  }
+
+  /**
+   * Tell the mixer which source is on programme.
+   *
+   * Call it on every take. Channels that follow video are faded rather than
+   * switched, by the same ramp as any other gain change — a hard cut in the
+   * audio on every camera change is audible as a click.
+   */
+  setProgramSource(sourceId: string | null): void {
+    if (this.programSource === sourceId) return
+    this.programSource = sourceId
     this.refreshGains()
   }
 
@@ -257,7 +487,7 @@ export class AudioMixer {
   private refreshGains(): void {
     const anySoloed = [...this.channels.values()].some(c => c.state.soloed)
     for (const channel of this.channels.values()) {
-      channel.applyGain(this.context, anySoloed)
+      channel.applyGain(this.context, anySoloed, channel.state.id === this.programSource)
     }
   }
 

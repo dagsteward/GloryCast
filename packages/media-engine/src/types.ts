@@ -74,6 +74,8 @@ export interface Layer {
    * Used for picture-in-picture boxes and lower-third plates.
    */
   cornerRadius: number
+  /** Blur radius in UV units; 0 = sharp. Used by a blur-fill backdrop. */
+  blur: number
   /** Horizontal mirror — essential for presenter-facing camera confidence feeds. */
   flipH: boolean
 }
@@ -88,6 +90,7 @@ export function createLayer(id: string, sourceId: string, patch: Partial<Layer> 
     visible: true,
     color: { ...NEUTRAL_COLOR },
     cornerRadius: 0,
+    blur: 0,
     flipH: false,
     ...patch,
   }

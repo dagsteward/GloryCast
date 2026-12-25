@@ -16,6 +16,9 @@ export function getAudioMixer(): AudioMixer | null {
   if (_mixer) return _mixer
   try {
     _mixer = new AudioMixer()
+    // Same debug hook the compositor has: lets the desk be exercised against
+    // the real graph in dev, which is how the delay line was verified.
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__gcAudioMixer = _mixer
   } catch (err) {
     console.error('[AudioMixer] unavailable:', err)
     _mixer = null
@@ -32,6 +35,7 @@ export function getAudioMixer(): AudioMixer | null {
  */
 export function useAudioMixer() {
   const sources = useMediaEngine(s => s.sources)
+  const programId = useMediaEngine(s => s.programId)
   const [channels, setChannels] = useState<ChannelState[]>([])
   const levelsRef = useRef<Record<string, ChannelLevels>>({})
   const masterRef = useRef<ChannelLevels | null>(null)
@@ -59,6 +63,13 @@ export function useAudioMixer() {
 
     setChannels(mixer.getChannels())
   }, [sources])
+
+  // ── Follow video ─────────────────────────────────────────────────────────
+  // Channels set to AUTO are heard only while their source is on programme.
+  // The mixer ramps rather than switches, so a take does not click.
+  useEffect(() => {
+    getAudioMixer()?.setProgramSource(programId ?? null)
+  }, [programId])
 
   // ── Metering loop ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -93,6 +104,10 @@ export function useAudioMixer() {
     },
     setSoloed: (id: string, soloed: boolean) => {
       mixer?.setSoloed(id, soloed)
+      if (mixer) setChannels(mixer.getChannels())
+    },
+    setFollowVideo: (id: string, follow: boolean) => {
+      mixer?.setFollowVideo(id, follow)
       if (mixer) setChannels(mixer.getChannels())
     },
     setMasterGain: (gain: number) => mixer?.setMasterGain(gain),

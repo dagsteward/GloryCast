@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GloryCast — Stream wide and vertical at the same time</title>
+<meta name="description" content="One production, two feeds. Stream 16:9 to YouTube and 9:16 to TikTok, Reels and Shorts at once, each properly framed. Switch cameras, mix audio, clip the moment that just happened. Runs on your own machine.">
+<meta property="og:title" content="GloryCast — Stream wide and vertical at the same time">
+<meta property="og:description" content="One production, two feeds. 16:9 and 9:16 composed separately and streamed at once, each properly framed.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="/"><span class="brand-mark">✦</span> GloryCast</a>
+    <nav class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#who">Who it is for</a>
+      <a href="#studio">The studio</a>
+      <a href="#requirements">Requirements</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn btn-ghost" href="/admin/">Sign in</a>
+      <a class="btn btn-primary" href="#download">Free trial</a>
+    </div>
+  </div>
+</header>
+
+<!-- ── Hero ─────────────────────────────────────────────────────────── -->
+<div class="hero">
+  <div class="hero-photo">
+    <img src="img/hero.jpg" width="1800" height="1200" alt="" fetchpriority="high" decoding="async">
+  </div>
+  <div class="wrap">
+    <p class="eyebrow">Live production studio</p>
+    <h1>One production.<br><span class="accent">Every shape of screen.</span></h1>
+    <p class="lede">
+      Most of your audience is watching on a phone. GloryCast composes a wide feed
+      and a vertical feed from the same show — each framed on its own, not cropped
+      from the other — and streams both at once. Everything runs on your machine.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary btn-lg" href="#download">Download free trial</a>
+      <a class="btn btn-ghost btn-lg" href="#studio">See the studio</a>
+    </div>
+    <p class="hero-note">Full edition, 60 days · No card required · Windows &amp; macOS</p>
+
+    <div class="dests">
+      <p>Streams to</p>
+      <div class="dest-row">
+        <span>YouTube</span><i></i>
+        <span>Facebook</span><i></i>
+        <span>TikTok</span><i></i>
+        <span>Instagram</span><i></i>
+        <span>Twitch</span><i></i>
+        <span>LinkedIn</span><i></i>
+        <span>SRT</span><i></i>
+        <span>Any RTMP server</span>
+      </div>
+    </div>
+
+    <div class="shot">
+      <div class="shot-bar">
+        <span class="dot" style="background:#ff5f57"></span>
+        <span class="dot" style="background:#febc2e"></span>
+        <span class="dot" style="background:#28c840"></span>
+      </div>
+      <img src="/screenshot-production.jpg" alt="GloryCast production view: programme, preview and vertical monitors, source grid, audio mixer and scripture panel" loading="lazy">
+    </div>
+  </div>
+</div>
+
+<!-- ── The differentiator ───────────────────────────────────────────── -->
+<!-- ── What it is, in four facts ─────────────────────────────────────── -->
+<section class="strip">
+  <div class="wrap facts">
+    <div><b>Two feeds</b><span>Wide and vertical, composed separately and streamed at once</span></div>
+    <div><b>Your machine</b><span>No cloud, no per-minute fee, nothing uploaded before you go live</span></div>
+    <div><b>Any destination</b><span>YouTube, Facebook, TikTok, Instagram, SRT and any RTMP service</span></div>
+    <div><b>Works offline</b><span>Scripture, graphics and recording need no internet at all</span></div>
+  </div>
+</section>
+
+<!-- ── Everything at a glance ─────────────────────────────────────────── -->
+<!-- ── How it fits together ───────────────────────────────────────────── -->
+<section id="how">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">How it fits together</p>
+      <h2>Many inputs. One show. Two shapes of screen.</h2>
+      <p class="section-lede">
+        Everything happens on your machine. The wide feed and the vertical feed
+        are composed separately from the same show, then encoded and sent out
+        at the same time.
+      </p>
+    </div>
+
+    <div class="flow rise d1">
+      <svg viewBox="0 0 980 300" role="img"
+           aria-label="Cameras, capture cards, remote guests and media files feed one switcher, which composes a wide feed and a vertical feed and sends each to its own platforms.">
+        <defs>
+          <linearGradient id="gWide" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6d28d9"/>
+          </linearGradient>
+          <linearGradient id="gVert" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#ea580c"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Inputs -->
+        <g fill="rgba(255,255,255,.055)" stroke="rgba(255,255,255,.16)">
+          <rect x="8"  y="26"  width="166" height="42" rx="9"/>
+          <rect x="8"  y="86"  width="166" height="42" rx="9"/>
+          <rect x="8"  y="146" width="166" height="42" rx="9"/>
+          <rect x="8"  y="206" width="166" height="42" rx="9"/>
+        </g>
+        <g fill="rgba(255,255,255,.88)" font-size="14"
+           font-family="Inter, system-ui, sans-serif" font-weight="600">
+          <text x="30" y="52">Cameras</text>
+          <text x="30" y="112">Capture cards</text>
+          <text x="30" y="172">Remote guests</text>
+          <text x="30" y="232">Media &amp; graphics</text>
+        </g>
+
+        <!-- Inputs into the switcher -->
+        <g stroke="rgba(255,255,255,.3)" stroke-width="1.6" fill="none">
+          <path class="beam" d="M174 47  C 250 47, 280 110, 352 134"/>
+          <path class="beam" d="M174 107 C 250 107, 290 125, 352 142"/>
+          <path class="beam" d="M174 167 C 250 167, 290 160, 352 152"/>
+          <path class="beam" d="M174 227 C 250 227, 280 185, 352 160"/>
+        </g>
+
+        <!-- The switcher -->
+        <rect x="352" y="104" width="186" height="88" rx="13"
+              fill="rgba(139,92,246,.14)" stroke="#8b5cf6" stroke-width="1.6"/>
+        <text x="445" y="140" text-anchor="middle" fill="#fff" font-size="15"
+              font-family="Inter, system-ui, sans-serif" font-weight="700">GloryCast</text>
+        <text x="445" y="162" text-anchor="middle" fill="rgba(255,255,255,.6)" font-size="12.5"
+              font-family="Inter, system-ui, sans-serif">on your machine</text>
+        <circle class="pulse" cx="372" cy="124" r="4" fill="#4ade80"/>
+
+        <!-- Out to two feeds -->
+        <g stroke-width="1.8" fill="none">
+          <path class="beam" d="M538 130 C 600 130, 620 86, 688 86" stroke="url(#gWide)"/>
+          <path class="beam" d="M538 166 C 600 166, 620 212, 688 212" stroke="url(#gVert)"/>
+        </g>
+
+        <!-- Wide feed -->
+        <rect x="688" y="54" width="104" height="60" rx="7"
+              fill="rgba(139,92,246,.16)" stroke="#8b5cf6" stroke-width="1.5"/>
+        <text x="740" y="90" text-anchor="middle" fill="#fff" font-size="13"
+              font-family="Inter, system-ui, sans-serif" font-weight="700">16:9</text>
+        <text x="812" y="72" fill="rgba(255,255,255,.88)" font-size="13.5"
+              font-family="Inter, system-ui, sans-serif" font-weight="600">YouTube</text>
+        <text x="812" y="94" fill="rgba(255,255,255,.88)" font-size="13.5"
+              font-family="Inter, system-ui, sans-serif" font-weight="600">Facebook</text>
+        <text x="812" y="116" fill="rgba(255,255,255,.55)" font-size="12.5"
+              font-family="Inter, system-ui, sans-serif">Recording</text>
+
+        <!-- Vertical feed -->
+        <rect x="712" y="168" width="56" height="94" rx="7"
+              fill="rgba(234,88,12,.16)" stroke="#ea580c" stroke-width="1.5"/>
+        <text x="740" y="221" text-anchor="middle" fill="#fff" font-size="13"
+              font-family="Inter, system-ui, sans-serif" font-weight="700">9:16</text>
+        <text x="812" y="196" fill="rgba(255,255,255,.88)" font-size="13.5"
+              font-family="Inter, system-ui, sans-serif" font-weight="600">TikTok</text>
+        <text x="812" y="218" fill="rgba(255,255,255,.88)" font-size="13.5"
+              font-family="Inter, system-ui, sans-serif" font-weight="600">Reels</text>
+        <text x="812" y="240" fill="rgba(255,255,255,.88)" font-size="13.5"
+              font-family="Inter, system-ui, sans-serif" font-weight="600">Shorts</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">The whole product</p>
+      <h2>Everything a live show needs, in one window.</h2>
+      <p class="section-lede">
+        No plug-ins to assemble, no second machine for graphics, no separate
+        encoder. This is what the software does today.
+      </p>
+    </div>
+    <div class="grid rise d1">
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7l3-3M20 7h-5"/><path d="M20 17h-7l-3 3M4 17h5"/><circle cx="17" cy="7" r="2"/><circle cx="7" cy="17" r="2"/></svg><b>Switching</b></div><span>Preview and programme, cut, fade, wipe, and a T-bar you can hold mid-transition.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 11l7-4v10l-7-4z"/></svg><b>Cameras and capture</b></div><span>USB cameras, capture cards, screen share, NDI discovery and media files — each one resized and placed in frame.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v6M6 15v6M12 3v10M12 19v2M18 3v2M18 11v10"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="16" r="2"/><circle cx="18" cy="8" r="2"/></svg><b>Audio desk</b></div><span>Faders on a dB scale, three-band EQ, pan, delay, mute, solo and audio-follow-video, with real metering.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M5 15h9M5 18h5"/><path d="M2 12h20"/></svg><b>Graphics</b></div><span>Lower thirds, tickers, bugs, messages and logos. Fourteen palettes, four shapes, edited live and dragged where you want them.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="11" height="10" rx="1.5"/><rect x="16" y="3" width="6" height="18" rx="1.5"/></svg><b>Vertical, properly</b></div><span>A second feed framed for a phone — its own camera, or a crop you place yourself — with graphics laid out for a tall frame.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="M19 5l2-2"/></svg><b>Clips while live</b></div><span>Reach back 30, 60 or 90 seconds and keep the moment that just happened, from either feed, without touching the stream.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M10 9l5 3-5 3z"/></svg><b>Instant replay</b></div><span>Grab the last seconds of programme, play it at full speed or slowed, and take it to air through the normal transition.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5"/><path d="M17 8h5M19.5 5.5v5"/></svg><b>Remote guests</b></div><span>A guest opens a link in a browser, checks their camera and microphone, and appears in the show. Nothing to install.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg><b>Recording</b></div><span>Record while you stream, in a format that survives a power cut rather than leaving an unplayable file.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v16H4z"/><path d="M13 4h7v16h-7z"/><path d="M11 4v16"/></svg><b>Scripture</b></div><span>Verses detected from the spoken word and put on screen, with 344,800 cross-references, all offline.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M3 11h12M3 16h7"/><path d="M17 10l5 3-5 3z"/></svg><b>Playlists</b></div><span>Queue clips with auto-advance, loop or hold, and a countdown to the end of each one.</span></div>
+      <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="11" rx="2"/><path d="M12 15v4M8 19h8"/></svg><b>Stage and projection</b></div><span>A separate screen for the people on the platform, and a projection output for the room.</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="vertical" class="band">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">Dual-format streaming</p>
+      <h2>A vertical feed, not a cropped one.</h2>
+      <p class="section-lede">
+        Squeezing a widescreen picture into 9:16 gives you letterbox bars or a
+        blind centre crop that cuts the speaker in half. GloryCast renders the
+        scene twice, at both shapes, and lets you decide what the phone keeps.
+      </p>
+    </div>
+    <div class="cards cards-3 rise d1">
+      <div class="card">
+        <span class="card-icon">◱</span>
+        <h3>Framed per shot</h3>
+        <p>Pan and punch in on each source for the vertical feed alone. Centre suits
+           a wide shot of the stage and is wrong for someone standing off to one
+           side — so it is your call, per camera, and it stays set.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">↗</span>
+        <h3>Its own encode</h3>
+        <p>TikTok, Instagram Live and YouTube Shorts take 9:16 at their own bitrate.
+           Each feed is encoded separately, so one platform refusing your key never
+           takes the other stream off air.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">◎</span>
+        <h3>Honest about sharpness</h3>
+        <p>Filling 9:16 from a 16:9 camera keeps about a third of its width. The app
+           tells you when the crop is sampling less than the feed needs, instead of
+           leaving you wondering why the phone looks soft.</p>
+      </div>
+    </div>
+  </div>
+
+    <div class="compare rise d1">
+      <div class="cmp cmp-bad">
+        <h4>Cropped from the wide shot</h4>
+        <p>What most software calls vertical: the middle third, everything else thrown away.</p>
+        <svg viewBox="0 0 320 150" role="img" aria-label="A wide frame with only a narrow central strip kept and the sides discarded.">
+          <rect x="4" y="18" width="312" height="114" rx="6" fill="#f2f0fa" stroke="#e4e1f0"/>
+          <rect x="4" y="18" width="110" height="114" fill="#fee2d5" opacity=".75"/>
+          <rect x="206" y="18" width="110" height="114" fill="#fee2d5" opacity=".75"/>
+          <rect x="114" y="18" width="92" height="114" fill="#fff" stroke="#ea580c" stroke-width="2"/>
+          <text x="59" y="80" text-anchor="middle" font-size="11" fill="#ea580c" font-family="Inter, sans-serif" font-weight="700">lost</text>
+          <text x="261" y="80" text-anchor="middle" font-size="11" fill="#ea580c" font-family="Inter, sans-serif" font-weight="700">lost</text>
+          <text x="160" y="80" text-anchor="middle" font-size="11" fill="#6b6b84" font-family="Inter, sans-serif" font-weight="700">kept</text>
+          <text x="160" y="146" text-anchor="middle" font-size="10.5" fill="#6b6b84" font-family="Inter, sans-serif">31.6% of the picture survives</text>
+        </svg>
+      </div>
+      <div class="cmp cmp-good">
+        <h4>Composed for the frame</h4>
+        <p>A feed of its own: its own camera, or a crop you place and zoom yourself.</p>
+        <svg viewBox="0 0 320 150" role="img" aria-label="A wide frame and a separate tall frame, each framed independently.">
+          <rect x="4" y="30" width="172" height="90" rx="6" fill="#f3effe" stroke="#6d28d9" stroke-width="1.6"/>
+          <text x="90" y="80" text-anchor="middle" font-size="11.5" fill="#6d28d9" font-family="Inter, sans-serif" font-weight="700">16:9</text>
+          <rect x="202" y="14" width="66" height="118" rx="6" fill="#f3effe" stroke="#6d28d9" stroke-width="1.6"/>
+          <text x="235" y="78" text-anchor="middle" font-size="11.5" fill="#6d28d9" font-family="Inter, sans-serif" font-weight="700">9:16</text>
+          <path d="M180 75h18" stroke="#c9bdf2" stroke-width="1.6" stroke-dasharray="3 4"/>
+          <text x="160" y="146" text-anchor="middle" font-size="10.5" fill="#6b6b84" font-family="Inter, sans-serif">framed separately, streamed together</text>
+        </svg>
+      </div>
+    </div>
+</section>
+
+<!-- ── Clipping ─────────────────────────────────────────────────────── -->
+<section id="clips">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">Clips while you stream</p>
+      <h2>The moment worth posting already happened.</h2>
+      <p class="section-lede">
+        You cannot press record before something good happens. GloryCast keeps a
+        rolling buffer of the last few minutes of every live feed, so one button
+        saves what you just watched.
+      </p>
+    </div>
+    <div class="cards cards-3 rise d1">
+      <div class="card">
+        <span class="card-icon">↺</span>
+        <h3>Reach back, not forward</h3>
+        <p>Grab the last 30, 60 or 90 seconds the moment you notice it. No cueing
+           up in advance and no hoping you remembered.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">▰</span>
+        <h3>Already the right shape</h3>
+        <p>Clip the vertical feed and the file is 9:16 before it leaves the app —
+           ready to post, with no reframing afterwards.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">⚡</span>
+        <h3>Will not disturb the stream</h3>
+        <p>Clips are cut by copying what is already encoded, not by encoding again,
+           so pressing the button mid-show costs almost nothing.</p>
+      </div>
+    </div>
+    <figure class="figure rise d2" style="margin-top:34px;aspect-ratio:21/8">
+      <img src="img/clips.jpg" width="1400" height="933" alt="A crowd at a concert, many phones raised and filming" loading="lazy" decoding="async">
+      <figcaption>The moment you want is always the one that just happened.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ── The studio ───────────────────────────────────────────────────── -->
+<section id="studio" class="band">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">The whole desk</p>
+      <h2>Camera to audience, in one window.</h2>
+    </div>
+    <figure class="figure gfx-ui rise d1" style="margin:30px 0 34px">
+<svg viewBox="0 0 1400 600" preserveAspectRatio="xMinYMin slice" role="img" aria-label="The GloryCast switcher: a source rail, preview and programme monitors, a vertical monitor beside them, and an audio desk along the bottom."><defs>
+<linearGradient id="uiBg" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#15131f"/><stop offset="1" stop-color="#0c0b13"/></linearGradient>
+<linearGradient id="shot1" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#3b2a6b"/><stop offset="1" stop-color="#1b1430"/></linearGradient>
+<linearGradient id="shot2" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#2a1a52"/></linearGradient>
+<linearGradient id="shot3" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#0f3b4a"/><stop offset="1" stop-color="#0b1b28"/></linearGradient>
+<linearGradient id="mtr" x1="0" y1="1" x2="0" y2="0">
+  <stop offset="0" stop-color="#22c55e"/><stop offset=".72" stop-color="#a3e635"/>
+  <stop offset="1" stop-color="#f59e0b"/></linearGradient>
+</defs><rect width="1400" height="600" rx="14" fill="url(#uiBg)"/><rect x="0" y="0" width="1400" height="40" rx="14" fill="#191626"/><rect x="0" y="26" width="1400" height="14" fill="#191626"/><rect x="18" y="14" width="12" height="12" rx="3" fill="#8b5cf6"/><text x="40" y="25" class="ui-t">GloryCast</text><rect x="131" y="9" width="90" height="22" rx="6" fill="#8b5cf6" fill-opacity=".22"/><text x="140" y="25" class="ui-s">Production</text><text x="236" y="25" class="ui-s ui-dim">Graphics</text><text x="332" y="25" class="ui-s ui-dim">Playback</text><text x="428" y="25" class="ui-s ui-dim">Audio</text><circle class="ui-live" cx="1136" cy="20" r="5" fill="#ef4444"/><text x="1150" y="25" class="ui-s">ON AIR</text><text x="1368" y="25" class="ui-s ui-dim" text-anchor="end">1080p + 9:16</text><g class="ui-rail"><text x="20" y="66" class="ui-lab">SOURCES</text><rect x="20" y="78" width="112" height="42" rx="7" fill="url(#shot1)"/><rect x="20" y="78" width="112" height="42" rx="7" fill="none" stroke="#fff" stroke-opacity=".10"/><text x="28" y="112" class="ui-thumb">CAM 1</text><rect x="20" y="128" width="112" height="42" rx="7" fill="url(#shot2)"/><rect x="20" y="128" width="112" height="42" rx="7" fill="none" stroke="#fff" stroke-opacity=".10"/><text x="28" y="162" class="ui-thumb">CAM 2</text><rect x="20" y="178" width="112" height="42" rx="7" fill="url(#shot3)"/><rect x="20" y="178" width="112" height="42" rx="7" fill="none" stroke="#fff" stroke-opacity=".10"/><text x="28" y="212" class="ui-thumb">SCREEN</text><rect x="20" y="228" width="112" height="42" rx="7" fill="url(#shot1)"/><rect x="20" y="228" width="112" height="42" rx="7" fill="none" stroke="#fff" stroke-opacity=".10"/><text x="28" y="262" class="ui-thumb">CLIP</text><rect x="20" y="278" width="112" height="42" rx="7" fill="url(#shot2)"/><rect x="20" y="278" width="112" height="42" rx="7" fill="none" stroke="#fff" stroke-opacity=".10"/><text x="28" y="312" class="ui-thumb">GUEST</text></g><g class="ui-mons"><rect x="152" y="78" width="400" height="225" rx="8" fill="url(#shot3)"/><rect x="152" y="78" width="400" height="225" rx="8" fill="none" stroke="#22c55e" stroke-width="2"/><rect x="160" y="86" width="68" height="20" rx="5" fill="#22c55e"/><text x="167" y="101" class="ui-mon">PREVIEW</text><rect x="568" y="78" width="400" height="225" rx="8" fill="url(#shot2)"/><rect x="568" y="78" width="400" height="225" rx="8" fill="none" stroke="#ef4444" stroke-width="2"/><rect x="576" y="86" width="68" height="20" rx="5" fill="#ef4444"/><text x="583" y="101" class="ui-mon">PROGRAM</text><rect x="580" y="240" width="368" height="44" rx="6" fill="#0a0912" fill-opacity=".88"/><rect x="580" y="240" width="4" height="44" rx="2" fill="#8b5cf6"/><text x="596" y="261" class="ui-strap">PASTOR JAMES OKOYE</text><text x="596" y="277" class="ui-strapsub">Sunday Service</text><rect x="988" y="78" width="126" height="225" rx="8" fill="url(#shot2)"/><rect x="988" y="78" width="126" height="225" rx="8" fill="none" stroke="#8b5cf6" stroke-width="2"/><rect x="996" y="86" width="76" height="20" rx="5" fill="#8b5cf6"/><text x="1003" y="101" class="ui-mon">VERTICAL</text></g><g class="ui-trans"><text x="1140" y="66" class="ui-lab">TRANSITION</text><rect x="1140" y="78" width="162" height="40" rx="8" fill="#ef4444" fill-opacity=".18" stroke="#ef4444" stroke-opacity=".55"/><text x="1221" y="103" class="ui-btn" text-anchor="middle">CUT</text><rect x="1140" y="126" width="162" height="40" rx="8" fill="#fff" fill-opacity=".07" stroke="#fff" stroke-opacity=".14"/><text x="1221" y="151" class="ui-btn ui-dim" text-anchor="middle">FADE 0.6s</text><rect x="1140" y="174" width="162" height="129" rx="8" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".12"/><rect x="1214" y="188" width="14" height="101" rx="7" fill="#fff" fill-opacity=".10"/><rect class="ui-tbar" x="1205" y="200" width="32" height="16" rx="5" fill="#8b5cf6"/></g><g class="ui-desk"><text x="20" y="360" class="ui-lab">AUDIO</text><rect x="20" y="372" width="104" height="176" rx="9" fill="#fff" fill-opacity=".04" stroke="#fff" stroke-opacity=".10"/><text x="32" y="394" class="ui-ch">LAPEL</text><rect x="46" y="406" width="8" height="106" rx="4" fill="#fff" fill-opacity=".10"/><rect x="35" y="429" width="30" height="16" rx="4" fill="#cbc3e3"/><rect x="78" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m0" x="78" y="434" width="9" height="78" rx="4" fill="url(#mtr)"/><rect x="92" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m0" x="92" y="440" width="9" height="72" rx="4" fill="url(#mtr)"/><text x="32" y="532" class="ui-db">-6.2 dB</text><rect x="138" y="372" width="104" height="176" rx="9" fill="#fff" fill-opacity=".04" stroke="#fff" stroke-opacity=".10"/><text x="150" y="394" class="ui-ch">HANDHELD</text><rect x="164" y="406" width="8" height="106" rx="4" fill="#fff" fill-opacity=".10"/><rect x="153" y="449" width="30" height="16" rx="4" fill="#cbc3e3"/><rect x="196" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m1" x="196" y="457" width="9" height="55" rx="4" fill="url(#mtr)"/><rect x="210" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m1" x="210" y="464" width="9" height="48" rx="4" fill="url(#mtr)"/><text x="150" y="532" class="ui-db">-11.5 dB</text><rect x="256" y="372" width="104" height="176" rx="9" fill="#fff" fill-opacity=".04" stroke="#fff" stroke-opacity=".10"/><text x="268" y="394" class="ui-ch">DESK L/R</text><rect x="282" y="406" width="8" height="106" rx="4" fill="#fff" fill-opacity=".10"/><rect x="271" y="418" width="30" height="16" rx="4" fill="#cbc3e3"/><rect x="314" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m2" x="314" y="421" width="9" height="91" rx="4" fill="url(#mtr)"/><rect x="328" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m2" x="328" y="428" width="9" height="84" rx="4" fill="url(#mtr)"/><text x="268" y="532" class="ui-db">-3.4 dB</text><rect x="374" y="372" width="104" height="176" rx="9" fill="#fff" fill-opacity=".04" stroke="#fff" stroke-opacity=".10"/><text x="386" y="394" class="ui-ch">CLIP</text><rect x="400" y="406" width="8" height="106" rx="4" fill="#fff" fill-opacity=".10"/><rect x="389" y="466" width="30" height="16" rx="4" fill="#cbc3e3"/><rect x="432" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m3" x="432" y="478" width="9" height="34" rx="4" fill="url(#mtr)"/><rect x="446" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m3" x="446" y="484" width="9" height="28" rx="4" fill="url(#mtr)"/><text x="386" y="532" class="ui-db">-16.1 dB</text><rect x="492" y="372" width="104" height="176" rx="9" fill="#fff" fill-opacity=".04" stroke="#fff" stroke-opacity=".10"/><text x="504" y="394" class="ui-ch">GUEST</text><rect x="518" y="406" width="8" height="106" rx="4" fill="#fff" fill-opacity=".10"/><rect x="507" y="441" width="30" height="16" rx="4" fill="#cbc3e3"/><rect x="550" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m0" x="550" y="448" width="9" height="64" rx="4" fill="url(#mtr)"/><rect x="564" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m0" x="564" y="454" width="9" height="58" rx="4" fill="url(#mtr)"/><text x="504" y="532" class="ui-db">-9.4 dB</text><rect x="610" y="372" width="104" height="176" rx="9" fill="#fff" fill-opacity=".07" stroke="#fff" stroke-opacity=".10"/><text x="622" y="394" class="ui-ch">MASTER</text><rect x="636" y="406" width="8" height="106" rx="4" fill="#fff" fill-opacity=".10"/><rect x="625" y="423" width="30" height="16" rx="4" fill="#8b5cf6"/><rect x="668" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m1" x="668" y="428" width="9" height="84" rx="4" fill="url(#mtr)"/><rect x="682" y="406" width="9" height="106" rx="4" fill="#fff" fill-opacity=".08"/><rect class="ui-meter m1" x="682" y="434" width="9" height="78" rx="4" fill="url(#mtr)"/><text x="622" y="532" class="ui-db">-3.0 dB</text></g></svg>
+      <figcaption>Vision, sound and graphics on one desk — no second operator, no second machine.</figcaption>
+    </figure>
+    <div class="cards cards-3 rise d1">
+      <div class="card">
+        <span class="card-icon">⧉</span>
+        <h3>Multi-camera switcher</h3>
+        <p>Programme and preview, cut, fade, move and wipe, and a T-bar you can hold
+           part-way through a mix. Cameras, screen shares, NDI, clips and stills.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">≋</span>
+        <h3>A real audio desk</h3>
+        <p>Per-channel faders, three-band EQ, pan, mute and solo over a genuine
+           audio graph, with metering that reads what is actually being sent.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">◆</span>
+        <h3>Graphics and logos</h3>
+        <p>Lower thirds, name straps, tickers, countdowns and your own logo —
+           fourteen palettes, four shapes, dragged wherever you want them and
+           editable while they are on air.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">⬒</span>
+        <h3>Any output shape</h3>
+        <p>1080p, 720p, 4K, square, 4:5 or a size you type in. The monitors,
+           graphics and encoder all follow it.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">▶</span>
+        <h3>Playback and media</h3>
+        <p>A playlist with transport and auto-advance, and a media library that
+           catalogues your files where they already live.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">●</span>
+        <h3>Record while you stream</h3>
+        <p>A full-quality copy to disk alongside the live feed, written so a crash
+           or a power cut cannot leave you with an unplayable file.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Scripture ────────────────────────────────────────────────────── -->
+<section id="scripture">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">For worship teams</p>
+      <h2>Scripture on screen the moment it is spoken.</h2>
+      <p class="section-lede">
+        If you are streaming a service, GloryCast listens to the speaker and puts
+        the verse up before anyone reaches for a keyboard. It runs on your machine
+        — the audio never leaves the building.
+      </p>
+    </div>
+    <figure class="figure gfx-scripture rise d1">
+      <svg viewBox="0 0 960 540" role="img"
+           aria-label="A programme output frame: the speaker's words are transcribed,
+                       the reference John 3:16 is recognised, and the verse appears as
+                       a lower third.">
+        <defs>
+          <linearGradient id="scrBg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#171427"/><stop offset="1" stop-color="#0b0a13"/>
+          </linearGradient>
+          <linearGradient id="scrL3" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#8b5cf6"/>
+          </linearGradient>
+          <radialGradient id="scrGlow" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0" stop-color="#8b5cf6" stop-opacity=".30"/>
+            <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+
+        <rect width="960" height="540" fill="url(#scrBg)"/>
+        <ellipse cx="300" cy="250" rx="420" ry="280" fill="url(#scrGlow)"/>
+
+        <!-- Tally: this is what is going out, not a preview. -->
+        <g transform="translate(34 32)">
+          <circle class="scr-tally" cx="6" cy="6" r="6" fill="#ef4444"/>
+          <text x="22" y="11" class="scr-chip">PROGRAM</text>
+          <text x="872" y="11" class="scr-chip scr-dim" text-anchor="end">00:41:07</text>
+        </g>
+
+        <!-- What the microphone is hearing. -->
+        <g transform="translate(34 92)">
+          <text y="0" class="scr-label">LISTENING</text>
+          <g transform="translate(0 16)" class="scr-wave"><rect class="wv w0" x="0" y="24.5" width="5" height="9" rx="2.5"/><rect class="wv w1" x="9" y="20.5" width="5" height="17" rx="2.5"/><rect class="wv w2" x="18" y="15.0" width="5" height="28" rx="2.5"/><rect class="wv w3" x="27" y="8.5" width="5" height="41" rx="2.5"/><rect class="wv w4" x="36" y="12.5" width="5" height="33" rx="2.5"/><rect class="wv w5" x="45" y="18.0" width="5" height="22" rx="2.5"/><rect class="wv w6" x="54" y="11.0" width="5" height="36" rx="2.5"/><rect class="wv w7" x="63" y="5.0" width="5" height="48" rx="2.5"/><rect class="wv w0" x="72" y="9.5" width="5" height="39" rx="2.5"/><rect class="wv w1" x="81" y="16.5" width="5" height="25" rx="2.5"/><rect class="wv w2" x="90" y="22.0" width="5" height="14" rx="2.5"/><rect class="wv w3" x="99" y="18.5" width="5" height="21" rx="2.5"/><rect class="wv w4" x="108" y="12.0" width="5" height="34" rx="2.5"/><rect class="wv w5" x="117" y="6.0" width="5" height="46" rx="2.5"/><rect class="wv w6" x="126" y="3.0" width="5" height="52" rx="2.5"/><rect class="wv w7" x="135" y="7.0" width="5" height="44" rx="2.5"/><rect class="wv w0" x="144" y="13.5" width="5" height="31" rx="2.5"/><rect class="wv w1" x="153" y="19.5" width="5" height="19" rx="2.5"/><rect class="wv w2" x="162" y="23.0" width="5" height="12" rx="2.5"/><rect class="wv w3" x="171" y="17.5" width="5" height="23" rx="2.5"/><rect class="wv w4" x="180" y="10.5" width="5" height="37" rx="2.5"/><rect class="wv w5" x="189" y="4.5" width="5" height="49" rx="2.5"/><rect class="wv w6" x="198" y="8.5" width="5" height="41" rx="2.5"/><rect class="wv w7" x="207" y="14.5" width="5" height="29" rx="2.5"/><rect class="wv w0" x="216" y="20.0" width="5" height="18" rx="2.5"/><rect class="wv w1" x="225" y="23.5" width="5" height="11" rx="2.5"/><rect class="wv w2" x="234" y="19.0" width="5" height="20" rx="2.5"/><rect class="wv w3" x="243" y="13.0" width="5" height="32" rx="2.5"/><rect class="wv w4" x="252" y="7.0" width="5" height="44" rx="2.5"/><rect class="wv w5" x="261" y="10.0" width="5" height="38" rx="2.5"/><rect class="wv w6" x="270" y="16.0" width="5" height="26" rx="2.5"/><rect class="wv w7" x="279" y="21.5" width="5" height="15" rx="2.5"/><rect class="wv w0" x="288" y="24.0" width="5" height="10" rx="2.5"/><rect class="wv w1" x="297" y="19.5" width="5" height="19" rx="2.5"/><rect class="wv w2" x="306" y="14.0" width="5" height="30" rx="2.5"/><rect class="wv w3" x="315" y="8.0" width="5" height="42" rx="2.5"/><rect class="wv w4" x="324" y="11.5" width="5" height="35" rx="2.5"/><rect class="wv w5" x="333" y="17.5" width="5" height="23" rx="2.5"/><rect class="wv w6" x="342" y="22.5" width="5" height="13" rx="2.5"/><rect class="wv w7" x="351" y="25.0" width="5" height="8" rx="2.5"/></g>
+        </g>
+
+        <!-- The transcript, with the spoken reference picked out of it. -->
+        <g transform="translate(34 232)">
+          <text class="scr-said">
+            <tspan class="scr-fade f1">turn with me to </tspan><tspan
+                   class="scr-hit">John chapter three verse sixteen</tspan><tspan
+                   class="scr-fade f2"> because it tells us</tspan>
+          </text>
+        </g>
+
+        <!-- Recognised: reference, translation, confidence. -->
+        <g class="scr-found" transform="translate(34 272)">
+          <rect width="268" height="40" rx="10" fill="#8b5cf6" fill-opacity=".16"
+                stroke="#8b5cf6" stroke-opacity=".5"/>
+          <text x="16" y="26" class="scr-ref">JOHN 3:16</text>
+          <text x="134" y="25" class="scr-chip scr-acc">WEB</text>
+          <text x="186" y="25" class="scr-chip scr-dim">0.4s</text>
+        </g>
+
+        <!-- On air. -->
+        <g class="scr-l3" transform="translate(0 348)">
+          <rect x="34" y="0" width="892" height="112" rx="12"
+                fill="#0a0912" fill-opacity=".84"/>
+          <rect x="34" y="0" width="6" height="112" rx="3" fill="url(#scrL3)"/>
+          <text x="60" y="34" class="scr-l3ref">JOHN 3:16 <tspan class="scr-acc">WEB</tspan></text>
+          <text x="60" y="68" class="scr-l3txt">For God so loved the world, that he gave his</text>
+          <text x="60" y="99" class="scr-l3txt">one and only Son&#8230;</text>
+        </g>
+      </svg>
+      <figcaption>Spoken, recognised and on screen &#8212; without anyone touching the desk.</figcaption>
+    </figure>
+
+    <div class="cards cards-3 rise d1">
+      <div class="card">
+        <span class="card-icon">❝</span>
+        <h3>Understands how people speak</h3>
+        <p>“John chapter 3, verse 16”, “Second Corinthians five seventeen”, a range
+           of verses — not just a reference typed the way it is written.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">⌁</span>
+        <h3>344,800 cross-references</h3>
+        <p>A study tool rather than a verse lookup, with Strong's numbers and a
+           topical index, all working offline.</p>
+      </div>
+      <div class="card">
+        <span class="card-icon">⌸</span>
+        <h3>Bring your own translations</h3>
+        <p>Public-domain translations are included. Add any translation your
+           organisation is licensed to use, the way ProPresenter and EasyWorship
+           do it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Download ─────────────────────────────────────────────────────── -->
+<!-- ── Who it is for ──────────────────────────────────────────────────── -->
+<section id="who" class="band">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">Who uses it</p>
+      <h2>Built for anyone who goes live on a schedule.</h2>
+      <p class="section-lede">
+        The hard part of live production is the same whoever you are: several
+        cameras, sound that has to be right, and no second take.
+      </p>
+    </div>
+    <div class="cards cards-4 rise d1">
+      <div class="card">
+        <div class="card-photo">
+          <img src="img/worship.jpg" width="900" height="506" alt="A congregation gathered in a dimly lit hall" loading="lazy" decoding="async">
+        </div>
+        <h3>Places of worship</h3>
+        <p>A fixed weekly service run by volunteers. Scripture on screen from the
+           spoken word, a stage display for the platform, and a vertical feed for
+           the people watching on a phone.</p>
+      </div>
+      <div class="card">
+        <div class="card-photo">
+          <img src="img/creator.jpg" width="900" height="600" alt="A smartphone mounted on a tripod, filming" loading="lazy" decoding="async">
+        </div>
+        <h3>Creators and broadcasters</h3>
+        <p>Multi-camera shows to YouTube and a vertical cut to TikTok and Reels in
+           the same pass, with clips pulled out while you are still live.</p>
+      </div>
+      <div class="card">
+        <div class="card-photo">
+          <img src="img/conference.jpg" width="900" height="600" alt="A speaker addressing a large seated audience" loading="lazy" decoding="async">
+        </div>
+        <h3>Conferences and events</h3>
+        <p>Remote speakers joining from a browser, slides and screen share,
+           lower thirds edited on air as the running order changes.</p>
+      </div>
+      <div class="card">
+        <div class="card-photo">
+          <img src="img/education.jpg" width="900" height="506" alt="A camera set up to record a talk" loading="lazy" decoding="async">
+        </div>
+        <h3>Education and training</h3>
+        <p>A camera, a screen and a document camera, recorded cleanly and streamed
+           to the people who cannot be in the room.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Requirements ───────────────────────────────────────────────────── -->
+<section id="requirements">
+  <div class="wrap">
+    <div class="section-head rise">
+      <p class="eyebrow">Before you install</p>
+      <h2>What it needs from your machine.</h2>
+      <p class="section-lede">
+        It encodes on your computer, so the computer matters. These are honest
+        figures rather than comfortable ones.
+      </p>
+    </div>
+    <div class="specs rise d1">
+      <div class="spec">
+        <h4>Minimum</h4>
+        <ul>
+          <li>Windows 10 or macOS 12</li>
+          <li>Quad-core CPU</li>
+          <li>8 GB memory</li>
+          <li>One 1080p feed</li>
+          <li>6 Mbps upload</li>
+        </ul>
+      </div>
+      <div class="spec spec-mark">
+        <h4>Recommended</h4>
+        <ul>
+          <li>Windows 11 or macOS 14</li>
+          <li>Six-core CPU or better</li>
+          <li>16 GB memory</li>
+          <li>Wide and vertical at once</li>
+          <li>15 Mbps upload</li>
+        </ul>
+      </div>
+      <div class="spec">
+        <h4>Worth knowing</h4>
+        <ul>
+          <li>A vertical feed is a second encode, so it costs CPU</li>
+          <li>A 4K camera gives a far sharper vertical crop than a 1080p one</li>
+          <li>Wired network, not Wi-Fi, for anything that matters</li>
+          <li>Licensed Bible translations are added by you</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── FAQ ────────────────────────────────────────────────────────────── -->
+<section id="faq" class="band">
+  <div class="wrap narrow">
+    <div class="section-head rise">
+      <p class="eyebrow">Questions</p>
+      <h2>The things people ask first.</h2>
+    </div>
+    <div class="qa rise d1">
+      <details>
+        <summary>Do I need an internet connection?</summary>
+        <p>Only to stream. Switching, graphics, the audio desk, recording and
+           scripture detection all work with the network unplugged — which is
+           also what keeps a service running when the broadband does not.</p>
+      </details>
+      <details>
+        <summary>Can I really stream wide and vertical at the same time?</summary>
+        <p>Yes, and they are composed separately rather than one being cropped
+           from the other. Each feed has its own framing, its own graphics
+           layout and its own destinations, so a phone audience is not watching
+           the middle third of a wide shot.</p>
+      </details>
+      <details>
+        <summary>Which translations are included?</summary>
+        <p>The King James Version, which is in the public domain. Every other
+           translation is under copyright, so you add your own licensed copies —
+           the same model ProPresenter and EasyWorship use. It is the only
+           lawful arrangement for software that is sold.</p>
+      </details>
+      <details>
+        <summary>How do remote guests join?</summary>
+        <p>You send a link. They open it in a browser, type their name, check
+           their camera and microphone, and join. There is nothing to install and
+           no account to create.</p>
+      </details>
+      <details>
+        <summary>Does my video go through your servers?</summary>
+        <p>No. The software encodes on your machine and sends directly to the
+           platforms you choose. We never see your video, and there is no
+           per-minute or per-viewer charge.</p>
+      </details>
+      <details>
+        <summary>What happens when the trial ends?</summary>
+        <p>Nothing you have made is locked away. Recordings, clips and settings
+           are files on your own disk and stay yours whatever you decide.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section id="download" class="band-dark">
+  <div class="hero-photo">
+    <img src="img/vertical.jpg" width="1200" height="800" alt="" loading="lazy" decoding="async">
+  </div>
+  <div class="wrap narrow center">
+    <h2>Try everything for 60 days.</h2>
+    <p class="section-lede">
+      The full edition, no card, no feature held back. See how it behaves on your
+      own hardware, with your own cameras, before you decide anything.
+    </p>
+    <div class="dl-row">
+      <a class="btn btn-primary btn-lg" href="/download/windows">Download for Windows</a>
+      <a class="btn btn-ghost btn-lg" href="/download/macos">Download for macOS</a>
+    </div>
+    <p class="hero-note">
+      Windows 10 or later · macOS 12 or later · A recent multi-core CPU is
+      recommended if you intend to stream two feeds at once.
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="/"><span class="brand-mark">✦</span> GloryCast</a>
+      <p class="foot-note">Live production that runs on your own machine.<br>
+        Wide and vertical, from one show.</p>
+    </div>
+    <div class="foot-col">
+      <h5>Product</h5>
+      <a href="#features">Features</a>
+      <a href="#studio">The studio</a>
+      <a href="#requirements">Requirements</a>
+      <a href="#download">Download</a>
+    </div>
+    <div class="foot-col">
+      <h5>Support</h5>
+      <a href="#faq">FAQ</a>
+      <a href="/admin/">Sign in</a>
+      <a href="mailto:support@glorycast.ai">Contact support</a>
+    </div>
+    <div class="foot-col">
+      <h5>Legal</h5>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/licences">Open-source licences</a>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <p>© 2026 GloryCast. All rights reserved.</p>
+    <p>Bible text attribution and third-party licences are listed in the
+       application under Settings. Photography via
+       <a href="https://unsplash.com" rel="noopener">Unsplash</a>.</p>
+  </div>
+</footer>
+
+<script>
+// Reveal as each block arrives. An observer rather than a scroll handler,
+// so nothing runs between sections, and the class is added once and the
+// element dropped -- a block that has appeared never needs watching again.
+(function () {
+  var wants = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var els = document.querySelectorAll('.rise');
+  if (wants || !('IntersectionObserver' in window)) {
+    els.forEach(function (e) { e.classList.add('in'); });
+    return;
+  }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (!en.isIntersecting) return;
+      en.target.classList.add('in');
+      io.unobserve(en.target);
+    });
+  }, { rootMargin: '0px 0px -12% 0px', threshold: 0.08 });
+  els.forEach(function (e) { io.observe(e); });
+})();
+</script>
+
+</body>
+</html>

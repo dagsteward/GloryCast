@@ -55,6 +55,32 @@ async function bootstrap() {
     decorateReply: false,
   })
 
+  // The guest page for calls. Every /call/<room> serves the same page --
+  // the room is read from the path by the page itself, so there is no
+  // route to add per call, and a guest needs no account to reach it.
+  await app.register(fastifyStatic as any, {
+    root: join(__dirname, '..', 'public', 'call'),
+    prefix: '/call/',
+    // The one registration allowed to decorate, so reply.sendFile exists
+    // for the catch-all below; the others must stay false or fastify-static
+    // refuses to register twice.
+    decorateReply: true,
+    wildcard: false,
+  })
+  // Any room name under /call/ lands on the same document: the page reads
+  // the room out of the path, so no route is added per call.
+  app.getHttpAdapter().getInstance().get('/call/*', (_req: unknown, reply: any) =>
+    reply.sendFile('index.html', join(__dirname, '..', 'public', 'call')))
+
+  // Marketing site at the root. Registered after /admin so the more specific
+  // prefix wins, and outside setGlobalPrefix() so it is reachable at / rather
+  // than /api/v1. Static files only — it touches no API surface.
+  await app.register(fastifyStatic as any, {
+    root: join(__dirname, '..', 'public', 'site'),
+    prefix: '/',
+    decorateReply: false,
+  })
+
   app.enableCors({
     origin: (origin, callback) => {
       // The packaged desktop app loads its renderer from file://, and pages
@@ -63,7 +89,13 @@ async function bootstrap() {
       // it. Auth here is a Bearer token, not a cookie, so allowing the null
       // origin does not expose a CSRF surface the way it would for a
       // cookie-authenticated API: a page cannot forge a token it never had.
-      if (!origin || origin === 'null' || origins.includes(origin)) {
+      // The guest call page is served by this very server, so its requests
+      // carry this server's own origin. Chrome sends Origin on same-origin
+      // POSTs, and without this a guest clicking Join got a 500 from the
+      // CORS check rather than a token. Allowing an origin that is already
+      // us grants nothing that is not already same-origin.
+      const selfOrigins = [`http://localhost:${port}`, `http://127.0.0.1:${port}`]
+      if (!origin || origin === 'null' || origins.includes(origin) || selfOrigins.includes(origin)) {
         callback(null, true)
       } else {
         callback(new Error('Not allowed by CORS'), false)

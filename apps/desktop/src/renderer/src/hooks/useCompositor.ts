@@ -2,13 +2,20 @@ import { useEffect, useRef } from 'react'
 import {
   Compositor,
   TextRenderer,
+  GraphicsRenderer,
   createLayer,
   createScene,
   type Scene,
   type TransitionKind,
+  type FitMode,
+  type Layer,
 } from '@glorycast/media-engine'
-import { useMediaEngine, getStream } from './useMediaEngine'
+import { useMediaEngine, getStream, NO_TRANSFORM, type SourceTransform } from './useMediaEngine'
+import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
+import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
+import { useVerticalStore, VERTICAL_FEED, type VerticalFit } from '../stores/verticalStore'
+import { useGraphicsStore } from '../stores/graphicsStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // useCompositor — binds the GPU compositor to the app's live sources.
@@ -25,12 +32,80 @@ import { useEngineStore } from '../stores/engineStore'
 
 let _compositor: Compositor | null = null
 let _textRenderer: TextRenderer | null = null
+let _graphics: GraphicsRenderer | null = null
+/**
+ * A second graphics canvas, drawn at the vertical feed's own shape.
+ *
+ * Graphics are a full-frame overlay, so one canvas cannot serve two
+ * shapes: sampling a 16:9 graphics canvas into a 9:16 frame cover-crops it
+ * and cuts two thirds of the width off, which put "Be right back" on air
+ * as "e right bac". Drawing the same graphic twice, once per shape, is
+ * also what lets each one be laid out for the frame it lands in.
+ */
+let _graphicsVert: GraphicsRenderer | null = null
 
 /** Hidden <video> elements that turn MediaStreams into sampleable textures. */
 const _videos = new Map<string, HTMLVideoElement>()
 
 /** Source id under which the scripture/lyric overlay is registered. */
 const GRAPHIC_SOURCE_ID = '__graphic'
+
+/**
+ * Broadcast graphics — lower thirds, ticker, countdown, notices — on their own
+ * layer above scripture. Separate from the scripture overlay on purpose: a
+ * name strap and a verse are different decisions made by different people,
+ * and either must be able to come and go without disturbing the other.
+ */
+const GRAPHICS_SOURCE_ID = '__graphics'
+const GRAPHICS_VERT_ID = '__graphics_v'
+
+/** The animated graphics layer, for pages that drive it directly. */
+export function getGraphicsRenderer(): GraphicsRenderer | null {
+  getCompositor()
+  return _graphics
+}
+
+/**
+ * Every graphics canvas in play. Showing or hiding a graphic has to reach
+ * all of them, or a feed keeps whatever it had last.
+ */
+export function getGraphicsRenderers(): GraphicsRenderer[] {
+  getCompositor()
+  return [_graphics, _graphicsVert].filter(Boolean) as GraphicsRenderer[]
+}
+
+/** The vertical feed's graphics canvas, for placing it independently. */
+export function getVerticalGraphics(): GraphicsRenderer | null {
+  return _graphicsVert
+}
+
+/** Give the vertical feed a graphics canvas of its own shape. */
+export function ensureVerticalGraphics(width: number, height: number): void {
+  const c = getCompositor()
+  if (!_graphicsVert) {
+    _graphicsVert = new GraphicsRenderer(width, height)
+  } else if (_graphicsVert.canvas.width !== width || _graphicsVert.canvas.height !== height) {
+    _graphicsVert.canvas.width = width
+    _graphicsVert.canvas.height = height
+  }
+  c.registerSource(GRAPHICS_VERT_ID, _graphicsVert.canvas)
+  // Also when the feed is following programme: it draws programme's scene,
+  // transitions and all, but must not draw programme's graphics canvas.
+  c.setOutputSubstitute(VERTICAL_FEED, GRAPHICS_SOURCE_ID, GRAPHICS_VERT_ID)
+  // Resizing clears the canvas, and a feed switched on mid-show starts
+  // blank, so replay whatever is already up rather than waiting for the
+  // next graphic.
+  const live = _graphics?.current
+  if (live) _graphicsVert.show(live)
+}
+
+export function disposeVerticalGraphics(): void {
+  _compositor?.setOutputSubstitute(VERTICAL_FEED, GRAPHICS_SOURCE_ID, null)
+  if (!_graphicsVert) return
+  _graphicsVert.dispose()
+  _graphicsVert = null
+  _compositor?.unregisterSource(GRAPHICS_VERT_ID)
+}
 
 export interface ProgramGraphic {
   ref: string
@@ -41,11 +116,22 @@ export interface ProgramGraphic {
 /** The live compositor, created on first use. Null if WebGL2 is unavailable. */
 export function getCompositor(): Compositor | null {
   if (_compositor) return _compositor
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   try {
-    _compositor = new Compositor(undefined, { width: 1920, height: 1080, fps: 60 })
+    // The producer's chosen output shape, not a fixed 16:9 — a vertical
+    // programme has to be rendered vertical, not cropped from a wide one.
+    const { width, height } = useFormatStore.getState().format
+    _compositor = new Compositor(undefined, { width, height, fps: 60 })
 
-    _textRenderer = new TextRenderer(1920, 1080)
+    // A handle for driving the compositor from devtools while building and
+    // diagnosing the feeds. Development only: never exposed in a shipped app.
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__gcCompositor = _compositor
+
+    _textRenderer = new TextRenderer(width, height)
     _compositor.registerSource(GRAPHIC_SOURCE_ID, _textRenderer.canvas)
+
+    _graphics = new GraphicsRenderer(width, height)
+    _compositor.registerSource(GRAPHICS_SOURCE_ID, _graphics.canvas)
 
     _compositor.on('stats', (stats) => {
       useEngineStore.getState().setStats({
@@ -102,11 +188,102 @@ function releaseVideo(id: string): void {
 }
 
 /** Build the layer stack for a source, optionally with the graphic on top. */
-function buildScene(id: string, name: string, sourceId: string | null, withGraphic: boolean): Scene {
+interface PipSpec { sourceId: string; rect: PipRect; radius: number }
+
+/**
+ * The layers for one source: the picture, plus a blurred backdrop when it
+ * is asked for, placed and sized by the source's own transform.
+ *
+ * Shared by every feed, because the problem is symmetrical — a 9:16 clip
+ * on a wide programme loses its top and bottom exactly as a wide camera
+ * loses its sides on a vertical feed, and the same three answers apply.
+ */
+function baseLayers(
+  id: string, sourceId: string, fit: FitMode | 'blur', transform?: SourceTransform,
+): Layer[] {
+  const t = transform ?? NO_TRANSFORM
+  const moved = t.scale !== 1 || t.x !== 0 || t.y !== 0
+  // Scaling happens about the centre, so a source grows and shrinks where
+  // the operator is looking rather than crawling out of the top-left.
+  const rect = moved
+    ? { x: (1 - t.scale) / 2 + t.x, y: (1 - t.scale) / 2 + t.y, width: t.scale, height: t.scale }
+    : undefined
+
+  const out: Layer[] = []
+  if (fit === 'blur') {
+    // Deliberately NOT given the transform. The backdrop's whole job is to
+    // fill the frame, so shrinking it with the picture would reintroduce
+    // the black edges it exists to remove, and moving it would drag the
+    // fill away from the side that needs it most.
+    out.push(createLayer(`${id}-bg`, sourceId, {
+      fit: 'cover',
+      blur: 0.03,
+      color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },
+    }))
+  }
+  out.push(createLayer(id, sourceId, {
+    ...(rect ? { rect } : {}),
+    fit: fit === 'blur' ? 'contain' : fit,
+  }))
+  return out
+}
+
+function buildScene(
+  id: string, name: string, sourceId: string | null, withGraphic: boolean,
+  fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
+  transform?: SourceTransform,
+): Scene {
   const layers = []
-  if (sourceId) layers.push(createLayer(`${id}-base`, sourceId))
+  // Fit is carried per source rather than fixed at 'cover'. Cover crops
+  // anything that is not 16:9, which silently cut the top and bottom off a
+  // portrait clip with no way to see the whole frame. The compositor has
+  // always supported contain/stretch; nothing passed the value through.
+  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform))
+  // The scripture overlay is authored at frame size, so it must never be
+  // refitted — stretching or cropping it would distort the type.
+  // PiP sits above the base shot and below every graphic: a name strap or a
+  // verse should read over the inset, not be hidden behind it. Cover, so the
+  // inset is filled rather than letterboxed inside its own little box.
+  if (pip && pip.sourceId !== sourceId) {
+    layers.push(createLayer(`${id}-pip`, pip.sourceId, {
+      rect: pip.rect, fit: 'cover', cornerRadius: pip.radius,
+    }))
+  }
   if (withGraphic) layers.push(createLayer(`${id}-gfx`, GRAPHIC_SOURCE_ID))
+  // Broadcast graphics sit above scripture: a name strap or ticker should
+  // read over a verse, not under it. Also never refitted — authored at frame
+  // size, so any fit would distort it.
+  if (withGraphics) layers.push(createLayer(`${id}-gfx2`, GRAPHICS_SOURCE_ID))
   return createScene(id, name, layers)
+}
+
+/**
+ * The vertical feed's own scene.
+ *
+ * 'fit' and 'blur' both keep the whole frame — nothing cropped — and differ
+ * only in what fills the space either side. 'blur' puts a zoomed, blurred,
+ * dimmed copy of the same picture behind it, so the screen is filled
+ * without inventing or discarding anything; it is what the vertical
+ * platforms do themselves. 'fill' crops, and is right only when the source
+ * is already close to 9:16.
+ */
+export function buildVerticalScene(
+  sourceId: string, label: string, fit: VerticalFit, withGraphics: boolean,
+  transform?: SourceTransform,
+): Scene {
+  const layers: Layer[] = []
+
+  layers.push(...baseLayers('vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform))
+
+  // Graphics are authored at frame size, so they are never refitted.
+  if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_VERT_ID))
+  return createScene('vertical', label, layers)
+}
+
+/** Source fit → compositor fit. 'fill' is the engine's 'stretch'. */
+function toFitMode(fit?: string): FitMode | 'blur' {
+  if (fit === 'blur') return 'blur'
+  return fit === 'contain' ? 'contain' : fit === 'fill' ? 'stretch' : 'cover'
 }
 
 export interface CompositorController {
@@ -116,6 +293,15 @@ export interface CompositorController {
   cut: () => void
   /** True while a transition is animating — TAKE should be disabled. */
   isTransitioning: () => boolean
+
+  /** Start a transition the operator drives by hand. False if none can start. */
+  beginManual: (kind: TransitionKind, durationMs: number) => boolean
+  /** Move a hand-driven transition, 0..1. */
+  setProgress: (p: number) => void
+  /** The bar reached the far end: bring app state in step with the swap. */
+  completeManual: () => void
+  /** Released short of the end: abandon and stay on air. */
+  cancelManual: () => void
 }
 
 /**
@@ -124,10 +310,51 @@ export interface CompositorController {
  * Call once per page. Keeps textures, scenes and the scripture overlay in sync
  * with the media engine and the currently projected graphic.
  */
+/**
+ * Re-shape the whole render chain. The compositor's scenes are normalised so
+ * nothing moves, but the two overlay canvases are pixel buffers and have to
+ * be rebuilt, or a vertical programme would composite a wide graphic layer
+ * stretched across it.
+ */
+export function applyOutputFormat(width: number, height: number): void {
+  const c = getCompositor()
+  if (!c) return
+  c.resize(width, height)
+
+  if (_textRenderer) {
+    _textRenderer.canvas.width = width
+    _textRenderer.canvas.height = height
+    // Re-register: the texture is bound to the old canvas backing store.
+    c.registerSource(GRAPHIC_SOURCE_ID, _textRenderer.canvas)
+  }
+  if (_graphics) {
+    _graphics.canvas.width = width
+    _graphics.canvas.height = height
+    c.registerSource(GRAPHICS_SOURCE_ID, _graphics.canvas)
+    // Resizing a canvas clears it, so anything on air has to be redrawn —
+    // otherwise a graphic would vanish the moment the format changed.
+    const live = _graphics.current
+    if (live) _graphics.show(live)
+  }
+}
+
 export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorController {
+  // Follow the producer's format for as long as the switcher is mounted.
+  const format = useFormatStore(s => s.format)
+  useEffect(() => {
+    applyOutputFormat(format.width, format.height)
+  }, [format.width, format.height])
+
   const sources   = useMediaEngine(s => s.sources)
   const programId = useMediaEngine(s => s.programId)
   const previewId = useMediaEngine(s => s.previewId)
+  const liveGraphics = useGraphicsStore(s => s.live)
+  const vertSource = useVerticalStore(s => s.sourceId)
+  const vertFit    = useVerticalStore(s => s.fit)
+  const pipSource = usePipStore(s => s.sourceId)
+  const pipCorner = usePipStore(s => s.corner)
+  const pipSize   = usePipStore(s => s.size)
+  const pipRadius = usePipStore(s => s.radius)
 
   const graphicRef = useRef(liveGraphic)
   graphicRef.current = liveGraphic
@@ -140,6 +367,11 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     const liveIds = new Set<string>()
 
     for (const source of sources) {
+      // Audio-only sources have no frame to texture. Registering one would
+      // create a video element that never yields a frame, and switching to it
+      // would put black on air.
+      if (source.hasVideo === false) continue
+
       const video = ensureVideo(source.id)
       if (video) {
         liveIds.add(source.id)
@@ -181,20 +413,48 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     const compositor = getCompositor()
     if (!compositor) return
 
+    // Including the layer only while something is on it keeps an empty
+    // transparent canvas out of every composite.
+    const graphicsOn = liveGraphics !== null
+
     const programLabel = sources.find(s => s.id === programId)?.label ?? 'Program'
     const previewLabel = sources.find(s => s.id === previewId)?.label ?? 'Preview'
 
     // A transition in flight owns the program scene; replacing it mid-flight
     // would tear the animation.
+    const programSrc = sources.find(s => s.id === programId)
+    const previewSrc = sources.find(s => s.id === previewId)
+    const programFit = toFitMode(programSrc?.fit)
+    const previewFit = toFitMode(previewSrc?.fit)
+
+    // The inset follows the output's shape, so a square box is not stamped
+    // onto a vertical frame.
+    const pip: PipSpec | null = pipSource
+      ? { sourceId: pipSource, rect: rectFor(pipCorner, pipSize), radius: pipRadius }
+      : null
+
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
-        buildScene('program', programLabel, programId, Boolean(liveGraphic)),
+        buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
+          programSrc?.transform),
       )
     }
+    // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
-      buildScene('preview', previewLabel, previewId, false),
+      buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
+                 previewSrc?.transform),
     )
-  }, [programId, previewId, sources, liveGraphic])
+
+    // A vertical feed on its own camera stops being a crop of programme and
+    // becomes a second shot. Null puts it back on programme, where the
+    // compositor's own fit and reframe apply instead.
+    const vertLabel = sources.find(s => s.id === vertSource)?.label ?? 'Vertical'
+    compositor.setOutputScene(
+      VERTICAL_FEED,
+      vertSource ? buildVerticalScene(vertSource, vertLabel, vertFit, graphicsOn) : null,
+    )
+  }, [programId, previewId, sources, liveGraphic, liveGraphics,
+      pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit])
 
   return {
     take: (kind, durationMs) => {
@@ -216,6 +476,22 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     },
 
     isTransitioning: () => getCompositor()?.isTransitioning ?? false,
+
+    // ── Hand-driven transition, for the T-bar ────────────────────────────
+    beginManual: (kind: TransitionKind, durationMs: number) =>
+      getCompositor()?.beginManualTransition({ kind, durationMs }) ?? false,
+
+    setProgress: (p: number) => getCompositor()?.setTransitionProgress(p),
+
+    completeManual: () => {
+      // The compositor swaps its own scenes at progress 1; this brings the
+      // media engine's idea of program along, so labels and source badges
+      // do not keep pointing at the shot that just left air.
+      const engine = useMediaEngine.getState()
+      if (engine.previewId) engine.cutToProgram()
+    },
+
+    cancelManual: () => getCompositor()?.cancelTransition(),
   }
 }
 
@@ -226,7 +502,9 @@ export function useProgramCanvas(container: React.RefObject<HTMLDivElement>): vo
     const host = container.current
     if (!compositor || !host) return
 
-    const canvas = compositor.canvas
+    // The primary feed's own surface, not the GL canvas — that is scratch
+    // shared by every feed, so it holds whichever was drawn last.
+    const canvas = compositor.programCanvas
     canvas.style.width = '100%'
     canvas.style.height = '100%'
     canvas.style.display = 'block'

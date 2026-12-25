@@ -1,4 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type CSSProperties } from 'react'
+import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
+import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/production/VerticalMonitor'
+import { monitorFrame } from '../lib/monitorFrame'
+import { SafeAreas, GuideToggle, useGuideStore } from '../components/production/SafeAreas'
+import { ReplayBar } from '../components/production/Replay'
+import { PipBar } from '../components/production/PipBar'
+import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
 import { useNavigate } from 'react-router-dom'
 import {
   Crown, Menu, Bell, MessageSquare, HelpCircle, ChevronDown, Cpu, Wifi,
@@ -6,19 +13,37 @@ import {
   SlidersHorizontal, Play, Radio, MonitorSmartphone, Settings, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, Send,
   RotateCw, Pause, Circle, Link2, ChevronRight, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2,
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2,
 } from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
 } from '../hooks/useCompositor'
-import { useMediaEngine, getStream, type SourceType, type NetworkProtocol } from '../hooks/useMediaEngine'
+import { useMediaEngine, getStream, type SourceType, type NetworkProtocol, type SourceFit, NO_TRANSFORM} from '../hooks/useMediaEngine'
+import { getAudioMixer } from '../hooks/useAudioMixer'
 import { useServiceStore } from '../stores/serviceStore'
 import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
 import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { cn } from '../lib/utils'
+import { TBar } from '../components/production/TBar'
+import { GfxRow } from '../components/production/GfxRow'
+import { CallPanel } from '../components/production/CallPanel'
+import { useGraphicsStore } from '../stores/graphicsStore'
+import { useFormatStore } from '../stores/formatStore'
+import { FormatPicker } from '../components/production/FormatPicker'
+
+/**
+ * Ceiling on monitor height. The switcher's lower half — sources, the mixer,
+ * streaming — has to stay reachable, and the layout clips instead of
+ * scrolling, so a monitor that grew with its column would push all of it off
+ * the bottom the moment the format went vertical. The picture is pillarboxed
+ * within this instead.
+ */
+const MONITOR_MAX_H = '42vh'
+import { Knob } from '../components/audio/Knob'
+import { Meter } from '../components/audio/Meter'
 
 // Canonical 66-book names for reference lookup (matches bundled Bible keys).
 const BIBLE_BOOKS = [
@@ -129,6 +154,20 @@ export function ProductionPage() {
   const [stageGraphic, setStageGraphic] = useState<Graphic | null>(null)
   const [streaming, setStreaming] = useState(false)
 
+  // The stage-display window is a separate Electron renderer process with no
+  // shared JS state — this is the only path by which it learns what's
+  // actually on stage. Runs on every change so a producer pushing/clearing a
+  // verse updates the confidence monitor live, same as the in-app preview.
+  useEffect(() => {
+    window.glorycast?.stage.send({
+      body: stageGraphic?.text ?? null,
+      reference: stageGraphic?.ref ?? null,
+      translation: stageGraphic?.translation ?? null,
+      nextUp: null,
+      notes: null,
+    })
+  }, [stageGraphic])
+
   // The GPU compositor produces the actual program frame. The live graphic is
   // passed in so scripture is composited into the output rather than being a
   // DOM overlay the stream would never see.
@@ -154,7 +193,7 @@ function Panel({ title, right, children, className }: {
   title?: string; right?: React.ReactNode; children: React.ReactNode; className?: string
 }) {
   return (
-    <section className={cn('rounded-xl bg-[#0c0c15] border border-white/[0.06] flex flex-col min-h-0', className)}>
+    <section className={cn('rounded-xl bg-chrome border border-white/[0.06] flex flex-col min-h-0', className)}>
       {title && (
         <div className="flex items-center justify-between px-3 h-9 shrink-0 border-b border-white/[0.05]">
           <h3 className="text-[12px] font-semibold tracking-wide text-white/75 uppercase">{title}</h3>
@@ -177,17 +216,61 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
   stageGraphic: Graphic | null
   setStageGraphic: (v: Graphic | null) => void
 }) {
+  const verticalOn = useVerticalStore(s => s.enabled)
   return (
     <div className="grid grid-cols-12 gap-3">
       <div className="col-span-7 space-y-3">
-        <div className="grid grid-cols-2 gap-3">
-          <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
-          <PreviewMonitor compositor={compositor} />
+        {/* All three feeds in one row. The vertical one belongs beside the
+            others, not below: it is judged by comparison with the wide
+            picture, and stacking it pushed the sources and mixer off the
+            bottom of a 1000px screen, which clips rather than scrolls. */}
+        <div className="flex flex-wrap gap-3 items-start">
+          {/* Program and Preview take equal share and may not be squeezed
+              below a width where the picture is still worth looking at.
+              A fixed 210px rail for the vertical feed could not shrink, so
+              in a 335px column it took 210 and left these two 53px each —
+              the pair the operator actually cuts on, reduced to slivers.
+              Both now carry a floor, and the vertical wraps to its own line
+              when all three will not fit rather than starving them. */}
+          <div className="flex-1 basis-[260px] min-w-[200px]">
+            <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
+          </div>
+          <div className="flex-1 basis-[260px] min-w-[200px]">
+            <PreviewMonitor compositor={compositor} />
+          </div>
+          {verticalOn && (
+            // Shrinkable, not fixed, and narrow enough to sit alongside on a
+            // wide screen while still readable when it wraps beneath.
+            <div className="basis-[170px] grow-0 shrink min-w-[132px] max-w-[210px]">
+              <VerticalMonitor streaming={streaming} />
+            </div>
+          )}
         </div>
+        <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <ReplayBar streaming={streaming} />
+          <PipBar />
+          <ClipButton feed={PRIMARY_OUTPUT} label="wide" live={streaming} />
+          {verticalOn && <ClipButton feed={VERTICAL_FEED} label="vertical" live={streaming} />}
+          {!verticalOn && <VerticalToggle />}
+          <p className="text-[9.5px] text-white/30 leading-snug basis-full">
+            Clips save what already happened, from a rolling buffer of the last
+            few minutes. No re-encode, so it will not disturb the stream.
+          </p>
+        </div>
+        {/* Between the monitors and the sources: a graphic is fired against
+            what is on air, so it belongs beside the thing being watched. */}
+        <GfxRow />
         <SourcesPanel />
       </div>
       <div className="col-span-2"><AiAssistant onLive={setLiveGraphic} onStage={setStageGraphic} liveRef={liveGraphic?.ref} stageRef={stageGraphic?.ref} /></div>
-      <div className="col-span-3"><StagePanel graphic={stageGraphic} clearGraphic={() => setStageGraphic(null)} /></div>
+      <div className="col-span-3 flex flex-col gap-3 min-h-0">
+        {/* Guests belong beside the stage rail rather than in Add Source:
+            a call is opened once for a show, while sources come and go. */}
+        <CallPanel />
+        <div className="flex-1 min-h-0">
+          <StagePanel graphic={stageGraphic} clearGraphic={() => setStageGraphic(null)} />
+        </div>
+      </div>
     </div>
   )
 }
@@ -195,28 +278,37 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
 function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   elapsed: number; streaming: boolean; graphic: Graphic | null; clearGraphic: () => void
 }) {
+  const outputRatio = useFormatStore(s => s.format.ratio)
   const programId = useMediaEngine(s => s.programId)
   const sources   = useMediaEngine(s => s.sources)
   const prog = sources.find(s => s.id === programId)
 
+  const guides = useGuideStore(s => s.mode)
   const hostRef = useRef<HTMLDivElement>(null)
   useProgramCanvas(hostRef)
 
   return (
     <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col', streaming ? 'border-red-500/40' : 'border-white/10')}>
-      <div className="flex items-center justify-between px-3 h-8 bg-[#0c0c15] border-b border-white/[0.05]">
+      <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="flex items-center gap-2 text-[12px] font-bold">
           <span className={cn('w-2 h-2 rounded-full', streaming ? 'live-dot bg-red-500' : 'bg-white/30')} />
           <span className={streaming ? 'text-red-400' : 'text-white/60'}>PROGRAM</span>
           <span className="text-white/45 font-medium">{streaming ? '(LIVE)' : '(STANDBY)'}</span>
         </span>
-        <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? 'No Program'}</span>
+        <span className="flex items-center gap-2">
+          <GuideToggle />
+          <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? 'No Program'}</span>
+        </span>
       </div>
       {/* The composited program frame. This canvas IS the output — what the
           congregation and the stream see — so any graphic must be a compositor
           layer, never a DOM overlay sitting on top of it. */}
-      <div className="relative aspect-video bg-black group">
+      <div
+        className="relative bg-black group mx-auto"
+        style={monitorFrame(outputRatio, MONITOR_MAX_H)}
+      >
         <div ref={hostRef} className="absolute inset-0" />
+        <SafeAreas mode={guides} />
 
         {!programId && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -234,7 +326,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
           </button>
         )}
       </div>
-      <div className="flex items-center gap-4 px-3 h-9 bg-[#0c0c15] text-[11px]">
+      <div className="flex items-center gap-4 px-3 h-9 bg-chrome text-[11px]">
         {streaming
           ? <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-600 text-white font-bold"><Circle size={7} className="fill-white" /> LIVE</span>
           : <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/10 text-white/50 font-bold">OFF AIR</span>}
@@ -257,6 +349,7 @@ const TRANSITIONS = [
 const DURATIONS = [0.5, 1.0, 1.5, 2.0]
 
 function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
+  const outputRatio = useFormatStore(s => s.format.ratio)
   const previewId = useMediaEngine(s => s.previewId)
   const sources   = useMediaEngine(s => s.sources)
   const prev = sources.find(s => s.id === previewId)
@@ -265,8 +358,79 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
   const [duration, setDuration] = useState(1.0)
   const [busy, setBusy]         = useState(false)
 
+  const guides = useGuideStore(s => s.mode)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   usePreviewCanvas(canvasRef)
+
+  // ── Reposition the live graphic by dragging it on preview ───────────────
+  // The producer works here, not on the Graphics page, and preview is the
+  // right surface for it: the graphic can be moved before the shot it
+  // belongs to reaches air.
+  const liveGfx = useGraphicsStore(s => s.live)
+  const nudgeGfx = useGraphicsStore(s => s.nudgeLive)
+  const gfxDrag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+  const [draggingGfx, setDraggingGfx] = useState(false)
+
+  const gfxDown = (e: React.PointerEvent) => {
+    if (!liveGfx) return
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    gfxDrag.current = {
+      x: e.clientX, y: e.clientY,
+      ox: liveGfx.offsetX ?? 0, oy: liveGfx.offsetY ?? 0,
+    }
+    setDraggingGfx(true)
+  }
+
+  const gfxMove = (e: React.PointerEvent) => {
+    const d = gfxDrag.current
+    if (!d) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    // Fractions of the frame, clamped so a graphic cannot be dragged off
+    // screen and lost.
+    nudgeGfx(
+      Math.max(-1, Math.min(1, d.ox + (e.clientX - d.x) / r.width)),
+      Math.max(-1, Math.min(1, d.oy + (e.clientY - d.y) / r.height)),
+    )
+  }
+
+  const gfxUp = () => { gfxDrag.current = null; setDraggingGfx(false) }
+
+  // ── Move and resize the source itself ──────────────────────────────────
+  // The case this exists for is a phone clip on a wide programme, or a wide
+  // camera on the vertical feed: the shapes do not match and no single fit
+  // is right for every shot. Deliberately a mode rather than always-on,
+  // because dragging would otherwise be ambiguous whenever a graphic is up.
+  const setTransform   = useMediaEngine(s => s.setSourceTransform)
+  const resetTransform = useMediaEngine(s => s.resetSourceTransform)
+  const [placing, setPlacing] = useState(false)
+  const tf = prev?.transform ?? NO_TRANSFORM
+  const srcDrag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
+
+  const srcDown = (e: React.PointerEvent) => {
+    if (!previewId) return
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    srcDrag.current = { x: e.clientX, y: e.clientY, ox: tf.x, oy: tf.y }
+  }
+  const srcMove = (e: React.PointerEvent) => {
+    const d = srcDrag.current
+    if (!d || !previewId) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setTransform(previewId, {
+      x: d.ox + (e.clientX - d.x) / r.width,
+      y: d.oy + (e.clientY - d.y) / r.height,
+    })
+  }
+  const srcUp = () => { srcDrag.current = null }
+  const srcWheel = (e: React.WheelEvent) => {
+    if (!previewId) return
+    // Read the live value rather than the render's copy: a spin of the wheel
+    // fires many events before React re-renders, and off the stale closure
+    // every one of them computed from the same starting scale, so a fast
+    // spin moved it one notch.
+    const live = useMediaEngine.getState().sources.find(x => x.id === previewId)?.transform ?? NO_TRANSFORM
+    // Proportional, so one notch feels the same at every size.
+    setTransform(previewId, { scale: live.scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06) })
+  }
 
   const take = () => {
     if (!previewId || busy) return
@@ -283,22 +447,65 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
 
   return (
     <div className="rounded-xl overflow-hidden border border-emerald-500/30 bg-black flex flex-col">
-      <div className="flex items-center justify-between px-3 h-8 bg-[#0c0c15] border-b border-white/[0.05]">
+      <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="text-[12px] font-bold text-emerald-300/90">PREVIEW</span>
-        <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prev?.label ?? '—'}</span>
+        <div className="flex items-center gap-1.5">
+          {previewId && (
+            <button
+              onClick={() => setPlacing(v => !v)}
+              title="Move and resize this source in the frame — drag to move, scroll to resize"
+              className={cn('text-[9px] px-1.5 py-0.5 rounded font-bold transition-colors',
+                placing ? 'bg-emerald-500 text-white' : 'bg-white/5 text-white/45 hover:bg-white/10')}
+            >
+              PLACE
+            </button>
+          )}
+          <span className="text-[11px] text-white/40 font-mono truncate max-w-[90px]">{prev?.label ?? '—'}</span>
+        </div>
       </div>
       {/* Composed preview — the same render path as program, so what you see
           here is exactly what a TAKE will put on air. */}
-      <div className="relative aspect-video bg-black">
+      <div
+        onPointerDown={placing ? srcDown : gfxDown}
+        onPointerMove={placing ? srcMove : gfxMove}
+        onPointerUp={placing ? srcUp : gfxUp}
+        onPointerCancel={placing ? srcUp : gfxUp}
+        onWheel={placing ? srcWheel : undefined}
+        onDoubleClick={() => placing
+          ? previewId && resetTransform(previewId)
+          : liveGfx && nudgeGfx(0, 0)}
+        style={monitorFrame(outputRatio, MONITOR_MAX_H)}
+        className={cn('relative bg-black touch-none mx-auto',
+          (placing ? previewId : liveGfx) && 'cursor-move')}
+      >
         <canvas ref={canvasRef} className="w-full h-full object-cover" />
+        {/* Guides belong on preview most of all: this is where a shot is
+            framed before anyone decides to put it on air. */}
+        <SafeAreas mode={guides} />
         {!previewId && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <span className="text-[11px] text-white/30">Select a source below</span>
           </div>
         )}
+        {placing && previewId && (
+          <span
+            title="Drag to move · scroll to resize · double-click resets"
+            className="absolute bottom-1 right-1.5 text-[9px] text-emerald-300 pointer-events-none font-mono whitespace-nowrap bg-black/55 px-1 rounded"
+          >
+            {Math.round(tf.scale * 100)}% · drag · scroll
+          </span>
+        )}
+        {!placing && liveGfx && (
+          <span className={cn('absolute bottom-1 right-1.5 text-[9px] pointer-events-none transition-colors',
+            draggingGfx ? 'text-purple-300' : 'text-white/35')}>
+            {(liveGfx.offsetX || liveGfx.offsetY)
+              ? 'Double-click to reset the graphic'
+              : 'Drag to move the graphic'}
+          </span>
+        )}
       </div>
 
-      <div className="px-3 py-2.5 bg-[#0c0c15] space-y-2.5">
+      <div className="px-3 py-2.5 bg-chrome space-y-2.5">
         <div className="grid grid-cols-4 gap-1.5">
           {TRANSITIONS.map(t => (
             <button
@@ -332,18 +539,36 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
           ))}
         </div>
 
-        <button
-          onClick={take}
-          disabled={!previewId || busy}
-          className={cn(
-            'w-full py-2 rounded-lg text-[13px] font-bold tracking-wider transition-colors',
-            !previewId || busy
-              ? 'bg-white/[0.05] text-white/25 cursor-not-allowed'
-              : 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-500 hover:to-fuchsia-500',
-          )}
-        >
-          {busy ? `${trans.label}…` : 'TAKE'}
-        </button>
+        <div className="flex items-start gap-3">
+          <div className="flex-1 min-w-0">
+            <button
+              onClick={take}
+              disabled={!previewId || busy}
+              className={cn(
+                'w-full py-2 rounded-lg text-[13px] font-bold tracking-wider transition-colors',
+                !previewId || busy
+                  ? 'bg-white/[0.05] text-white/25 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-500 hover:to-fuchsia-500',
+              )}
+            >
+              {busy ? `${trans.label}…` : 'TAKE'}
+            </button>
+            <p className="text-[9.5px] text-white/30 mt-2 leading-relaxed">
+              TAKE runs the set duration. Drag the bar to mix by hand and hold
+              part-way.
+            </p>
+          </div>
+
+          {/* A cut has no midpoint, so there is nothing for a bar to sit in. */}
+          <TBar
+            disabled={!previewId || busy || trans.kind === 'cut'}
+            height={104}
+            onBegin={() => compositor.beginManual(trans.kind, duration * 1000)}
+            onProgress={compositor.setProgress}
+            onComplete={compositor.completeManual}
+            onCancel={compositor.cancelManual}
+          />
+        </div>
       </div>
     </div>
   )
@@ -363,6 +588,7 @@ const CATEGORIES: { label: string; types: SourceType[] }[] = [
 const SOURCE_ICON: Record<string, typeof Camera> = {
   camera: Camera, screen: Monitor, media: Film, image: ImageIcon,
   color: Palette, timer: TimerIcon, clock: Clock, pattern: Cpu, ndi: Link2, network: Wifi,
+  microphone: Mic,
 }
 
 function SourcesPanel() {
@@ -372,6 +598,10 @@ function SourcesPanel() {
   const assignToPreview = useMediaEngine(s => s.assignToPreview)
   const assignToProgram = useMediaEngine(s => s.assignToProgram)
   const removeSource    = useMediaEngine(s => s.removeSource)
+  const setSourceFit    = useMediaEngine(s => s.setSourceFit)
+  const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
+  const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
+  const setMediaMuted   = useMediaEngine(s => s.setMediaMuted)
 
   const [tab, setTab] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -383,7 +613,7 @@ function SourcesPanel() {
 
   // After adding, reveal it: jump to ALL, load it onto Preview, and reset the
   // Add Source menu back to its root so the next open doesn't resume mid-flow.
-  const [menuView, setMenuView] = useState<'root' | 'camera' | 'network'>('root')
+  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network'>('root')
   const [networkProtocol, setNetworkProtocol] = useState<NetworkProtocol | null>(null)
   const reveal = (id: string | null) => {
     setMenuOpen(false)
@@ -394,6 +624,7 @@ function SourcesPanel() {
   }
   const [camError, setCamError] = useState<string | null>(null)
   const cameras = useMediaEngine(s => s.cameras)
+  const mics = useMediaEngine(s => s.microphones)
 
   // Camera used to always grab whatever the OS calls "default" — with two or
   // three cameras plugged in (the normal case for a multi-camera service)
@@ -413,6 +644,25 @@ function SourcesPanel() {
     const id = await useMediaEngine.getState().addCamera(deviceId, label)
     if (!id) { setCamError('Could not start that camera — it may be in use by another app'); return }
     reveal(id)
+  }
+
+  // The mixer's whole reason to exist. Without a microphone source nothing
+  // ever produces an audio track, so the Audio Mixer had no channels at all.
+  const openMicPicker = async () => {
+    setCamError(null)
+    const me = useMediaEngine.getState()
+    if (me.permissionState !== 'granted') {
+      const ok = await me.requestPermission()
+      if (!ok) { setCamError('Microphone permission denied'); return }
+    }
+    await me.enumerateDevices()
+    setMenuView('mic')
+  }
+  const pickMic = async (deviceId: string, label: string) => {
+    const id = await useMediaEngine.getState().addMicrophone(deviceId, label)
+    if (!id) { setCamError('Could not open that microphone — it may be in use by another app'); return }
+    // Audio-only: deliberately NOT sent to preview, which would put black on air.
+    setMenuOpen(false); setMenuView('root'); setTab(0)
   }
 
   const addScreen = async () => {
@@ -441,34 +691,45 @@ function SourcesPanel() {
   }
 
   return (
-    <Panel className="bg-[#0c0c15]">
-      <div className="flex items-center gap-1 px-3 h-10 border-b border-white/[0.05] overflow-x-auto">
-        {CATEGORIES.map((c, i) => (
-          <button
-            key={c.label}
-            onClick={() => setTab(i)}
-            className={cn(
-              'px-2.5 py-1 rounded-md text-[10.5px] font-semibold tracking-wide whitespace-nowrap transition-colors',
-              // white/40 on this panel's near-black background sits around a
-              // 2.5:1 contrast ratio — well under WCAG AA's 4.5:1 floor for
-              // normal text, which is exactly why these tabs (ALL SOURCES,
-              // VIDEO, MEDIA…) were unreadable until clicked into their
-              // higher-contrast active state.
-              tab === i ? 'text-purple-300 bg-purple-600/15' : 'text-white/65 hover:text-white/90',
-            )}
-          >{c.label}</button>
-        ))}
-        <div className="ml-auto relative flex items-center gap-2">
+    <Panel className="bg-chrome">
+      <div className="flex items-center gap-1 px-3 h-10 border-b border-white/[0.05]">
+        {/* Only the tab strip scrolls horizontally. It used to own overflow-x-auto
+            directly on this row, but CSS forces overflow-y to clip too whenever
+            overflow-x is non-visible — that silently clipped the absolutely
+            positioned Add Source dropdown below, which sits in this same row.
+            Scoping the scroll to just the tabs keeps the dropdown unclipped. */}
+        <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+          {CATEGORIES.map((c, i) => (
+            <button
+              key={c.label}
+              onClick={() => setTab(i)}
+              className={cn(
+                'px-2.5 py-1 rounded-md text-[10.5px] font-semibold tracking-wide whitespace-nowrap transition-colors',
+                // white/40 on this panel's near-black background sits around a
+                // 2.5:1 contrast ratio — well under WCAG AA's 4.5:1 floor for
+                // normal text, which is exactly why these tabs (ALL SOURCES,
+                // VIDEO, MEDIA…) were unreadable until clicked into their
+                // higher-contrast active state.
+                tab === i ? 'text-purple-300 bg-purple-600/15' : 'text-white/65 hover:text-white/90',
+              )}
+            >{c.label}</button>
+          ))}
+        </div>
+        <div className="ml-auto relative flex items-center gap-2 shrink-0">
+          {/* Beside Add Source because both answer "what am I making?", and
+              because the shape has to be settled before sources are framed. */}
+          <FormatPicker compact />
           <button onClick={() => setMenuOpen(o => !o)} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-600/80 hover:bg-purple-600 text-[11px] font-medium text-white">
             <Plus size={12} /> Add Source
           </button>
           {menuOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => reveal(null)} />
-              <div className="absolute right-0 top-8 z-40 w-56 rounded-lg bg-[#15151f] border border-white/10 shadow-2xl p-1.5">
+              <div className="absolute right-0 top-8 z-40 w-56 rounded-lg bg-chrome border border-white/10 shadow-2xl p-1.5">
                 {menuView === 'root' && (
                   <div className="space-y-0.5">
                     <AddItem icon={Camera}  label="Camera"        onClick={openCameraPicker} />
+                    <AddItem icon={Mic}     label="Microphone"    onClick={openMicPicker} />
                     <AddItem icon={Monitor} label="Screen Share"  onClick={addScreen} />
                     <AddItem icon={Link2}   label="NDI / Network" onClick={() => setMenuView('network')} />
                     <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} />
@@ -496,6 +757,28 @@ function SourcesPanel() {
                         >
                           <Camera size={12} className="text-purple-300 shrink-0" />
                           <span className="truncate">{c.label || 'Camera'}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {menuView === 'mic' && (
+                  <div className="p-0.5">
+                    <BackRow onClick={() => setMenuView('root')} />
+                    {mics.length === 0 ? (
+                      <p className="px-2 py-3 text-[10.5px] text-white/40 leading-relaxed">
+                        No microphones detected. Check the device is connected and not in use by another app.
+                      </p>
+                    ) : (
+                      mics.map(m => (
+                        <button
+                          key={m.deviceId}
+                          onClick={() => pickMic(m.deviceId, m.label?.split('(')[0].trim() || 'Microphone')}
+                          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[11px] text-white/80 hover:bg-white/[0.06] text-left transition-colors"
+                        >
+                          <Mic size={12} className="text-emerald-300 shrink-0" />
+                          <span className="truncate">{m.label?.split('(')[0].trim() || 'Microphone'}</span>
                         </button>
                       ))
                     )}
@@ -540,7 +823,12 @@ function SourcesPanel() {
       {list.length === 0 ? (
         <div className="p-8 text-center text-white/30">
           <Plus size={22} className="mx-auto mb-2 opacity-40" />
-          <p className="text-[12px]">No {cat.label.toLowerCase()} yet — click <span className="text-purple-300 font-medium">Add Source</span></p>
+          <p className="text-[12px]">
+            No {cat.label.toLowerCase()} yet — click{' '}
+            <button onClick={() => setMenuOpen(true)} className="text-purple-300 font-medium hover:text-purple-200 underline underline-offset-2">
+              Add Source
+            </button>
+          </p>
         </div>
       ) : (
         <div className="p-2.5 grid grid-cols-7 gap-2">
@@ -550,9 +838,9 @@ function SourcesPanel() {
             return (
               <div
                 key={s.id}
-                onClick={() => assignToPreview(s.id)}
-                onDoubleClick={() => assignToProgram(s.id)}
-                title="Click → Preview · Double-click → Program"
+                onClick={() => { if (s.hasVideo !== false) assignToPreview(s.id) }}
+                onDoubleClick={() => { if (s.hasVideo !== false) assignToProgram(s.id) }}
+                title={s.hasVideo === false ? 'Audio only — mix it on the Audio Mixer page' : 'Click → Preview · Double-click → Program'}
                 className={cn(
                   'rounded-lg overflow-hidden border bg-black/40 group cursor-pointer transition-colors relative',
                   onPgm ? 'border-red-500' : onPvw ? 'border-emerald-500' : 'border-white/[0.07] hover:border-purple-500/40',
@@ -565,7 +853,61 @@ function SourcesPanel() {
                   onClick={e => { e.stopPropagation(); removeSource(s.id) }}
                   className="absolute top-1 left-1 w-4 h-4 rounded bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
                 ><Trash2 size={9} className="text-white/70" /></button>
-                <div className="px-1.5 py-1 bg-[#0a0a12] flex items-center gap-1">
+                {/* Media transport. Imported clips now start paused and
+                    silent, so the operator cues them rather than having audio
+                    hit the room the instant a file is added. */}
+                {s.type === 'media' && (
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    className="absolute bottom-7 inset-x-1 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <button
+                      onClick={() => toggleMediaPlayback(s.id)}
+                      title={s.playing ? 'Pause' : 'Play'}
+                      className="w-5 h-5 rounded bg-black/70 flex items-center justify-center shrink-0"
+                    >
+                      {s.playing
+                        ? <Pause size={9} className="text-white/85" />
+                        : <Play size={9} className="text-white/85" />}
+                    </button>
+                    <button
+                      onClick={() => setMediaMuted(s.id, !s.muted)}
+                      title={s.muted ? 'Unmute' : 'Mute'}
+                      className="w-5 h-5 rounded bg-black/70 flex items-center justify-center shrink-0"
+                    >
+                      <span className={cn('text-[7px] font-bold', s.muted ? 'text-red-400' : 'text-white/85')}>
+                        {s.muted ? 'M' : '♪'}
+                      </span>
+                    </button>
+                    <input
+                      type="range" min={0} max={1} step={0.05}
+                      value={s.volume ?? 1}
+                      onChange={e => setMediaVolume(s.id, +e.target.value)}
+                      title="Clip volume"
+                      className="flex-1 h-1 accent-emerald-500 min-w-0"
+                    />
+                  </div>
+                )}
+                {/* Fit control — anything whose native aspect may not be 16:9.
+                    Camera, screen and generated sources are already frame-shaped. */}
+                {(s.type === 'image' || s.type === 'media') && (
+                  <button
+                    onClick={e => {
+                      e.stopPropagation()
+                      // 'blur' sits next to 'contain' because it is the same choice —
+                      // keep the whole frame — with the dead space filled.
+                      const order: SourceFit[] = ['contain', 'blur', 'cover', 'fill']
+                      const next = order[(order.indexOf(s.fit ?? 'contain') + 1) % order.length]
+                      setSourceFit(s.id, next)
+                    }}
+                    title={`Fit: ${s.fit ?? 'contain'} — click to change`}
+                    className="absolute top-1 left-6 h-4 px-1 rounded bg-black/60 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity"
+                  >
+                    <Maximize2 size={8} className="text-white/70" />
+                    <span className="text-[7px] font-bold uppercase text-white/70">{s.fit ?? 'contain'}</span>
+                  </button>
+                )}
+                <div className="px-1.5 py-1 bg-chrome flex items-center gap-1">
                   <Icon size={9} className="text-white/40 shrink-0" />
                   <span className="text-[9.5px] font-medium text-white/75 truncate">{s.label}</span>
                 </div>
@@ -599,6 +941,8 @@ function BackRow({ onClick }: { onClick: () => void }) {
 // unwired) SourceGrid component used — protocol-specific hint and placeholder
 // so an operator knows exactly what to paste.
 
+interface NdiSender { name: string; host?: string; address?: string; port?: number }
+
 const NETWORK_PROTOCOLS: NetworkProtocol[] = ['ndi', 'rtmp', 'srt', 'hls', 'whep']
 
 const PROTOCOL_META: Record<NetworkProtocol, { label: string; hint: string; placeholder: string }> = {
@@ -619,6 +963,26 @@ function NetworkConnectForm({
   const meta = PROTOCOL_META[protocol]
   const [label, setLabel] = useState('')
   const [url, setUrl] = useState('')
+  const [found, setFound] = useState<NdiSender[] | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [runtime, setRuntime] = useState<{ installed: boolean } | null>(null)
+
+  // NDI senders advertise over mDNS, so they can be FOUND without the NDI
+  // SDK. Receiving the pictures is what needs the runtime, and that is a
+  // separate thing to say rather than a source that joins the rail and
+  // never shows an image.
+  const scan = async () => {
+    const api = window.glorycast?.ndi
+    if (!api) { setFound([]); return }
+    setScanning(true)
+    try {
+      const [senders, rt] = await Promise.all([api.discover(2500), api.runtime()])
+      setFound(senders)
+      setRuntime(rt)
+    } catch { setFound([]) } finally { setScanning(false) }
+  }
+
+  useEffect(() => { if (protocol === 'ndi') void scan() }, [protocol])
 
   return (
     <div className="p-1.5 space-y-2">
@@ -627,6 +991,51 @@ function NetworkConnectForm({
         <p className="text-[11px] font-semibold text-white/85">{meta.label}</p>
         <p className="text-[9px] text-white/35 leading-snug mt-0.5">{meta.hint}</p>
       </div>
+
+      {protocol === 'ndi' && (
+        <div className="rounded-md border border-white/10 bg-well p-1.5 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-bold text-white/45">
+              ON THIS NETWORK{found ? ` (${found.length})` : ''}
+            </span>
+            <button
+              onClick={scan} disabled={scanning}
+              className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 text-white/60 disabled:opacity-40"
+            >{scanning ? 'Scanning…' : 'Rescan'}</button>
+          </div>
+
+          {scanning && <p className="text-[9px] text-white/35">Listening for NDI senders…</p>}
+
+          {!scanning && found?.length === 0 && (
+            <p className="text-[9px] text-white/35 leading-snug">
+              None found. NDI senders announce themselves over the local network —
+              check the sender is running and on this subnet.
+            </p>
+          )}
+
+          {!scanning && found?.map(f => (
+            <button
+              key={f.name}
+              onClick={() => { setLabel(f.name); setUrl(f.name) }}
+              className="w-full text-left px-1.5 py-1 rounded bg-white/[0.04] hover:bg-white/10 transition-colors"
+            >
+              <span className="block text-[10px] text-white/85 truncate">{f.name}</span>
+              {(f.address || f.host) && (
+                <span className="block text-[8.5px] font-mono text-white/35 truncate">
+                  {f.address ?? f.host}{f.port ? `:${f.port}` : ''}
+                </span>
+              )}
+            </button>
+          ))}
+
+          {runtime && !runtime.installed && (found?.length ?? 0) > 0 && (
+            <p className="text-[9px] text-amber-300/80 leading-snug border-t border-white/10 pt-1">
+              Found, but the NDI runtime is not installed on this machine, so the
+              pictures cannot be received yet. Install NDI Tools to receive.
+            </p>
+          )}
+        </div>
+      )}
       <input
         value={label} onChange={e => setLabel(e.target.value)}
         placeholder="Display name (optional)"
@@ -833,18 +1242,18 @@ function StagePanel({ graphic, clearGraphic }: { graphic: Graphic | null; clearG
         </div>
 
         {tab === 0 && (
-          <div className="rounded-lg bg-black/30 border border-white/[0.06] p-3 text-[11px] text-white/40 leading-relaxed">
+          <div className="rounded-lg bg-well border border-white/[0.06] p-3 text-[11px] text-white/40 leading-relaxed">
             {graphic ? <>Currently on stage: <span className="text-white/70 font-medium">{graphic.ref}</span></> : 'Nothing queued. Push a detected verse to In-House.'}
           </div>
         )}
         {tab === 1 && (
-          <textarea placeholder="Type stage notes for the speaker…" className="w-full h-20 rounded-lg bg-black/30 border border-white/[0.06] p-3 text-[11px] text-white/70 placeholder:text-white/25 outline-none resize-none focus:border-cyan-500/30" />
+          <textarea placeholder="Type stage notes for the speaker…" className="w-full h-20 rounded-lg bg-well border border-white/[0.06] p-3 text-[11px] text-white/70 placeholder:text-white/25 outline-none resize-none focus:border-cyan-500/30" />
         )}
         {tab === 2 && (
-          <textarea placeholder="Type an announcement to show on stage…" className="w-full h-20 rounded-lg bg-black/30 border border-white/[0.06] p-3 text-[11px] text-white/70 placeholder:text-white/25 outline-none resize-none focus:border-cyan-500/30" />
+          <textarea placeholder="Type an announcement to show on stage…" className="w-full h-20 rounded-lg bg-well border border-white/[0.06] p-3 text-[11px] text-white/70 placeholder:text-white/25 outline-none resize-none focus:border-cyan-500/30" />
         )}
         {tab === 3 && (
-          <div className="rounded-lg bg-black/30 border border-white/[0.06] p-3 flex flex-col items-center justify-center">
+          <div className="rounded-lg bg-well border border-white/[0.06] p-3 flex flex-col items-center justify-center">
             <div className={cn('text-3xl font-bold font-mono tabular-nums', secs === 0 ? 'text-red-400' : 'text-white')}>{fmtMS(secs)}</div>
             <div className="text-[10px] text-white/40 mt-1">Sermon Timer</div>
             <div className="flex items-center gap-2 mt-3">
@@ -876,72 +1285,133 @@ function BottomDeck({ streaming, setStreaming }: { streaming: boolean; setStream
 
 // ── Audio mixer (real input devices + master) ──────────────────────────────
 
-interface Chan { name: string; sub: string; level: number; master?: boolean; mute: boolean; solo: boolean }
 
 function AudioMixer() {
-  const microphones = useMediaEngine(s => s.microphones)
-  const permissionState = useMediaEngine(s => s.permissionState)
-  const [chans, setChans] = useState<Chan[]>([])
+  const sources = useMediaEngine(s => s.sources)
+  const [strips, setStrips] = useState<ReturnType<NonNullable<ReturnType<typeof getAudioMixer>>['getChannels']>>([])
+  const [master, setMaster] = useState(1)
+  const [levels, setLevels] = useState<Record<string, number>>({})
+  const raf = useRef(0)
 
-  // Build channels from the machine's real audio inputs + a master bus.
+  // Register any source carrying audio, then mirror the engine's own state.
+  // This strip previously invented its channels from the enumerated device
+  // list and wrote every fader into local React state, so it showed inputs
+  // that were never opened and nothing it did affected the audio at all.
   useEffect(() => {
-    useMediaEngine.getState().enumerateDevices()
+    const mixer = getAudioMixer()
+    if (!mixer) return
+    for (const source of sources) {
+      const stream = getStream(source.id)
+      if (stream && !mixer.hasChannel(source.id)) {
+        mixer.addChannel(source.id, source.label, stream)
+      }
+    }
+    setStrips(mixer.getChannels())
+  }, [sources])
+
+  useEffect(() => {
+    const tick = () => {
+      const mixer = getAudioMixer()
+      if (mixer) {
+        const next: Record<string, number> = {}
+        for (const [id, l] of Object.entries(mixer.readLevels())) next[id] = l.peak
+        next.__master = mixer.readMasterLevels().peak
+        setLevels(next)
+      }
+      raf.current = requestAnimationFrame(tick)
+    }
+    raf.current = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf.current)
   }, [])
-  useEffect(() => {
-    const mics: Chan[] = microphones.map((m, i) => ({
-      name: m.label?.split('(')[0].trim() || `Input ${i + 1}`,
-      sub: 'Mic', level: 75, mute: false, solo: false,
-    }))
-    setChans([...mics, { name: 'Master', sub: 'Output', level: 85, master: true, mute: false, solo: false }])
-  }, [microphones])
 
-  const set = (i: number, patch: Partial<Chan>) =>
-    setChans(cs => cs.map((c, j) => j === i ? { ...c, ...patch } : c))
-  const dbOf = (lvl: number) => lvl === 0 ? '-∞' : (((lvl - 100) / 100) * 40).toFixed(1)
+  /** A context created before a user gesture is suspended, and silent. */
+  const ensureRunning = () => {
+    const m = getAudioMixer()
+    if (m && !m.running) void Promise.resolve(m.resume()).catch(() => {})
+  }
 
-  const needsAccess = microphones.length === 0
+  const mixer = getAudioMixer()
+  const sync = () => setStrips(getAudioMixer()?.getChannels() ?? [])
+
+  const dbOf = (gain: number) => gain <= 0.001 ? '-∞' : (20 * Math.log10(gain)).toFixed(1)
 
   return (
     <Panel title="Audio Mixer" className="h-[230px]">
-      {needsAccess ? (
-        <div className="h-full flex flex-col items-center justify-center gap-2 text-white/40">
+      {strips.length === 0 ? (
+        <div className="h-full flex flex-col items-center justify-center gap-2 text-white/40 px-4 text-center">
           <Mic size={22} className="opacity-50" />
-          <p className="text-[11px]">{permissionState === 'denied' ? 'Microphone access denied' : 'No audio inputs detected'}</p>
-          <button
-            onClick={async () => { await useMediaEngine.getState().requestPermission(); useMediaEngine.getState().enumerateDevices() }}
-            className="text-[11px] px-3 py-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-600 text-white font-medium"
-          >Grant Microphone Access</button>
+          <p className="text-[11px]">No audio inputs yet</p>
+          <p className="text-[10px] text-white/30 leading-relaxed">
+            Add Source &rarr; Microphone to bring a mic or desk feed into the mix.
+          </p>
         </div>
       ) : (
       <div className="flex gap-1.5 p-3 h-full overflow-x-auto">
-        {chans.map((ch, i) => (
-          <div key={ch.name} className={cn('flex flex-col items-center gap-1 px-1.5 py-1 rounded-lg shrink-0 w-[58px]',
-            ch.master ? 'bg-purple-600/10 border border-purple-500/25' : 'bg-white/[0.02]')}>
-            <div className="text-center leading-tight">
-              <div className="text-[10px] font-semibold text-white/80 truncate w-full">{ch.name}</div>
-              <div className="text-[8px] text-white/55 truncate w-full">{ch.sub}</div>
+        {[...strips, null].map((ch, i) => {
+          const isMaster = ch === null
+          const id = ch?.id ?? '__master'
+          const gain = isMaster ? master : ch!.gain
+          // dBFS, floored at -60 — not a linear amplitude.
+          const level = levels[id] ?? -60
+          return (
+          <div key={id} className={cn('flex flex-col items-center gap-1 px-1.5 py-1 rounded-lg shrink-0 w-[58px]',
+            isMaster ? 'bg-purple-600/10 border border-purple-500/25' : 'bg-white/[0.02]')}>
+            <div className="text-center leading-tight w-full min-w-0">
+              <div title={isMaster ? 'Master' : ch!.label} className="text-[10px] font-semibold text-white/80 truncate">
+                {isMaster ? 'Master' : ch!.label}
+              </div>
+              <div className="text-[8px] text-white/55 truncate">{isMaster ? 'Output' : 'Input'}</div>
             </div>
-            <div className="relative w-7 h-7 rounded-full bg-[#15151f] border border-white/10">
-              <div className="absolute left-1/2 top-1 w-0.5 h-2.5 bg-purple-400 origin-bottom rounded-full" style={{ transform: `translateX(-50%) rotate(${(ch.level / 100) * 270 - 135}deg)` }} />
-            </div>
+
+            {/* Pan. Master has no pan — it is the bus everything sums into. */}
+            {isMaster ? <div className="h-[46px]" /> : (
+              <Knob
+                label="Pan"
+                value={ch!.pan}
+                min={-1} max={1} defaultValue={0}
+                size={30} color="#22d3ee" bipolar
+                display={ch!.pan === 0 ? 'C'
+                  : ch!.pan < 0 ? `L${Math.round(-ch!.pan * 100)}`
+                  : `R${Math.round(ch!.pan * 100)}`}
+                onChange={v => { ensureRunning(); mixer?.setPan(ch!.id, v); sync() }}
+              />
+            )}
+
             <div className="flex items-end gap-1 h-[78px] mt-1">
               <input
-                type="range" min={0} max={100} value={ch.level}
-                onChange={e => set(i, { level: +e.target.value })}
+                type="range" min={0} max={2} step={0.01} value={gain}
+                onChange={e => {
+                  ensureRunning()
+                  const v = +e.target.value
+                  if (isMaster) { mixer?.setMasterGain(v); setMaster(v) }
+                  else { mixer?.setGain(ch!.id, v); sync() }
+                }}
                 className="gc-fader"
-                style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '14px', height: '78px', accentColor: ch.master ? '#a855f7' : '#10b981' } as React.CSSProperties}
+                style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '14px', height: '78px', accentColor: isMaster ? '#a855f7' : '#10b981' } as React.CSSProperties}
               />
-              <div className="w-2 h-full rounded-sm bg-black/40 overflow-hidden flex flex-col-reverse">
-                <div className="w-full bg-gradient-to-t from-emerald-500 via-yellow-400 to-red-500" style={{ height: `${ch.mute ? 0 : ch.level}%` }} />
-              </div>
+              {/* Real signal level, not the fader position — the old meter
+                  mirrored the slider, so it moved whether or not audio flowed. */}
+              <Meter db={level} height={78} width={8} stereo={isMaster} />
             </div>
-            <div className="text-[8px] font-mono text-white/60">{dbOf(ch.level)}</div>
+
+            <div className="text-[8px] font-mono text-white/60">{dbOf(gain)}</div>
+
             <div className="flex gap-1">
-              <button onClick={() => set(i, { mute: !ch.mute })} className={cn('w-4 h-4 rounded-[3px] text-[7px] font-bold', ch.mute ? 'bg-red-600 text-white' : 'bg-white/[0.06] text-white/60 hover:bg-white/15')}>M</button>
-              <button onClick={() => set(i, { solo: !ch.solo })} className={cn('w-4 h-4 rounded-[3px] text-[7px] font-bold', ch.solo ? 'bg-yellow-500 text-black' : 'bg-white/[0.06] text-white/60 hover:bg-white/15')}>S</button>
+              {isMaster ? <div className="h-4" /> : (
+                <>
+                  <button
+                    onClick={() => { ensureRunning(); mixer?.setMuted(ch!.id, !ch!.muted); sync() }}
+                    className={cn('w-4 h-4 rounded-[3px] text-[7px] font-bold', ch!.muted ? 'bg-red-600 text-white' : 'bg-white/[0.06] text-white/60 hover:bg-white/15')}
+                  >M</button>
+                  <button
+                    onClick={() => { ensureRunning(); mixer?.setSoloed(ch!.id, !ch!.soloed); sync() }}
+                    className={cn('w-4 h-4 rounded-[3px] text-[7px] font-bold', ch!.soloed ? 'bg-yellow-500 text-black' : 'bg-white/[0.06] text-white/60 hover:bg-white/15')}
+                  >S</button>
+                </>
+              )}
             </div>
           </div>
-        ))}
+        )})}
       </div>
       )}
     </Panel>

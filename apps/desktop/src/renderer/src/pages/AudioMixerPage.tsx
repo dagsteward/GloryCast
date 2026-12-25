@@ -1,0 +1,328 @@
+import { useEffect, useRef, useState } from 'react'
+import { Mic, RotateCcw, Volume2, VolumeX, Headphones, AlertTriangle } from 'lucide-react'
+import { getAudioMixer } from '../hooks/useAudioMixer'
+import { useMediaEngine, getStream } from '../hooks/useMediaEngine'
+import { cn } from '../lib/utils'
+import { Knob } from '../components/audio/Knob'
+import { Fader } from '../components/audio/Fader'
+import { Meter } from '../components/audio/Meter'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Audio Mixer — the full desk.
+//
+// Production carries a compact strip for quick level rides mid-service. This
+// is the page you open to actually set a service up: per-channel EQ, pan,
+// mute/solo and metering, with the master bus that feeds the encoder.
+//
+// Everything here drives the real Web Audio graph in packages/media-engine —
+// there is no simulated state. If a fader moves, the audio changes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface Strip {
+  id: string
+  label: string
+  gain: number
+  muted: boolean
+  soloed: boolean
+  pan: number
+  eq: { low: number; mid: number; high: number }
+}
+
+const dbLabel = (gain: number) =>
+  gain <= 0.001 ? '-∞' : `${(20 * Math.log10(gain)).toFixed(1)}`
+
+export function AudioMixerPage() {
+  const sources = useMediaEngine(s => s.sources)
+  const programId = useMediaEngine(s => s.programId)
+  const [fxFor, setFxFor] = useState<string | null>(null)
+  const [strips, setStrips] = useState<Strip[]>([])
+  const [masterGain, setMasterGain] = useState(1)
+  const [levels, setLevels] = useState<Record<string, number>>({})
+  const [running, setRunning] = useState(false)
+  const rafRef = useRef(0)
+
+  // Register every source that carries audio, then mirror the engine's state.
+  useEffect(() => {
+    const mixer = getAudioMixer()
+    if (!mixer) return
+
+    for (const source of sources) {
+      const stream = getStream(source.id)
+      if (stream && !mixer.hasChannel(source.id)) {
+        mixer.addChannel(source.id, source.label, stream)
+      }
+    }
+    setStrips(mixer.getChannels().map(c => ({ ...c })))
+    setRunning(mixer.running)
+  }, [sources])
+
+  // Meter poll. rAF rather than an interval so it pauses when the page is not
+  // visible instead of burning cycles behind another view.
+  useEffect(() => {
+    const tick = () => {
+      const mixer = getAudioMixer()
+      if (mixer) {
+        // Peak rather than RMS: on a live desk the operator is watching for
+        // the transient that clips, which RMS smooths away.
+        const next: Record<string, number> = {}
+        // l.peak is dBFS, not a linear amplitude. Passing it as linear is
+        // what made every meter read empty.
+        for (const [id, l] of Object.entries(mixer.readLevels())) next[id] = l.peak
+        next.__master = mixer.readMasterLevels().peak
+        setLevels(next)
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    }
+    rafRef.current = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafRef.current)
+  }, [])
+
+  const update = (id: string, patch: Partial<Strip>) =>
+    setStrips(s => s.map(x => (x.id === id ? { ...x, ...patch } : x)))
+
+  const mixer = getAudioMixer()
+
+  /**
+   * An AudioContext created before any user gesture starts suspended, and a
+   * suspended context produces silence and dead meters — which looks exactly
+   * like a broken mixer. Every control resumes it first; the browser only
+   * honours that inside a real gesture, so it cannot be done on mount.
+   */
+  const ensureRunning = () => {
+    const m = getAudioMixer()
+    if (!m || m.running) return
+    void Promise.resolve(m.resume()).then(() => setRunning(true)).catch(() => {})
+  }
+
+  const setGain = (id: string, gain: number) => { ensureRunning(); mixer?.setGain(id, gain); update(id, { gain }) }
+  const setPan  = (id: string, pan: number)  => { ensureRunning(); mixer?.setPan(id, pan);  update(id, { pan }) }
+  const setEq   = (id: string, band: 'low' | 'mid' | 'high', db: number) => {
+    ensureRunning()
+    mixer?.setEq(id, band, db)
+    setStrips(s => s.map(x => (x.id === id ? { ...x, eq: { ...x.eq, [band]: db } } : x)))
+  }
+  const toggleMute = (id: string, muted: boolean) => { ensureRunning(); mixer?.setMuted(id, muted); update(id, { muted }) }
+  const toggleSolo = (id: string, soloed: boolean) => { ensureRunning(); mixer?.setSoloed(id, soloed); update(id, { soloed }) }
+  const setDelay = (id: string, delayMs: number) => { ensureRunning(); mixer?.setDelay(id, delayMs); update(id, { delayMs }) }
+  const toggleFollow = (id: string, followVideo: boolean) => { ensureRunning(); mixer?.setFollowVideo(id, followVideo); update(id, { followVideo }) }
+  const resetStrip = (id: string) => {
+    mixer?.resetChannel(id)
+    update(id, { pan: 0, eq: { low: 0, mid: 0, high: 0 } })
+  }
+
+  return (
+    <div className="w-full h-full overflow-y-auto p-6 text-white/90">
+      <div className="max-w-6xl mx-auto space-y-5">
+
+        <div className="flex items-end justify-between gap-6">
+          <div>
+            <h1 className="text-xl font-bold text-white/90">Audio Mixer</h1>
+            <p className="text-[13px] text-white/45 mt-1 max-w-xl leading-relaxed">
+              Per-channel EQ, pan and level feeding the master bus that goes to the
+              encoder. Changes are live — this is the real audio graph, not a preview.
+            </p>
+          </div>
+          {!running && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 shrink-0">
+              <AlertTriangle size={13} className="text-amber-400" />
+              <span className="text-[11.5px] text-amber-300">
+                Audio is suspended until you interact — click any fader.
+              </span>
+            </div>
+          )}
+        </div>
+
+        {strips.length === 0 ? (
+          <div className="rounded-xl bg-chrome border border-white/[0.06] p-10 text-center">
+            <Mic size={26} className="mx-auto mb-3 text-white/20" />
+            <p className="text-[13px] text-white/45">No audio sources yet.</p>
+            <p className="text-[12px] text-white/30 mt-1">
+              Add a camera or microphone on the Production page and its channel appears here.
+            </p>
+          </div>
+        ) : (
+          <>
+          {/* FX drawer. EQ, pan and solo moved off the strip to keep it
+              readable at a glance, but they stay one click away and the
+              strip's FX button lights when any of them is doing something. */}
+          {fxFor && (() => {
+            const strip = strips.find(x => x.id === fxFor)
+            if (!strip) return null
+            return (
+              <div className="mb-2 rounded-lg bg-chrome border border-purple-500/25 px-3 py-2.5 flex items-center gap-5 flex-wrap">
+                <div className="min-w-[110px]">
+                  <div className="text-[11px] font-semibold text-white/85 truncate">{strip.label}</div>
+                  <div className="text-[9px] text-white/35 uppercase tracking-wider">Channel FX</div>
+                </div>
+
+                {([
+                  ['low',  'Low',  '#38bdf8'],
+                  ['mid',  'Mid',  '#a855f7'],
+                  ['high', 'Hi',   '#f472b6'],
+                ] as const).map(([band, label, color]) => (
+                  <Knob
+                    key={band} label={label} value={strip.eq[band]}
+                    min={-12} max={12} defaultValue={0} size={36} color={color} bipolar
+                    display={strip.eq[band] === 0 ? '0' : `${strip.eq[band] > 0 ? '+' : ''}${strip.eq[band].toFixed(0)}`}
+                    onChange={v => setEq(strip.id, band, Math.round(v * 2) / 2)}
+                  />
+                ))}
+
+                <Knob
+                  label="Pan" value={strip.pan}
+                  min={-1} max={1} defaultValue={0} size={36} color="#22d3ee" bipolar
+                  display={strip.pan === 0 ? 'C' : strip.pan < 0 ? `L${Math.round(-strip.pan * 100)}` : `R${Math.round(strip.pan * 100)}`}
+                  onChange={v => setPan(strip.id, v)}
+                />
+
+                <button
+                  onClick={() => toggleSolo(strip.id, !strip.soloed)}
+                  title="Solo — hear this channel alone"
+                  className={cn('px-3 py-1.5 rounded-md text-[10px] font-bold transition-colors',
+                    strip.soloed ? 'bg-yellow-500 text-black' : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]')}
+                ><Headphones size={11} className="inline mr-1 -mt-px" />SOLO</button>
+
+                <button
+                  onClick={() => resetStrip(strip.id)}
+                  title="Flatten EQ and centre pan"
+                  className="px-3 py-1.5 rounded-md bg-white/[0.06] text-white/55 hover:bg-white/[0.12] text-[10px] font-bold transition-colors"
+                ><RotateCcw size={11} className="inline mr-1 -mt-px" />RESET</button>
+
+                <button
+                  onClick={() => setFxFor(null)}
+                  className="ml-auto text-[10px] text-white/40 hover:text-white/75 px-2"
+                >Close</button>
+              </div>
+            )
+          })()}
+
+          <div className="flex gap-2 overflow-x-auto pb-2">
+            {strips.map(strip => (
+              <div key={strip.id}
+                className="shrink-0 w-[118px] rounded-lg bg-chrome border border-white/[0.09] flex flex-col">
+
+                {/* Name plate. */}
+                <div title={strip.label}
+                  className="px-2 py-1.5 border-b border-white/[0.08] bg-well rounded-t-lg">
+                  <div className="text-[10.5px] font-semibold text-white/85 truncate leading-tight text-center">
+                    {strip.label}
+                  </div>
+                </div>
+
+                <div className="px-2 py-2 flex flex-col items-center gap-1.5">
+                  {/* Delay. A camera down an NDI or SDI path lands later than
+                      the desk feed, and the voice runs ahead of the mouth. */}
+                  <Knob
+                    value={strip.delayMs}
+                    min={0} max={200} defaultValue={0}
+                    size={46} color="#cbd5e1"
+                    onChange={v => setDelay(strip.id, Math.round(v))}
+                  />
+                  <div className="flex items-baseline gap-1 -mt-0.5">
+                    <span className="text-[12px] font-mono tabular-nums text-white/85">
+                      {Math.round(strip.delayMs)}
+                    </span>
+                    <span className="text-[7.5px] text-white/35">ms</span>
+                  </div>
+
+                  {/* Fader on a printed scale, with the meter beside it —
+                      the pair an operator actually reads. */}
+                  <div className="flex items-start gap-1 pt-1">
+                    <Fader
+                      gain={strip.gain}
+                      onChange={g => setGain(strip.id, g)}
+                      height={186}
+                    />
+                    <Meter db={levels[strip.id] ?? -60} height={186} width={7} />
+                  </div>
+
+                  {/* The number under the fader is the level, not the knob. */}
+                  <div className="w-full mt-1 py-1 rounded bg-black/45 border border-white/[0.07] text-center">
+                    <span className="text-[11px] font-mono tabular-nums text-white/80">
+                      {dbLabel(strip.gain)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* ON is the channel's own switch; mute is the same state put
+                    the way a desk puts it, so a lit strip means audible. */}
+                <div className="flex border-t border-white/[0.08] mt-auto">
+                  <button
+                    onClick={() => toggleMute(strip.id, !strip.muted)}
+                    title="ON — channel open to the bus"
+                    className={cn('flex-1 py-1.5 text-[9px] font-bold rounded-bl-lg transition-colors',
+                      strip.muted
+                        ? 'text-white/30 hover:text-white/55 hover:bg-white/[0.06]'
+                        : 'text-emerald-300 bg-emerald-500/15')}
+                  >ON</button>
+                  <button
+                    onClick={() => toggleFollow(strip.id, !strip.followVideo)}
+                    title="AUTO — heard only while this source is on programme"
+                    className={cn('flex-1 py-1.5 text-[9px] font-bold border-x border-white/[0.08] transition-colors',
+                      strip.followVideo
+                        ? (strip.id === programId ? 'text-green-300 bg-green-500/25' : 'text-green-400/70 bg-green-500/10')
+                        : 'text-white/30 hover:text-white/55 hover:bg-white/[0.06]')}
+                  >AUTO</button>
+                  <button
+                    onClick={() => setFxFor(fxFor === strip.id ? null : strip.id)}
+                    title="EQ, pan and solo for this channel"
+                    className={cn('flex-1 py-1.5 text-[9px] font-bold rounded-br-lg transition-colors',
+                      fxFor === strip.id
+                        ? 'text-purple-200 bg-purple-500/25'
+                        : strip.soloed || strip.pan !== 0 || strip.eq.low || strip.eq.mid || strip.eq.high
+                          ? 'text-purple-300/80 bg-purple-500/10'
+                          : 'text-white/30 hover:text-white/55 hover:bg-white/[0.06]')}
+                  >FX</button>
+                </div>
+              </div>
+            ))}
+
+            {/* Master. Same shape as a channel so the caps line up and the
+                bus can be read against the inputs at a glance — but no delay
+                knob and no AUTO, neither of which means anything on a bus. */}
+            <div className="shrink-0 w-[118px] rounded-lg bg-purple-600/[0.07] border border-purple-500/30 flex flex-col">
+              <div className="px-2 py-1.5 border-b border-purple-500/20 bg-purple-500/10 rounded-t-lg">
+                <div className="text-[10.5px] font-semibold text-purple-200 text-center leading-tight">Master</div>
+              </div>
+
+              <div className="px-2 py-2 flex flex-col items-center gap-1.5">
+                {/* Where a channel carries its delay knob, the bus says what
+                    is protecting it. */}
+                <div className="h-[46px] flex items-center">
+                  <span className="text-[8px] text-purple-300/55 text-center leading-snug px-1">
+                    Limiter on this bus — a sudden peak cannot clip the stream.
+                  </span>
+                </div>
+                <div className="h-[16px]" />
+
+                <div className="flex items-start gap-1 pt-1">
+                  <Fader
+                    gain={masterGain}
+                    onChange={g => { ensureRunning(); mixer?.setMasterGain(g); setMasterGain(g) }}
+                    height={186}
+                  />
+                  {/* Stereo on the master: a channel that has gone one-sided
+                      is only visible against the other leg. */}
+                  <Meter db={levels.__master ?? -60} height={186} width={7} stereo />
+                </div>
+
+                <div className="w-full mt-1 py-1 rounded bg-black/45 border border-purple-500/20 text-center">
+                  <span className="text-[11px] font-mono tabular-nums text-purple-200/90">
+                    {dbLabel(masterGain)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="border-t border-purple-500/20 mt-auto">
+                <div className="py-1.5 text-[9px] font-bold text-center text-purple-200/70">
+                  TO ENCODER
+                </div>
+              </div>
+            </div>
+          </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -451,7 +451,7 @@ function QuickLaunch() {
     { icon: Video,       label: 'Production',   hint: 'Switcher & sources', color: 'orange', path: '/production' },
     { icon: BookOpen,    label: 'Bible',        hint: 'Verses & lower-thirds', color: 'teal', path: '/bible' },
     { icon: Radio,       label: 'Webinar',      hint: 'Hybrid events',     color: 'blue',    path: '/webinar' },
-    { icon: Sparkles,    label: 'AI Studio',    hint: 'Sermon to content', color: 'emerald', path: '/ai-studio' },
+    { icon: Sparkles,    label: 'AI Studio',    hint: 'Talk to content', color: 'emerald', path: '/ai-studio' },
     { icon: Users,       label: 'Engagement',   hint: 'Quiz, polls, Q&A',  color: 'rose',    path: '/engagement' },
   ]
   return (

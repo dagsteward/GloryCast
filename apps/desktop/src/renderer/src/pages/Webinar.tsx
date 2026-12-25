@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '../lib/utils'
+import { useFormatStore } from '../stores/formatStore'
+import { FormatPicker } from '../components/production/FormatPicker'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -26,8 +28,8 @@ type LayoutMode = 'grid' | 'spotlight' | 'presentation'
 type Reaction = { id: number; emoji: string; x: number }
 
 const DEMO_PARTICIPANTS: Participant[] = [
-  { id: '1', name: 'Pastor James',   role: 'host',     videoOn: true,  audioOn: true,  handRaised: false, isSpeaking: true,  avatarColor: 'from-purple-600 to-indigo-700' },
-  { id: '2', name: 'Worship Leader', role: 'speaker',  videoOn: true,  audioOn: false, handRaised: false, isSpeaking: false, avatarColor: 'from-blue-600 to-cyan-700' },
+  { id: '1', name: 'Alex Morgan',   role: 'host',     videoOn: true,  audioOn: true,  handRaised: false, isSpeaking: true,  avatarColor: 'from-purple-600 to-indigo-700' },
+  { id: '2', name: 'Jordan Reeves', role: 'speaker',  videoOn: true,  audioOn: false, handRaised: false, isSpeaking: false, avatarColor: 'from-blue-600 to-cyan-700' },
   { id: '3', name: 'Online Guest 1', role: 'attendee', videoOn: false, audioOn: false, handRaised: true,  avatarColor: 'from-emerald-600 to-teal-700' },
   { id: '4', name: 'Online Guest 2', role: 'attendee', videoOn: true,  audioOn: false, handRaised: false, avatarColor: 'from-orange-600 to-red-700' },
   { id: '5', name: 'Online Guest 3', role: 'attendee', videoOn: false, audioOn: false, handRaised: false, avatarColor: 'from-pink-600 to-rose-700' },
@@ -48,11 +50,12 @@ export function WebinarPage() {
   const [ended,        setEnded]        = useState(false)
   const [activeTab,    setActiveTab]    = useState<'chat' | 'qa' | 'polling' | 'participants'>('chat')
   const [layout,       setLayout]       = useState<LayoutMode>('spotlight')
+  const outputRatio = useFormatStore(s => s.format.ratio)
   const [spotlight,    setSpotlight]    = useState('1')   // participant id in spotlight
   const [reactions,    setReactions]    = useState<Reaction[]>([])
   const [viewerCount,  setViewerCount]  = useState(247)
   const [duration,     setDuration]     = useState(0)     // seconds
-  const [lowerThird,   setLowerThird]   = useState<string | null>('Pastor James')
+  const [lowerThird,   setLowerThird]   = useState<string | null>('Alex Morgan')
   const [showLowerThird, setShowLowerThird] = useState(true)
   const [streamHealth, setStreamHealth] = useState<'excellent' | 'good' | 'poor'>('excellent')
 
@@ -339,6 +342,13 @@ export function WebinarPage() {
               <Radio size={10} />
               Lower Third
             </button>
+
+            <div>
+              {/* The webinar goes out through the same encoder as everything
+                  else, so it is the same choice — and a guest grid composed
+                  for 16:9 is unusable once the output is vertical. */}
+              <FormatPicker compact />
+            </div>
           </div>
 
           {/* Video tiles */}
@@ -375,7 +385,7 @@ export function WebinarPage() {
                               {spotlightParticipant.name}
                             </div>
                             <div className="text-[11px] text-purple-300/80 capitalize">
-                              {spotlightParticipant.role} — Sunday Service
+                              {spotlightParticipant.role}
                             </div>
                           </div>
                           {spotlightParticipant.isSpeaking && (
@@ -439,7 +449,8 @@ export function WebinarPage() {
             {/* PRESENTATION layout */}
             {layout === 'presentation' && (
               <div className="h-full flex gap-2">
-                <div className="flex-1 rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center relative">
+                <div className="flex-1 rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center relative"
+                  style={{ aspectRatio: outputRatio, maxWidth: '100%', margin: '0 auto' }}>
                   {sharing ? (
                     <>
                       <div className="text-white/20 text-sm">Screen Share Active</div>
@@ -497,7 +508,9 @@ export function WebinarPage() {
           </div>
 
           {/* Controls bar */}
-          <div className="shrink-0 flex items-center justify-center gap-2 py-2.5 px-6 border-t border-white/[0.05] bg-black/30 backdrop-blur-sm">
+          {/* Call control bar — chrome below the video stage, not an overlay
+              on it, so it follows the theme. */}
+          <div className="shrink-0 flex items-center justify-center gap-2 py-2.5 px-6 border-t border-white/[0.05] bg-well backdrop-blur-sm">
             <ControlButton icon={audioOn ? Mic2 : MicOff}       label={audioOn ? 'Mute'       : 'Unmute'}   onClick={() => setAudioOn(v => !v)}    danger={!audioOn}    />
             <ControlButton icon={videoOn ? Video : VideoOff}    label={videoOn ? 'Stop Video' : 'Start Cam'} onClick={() => setVideoOn(v => !v)}    danger={!videoOn}    />
             <ControlButton icon={MonitorUp}                      label={sharing ? 'Stop Share' : 'Share'}     onClick={toggleShare}                  accent={sharing}     />
@@ -521,7 +534,7 @@ export function WebinarPage() {
         </div>
 
         {/* ── Right panel ─────────────────────────────────────────────────── */}
-        <div className="w-[280px] shrink-0 border-l border-white/[0.05] flex flex-col bg-black/20 backdrop-blur-sm">
+        <div className="w-[280px] shrink-0 border-l border-white/[0.05] flex flex-col bg-well backdrop-blur-sm">
 
           {/* Tabs */}
           <div className="flex border-b border-white/[0.05] shrink-0">

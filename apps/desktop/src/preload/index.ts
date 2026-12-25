@@ -26,6 +26,12 @@ contextBridge.exposeInMainWorld('glorycast', {
     deactivate: () => ipcRenderer.invoke('licence:deactivate'),
   },
 
+  call: {
+    openRoom:  (label?: string) => ipcRenderer.invoke('call:open-room', label),
+    dropGuest: (room: string, identity: string) =>
+      ipcRenderer.invoke('call:drop-guest', room, identity),
+  },
+
   whisper: {
     availability: () => ipcRenderer.invoke('whisper:availability'),
     modelsDir: () => ipcRenderer.invoke('whisper:models-dir'),
@@ -33,14 +39,76 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.invoke('whisper:transcribe', payload),
   },
 
+  ndi: {
+    /** Find NDI senders advertising on the local network. */
+    discover: (ms?: number) => ipcRenderer.invoke('ndi:discover', ms),
+    /** Whether the NDI runtime needed to RECEIVE a sender is installed. */
+    runtime: () => ipcRenderer.invoke('ndi:runtime'),
+  },
+
+  clips: {
+    /** Cut the last `seconds` of a feed out of its rolling buffer. */
+    /** Create and clear a feed's buffer directory; returns its path. */
+    prepare: (feed: string) => ipcRenderer.invoke('clips:prepare', feed),
+    grab: (feed: string, seconds: number, label?: string) =>
+      ipcRenderer.invoke('clips:grab', feed, seconds, label),
+    list: () => ipcRenderer.invoke('clips:list'),
+    dir: () => ipcRenderer.invoke('clips:dir'),
+    reveal: (path?: string) => ipcRenderer.invoke('clips:reveal', path),
+  },
+
   encoder: {
     available: () => ipcRenderer.invoke('encoder:available'),
-    state: () => ipcRenderer.invoke('encoder:state'),
-    start: (config: unknown) => ipcRenderer.invoke('encoder:start', config),
-    stop: () => ipcRenderer.invoke('encoder:stop'),
+    // Every call names a programme feed, because a vertical feed is its own
+    // encode at its own bitrate, not a second destination on the wide one.
+    state: (feed?: string) => ipcRenderer.invoke('encoder:state', feed),
+    start: (feed: string, config: unknown) => ipcRenderer.invoke('encoder:start', feed, config),
+    /** Omit the feed to stop every one of them. */
+    stop: (feed?: string) => ipcRenderer.invoke('encoder:stop', feed),
     // Fire-and-forget: a promise per media chunk would add needless overhead
     // at ~4 chunks a second for the whole service.
-    chunk: (data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', data),
+    chunk: (feed: string, data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', feed, data),
+  },
+
+  bible: {
+    list: () => ipcRenderer.invoke('bible:list'),
+    libraryDir: () => ipcRenderer.invoke('bible:library-dir'),
+    import: () => ipcRenderer.invoke('bible:import'),
+    remove: (id: string) => ipcRenderer.invoke('bible:remove', id),
+    verse: (payload: { translation: string; book: string; chapter: number; verse?: number; endVerse?: number }) =>
+      ipcRenderer.invoke('bible:verse', payload),
+    chapter: (payload: { translation: string; book: string; chapter: number }) =>
+      ipcRenderer.invoke('bible:chapter', payload),
+    search: (payload: {
+      translation: string
+      query: string
+      limit?: number
+      offset?: number
+      mode?: 'all' | 'any' | 'phrase'
+      caseSensitive?: boolean
+      wholeWord?: boolean
+      testament?: 'OT' | 'NT' | 'both'
+      books?: string[]
+    }) => ipcRenderer.invoke('bible:search', payload),
+  },
+
+  bibleApi: {
+    keyStatus: () => ipcRenderer.invoke('bibleapi:key-status'),
+    setKey: (key: string) => ipcRenderer.invoke('bibleapi:key-set', key),
+    list: () => ipcRenderer.invoke('bibleapi:list'),
+    verse: (payload: { bibleId: string; book: string; chapter: number; verse?: number; endVerse?: number }) =>
+      ipcRenderer.invoke('bibleapi:verse', payload),
+    download: (payload: { bibleId: string; abbreviation: string; name: string }) =>
+      ipcRenderer.invoke('bibleapi:download', payload),
+  },
+
+  media: {
+    list: () => ipcRenderer.invoke('media:list'),
+    add: () => ipcRenderer.invoke('media:add'),
+    addFolder: () => ipcRenderer.invoke('media:addFolder'),
+    remove: (id: string) => ipcRenderer.invoke('media:remove', id),
+    reveal: (id: string) => ipcRenderer.invoke('media:reveal', id),
+    rescan: () => ipcRenderer.invoke('media:rescan'),
   },
 
   shell: {
@@ -55,6 +123,23 @@ contextBridge.exposeInMainWorld('glorycast', {
     setFullscreen: (fullscreen: boolean) => ipcRenderer.send('window:setFullscreen', fullscreen),
     openStageDisplay: () => ipcRenderer.send('open-stage-display'),
     closeStageDisplay: () => ipcRenderer.send('close-stage-display'),
+    openBibleDisplay: () => ipcRenderer.send('open-bible-display'),
+    closeBibleDisplay: () => ipcRenderer.send('close-bible-display'),
+  },
+
+  bibleDisplay: {
+    /** Push a verse to the projection window, or null text to clear it. */
+    send: (payload: {
+      text: string | null; reference: string | null
+      translation: string | null; mode: 'full' | 'lower-third'
+    }) => ipcRenderer.send('bible:display', payload),
+  },
+
+  stage: {
+    // Fire-and-forget: the main process relays this to the stage-display
+    // window (a separate renderer process) on every change, so a promise per
+    // update would just add latency to a live confidence monitor.
+    send: (payload: unknown) => ipcRenderer.send('stage:update', payload),
   },
 
   on: (channel: string, callback: (...args: unknown[]) => void) => {
@@ -63,6 +148,7 @@ contextBridge.exposeInMainWorld('glorycast', {
       'frame', 'device-stopped', 'media-ready',
       'scripture-detected', 'transcription-update',
       'encoder:stats', 'encoder:state', 'encoder:error', 'encoder:ended',
+      'stage:update', 'bibleapi:progress', 'bible:display',
     ]
     if (validChannels.includes(channel)) {
       ipcRenderer.on(channel, (_event, ...args) => callback(...args))

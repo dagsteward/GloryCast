@@ -6,16 +6,19 @@
   "type": "module",
   "main": "dist/main/index.js",
   "scripts": {
-    "dev": "concurrently \"npm run dev:main\" \"npm run dev:renderer\"",
+    "dev": "concurrently \"npm run dev:main\" \"npm run dev:renderer\" \"npm run dev:electron\"",
     "dev:main": "node scripts/electron-cjs.mjs && tsc -p tsconfig.main.json --watch",
     "dev:renderer": "vite --config vite.config.ts",
+    "dev:electron": "wait-on tcp:5173 dist/main/index.js && cross-env NODE_ENV=development electron .",
     "build": "npm run build:main && npm run build:renderer",
     "build:main": "npm run build --workspace=@glorycast/licensing && tsc -p tsconfig.main.json && node scripts/electron-cjs.mjs",
     "build:renderer": "vite build",
     "electron": "electron .",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder",
-    "type-check": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
+    "dist": "npm run icons && electron-builder",
+    "type-check": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "verify:stream": "node scripts/verify-stream.mjs",
+    "icons": "node scripts/build-icons.cjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -31,7 +34,9 @@
     "electron-updater": "^6.1.0",
     "ffmpeg-static": "^5.3.0",
     "framer-motion": "^11.18.2",
+    "livekit-client": "^2.26.3",
     "lucide-react": "^0.363.0",
+    "mdb-reader": "^2.2.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.3",
@@ -47,10 +52,14 @@
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.5.0",
     "concurrently": "^8.2.0",
+    "cross-env": "^10.1.0",
     "electron": "^29.0.0",
     "electron-builder": "^24.13.0",
+    "png-to-ico": "^3.0.2",
     "postcss": "^8.5.15",
-    "vite": "^5.4.21"
+    "sharp": "^0.35.6",
+    "vite": "^5.4.21",
+    "wait-on": "^9.1.0"
   },
   "build": {
     "appId": "ai.glorycast.app",
@@ -67,7 +76,18 @@
       "node_modules/ffmpeg-static/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "../../whisper",
+          "to": "whisper",
+          "filter": [
+            "**/*",
+            "!*.bin"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -75,13 +95,31 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "GloryCast"
+      "shortcutName": "GloryCast",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "mac": {
-      "target": "dmg"
+      "target": "dmg",
+      "icon": "build/icon.png"
     },
     "linux": {
-      "target": "AppImage"
-    }
+      "target": "AppImage",
+      "icon": "build/icon.png"
+    },
+    "extraResources": [
+      {
+        "from": "../../packages/bible-engine/Bibles/KJV1769.bib",
+        "to": "Bibles/KJV1769.bib"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dagsteward",
+        "repo": "GloryCast"
+      }
+    ]
   }
 }

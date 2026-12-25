@@ -45,6 +45,10 @@ export type SourceType =
   | 'camera' | 'screen' | 'media' | 'pattern'
   | 'image' | 'color' | 'timer' | 'clock'
   | 'ndi' | 'network'
+  /** Audio only — a desk feed or lapel mic. Carries no video. */
+  | 'microphone'
+  /** A remote guest joining over the call link, from a browser. */
+  | 'guest'
 
 /** Sources fed over the network (NDI / RTMP-SRT-HLS relays). */
 export type NetworkProtocol = 'ndi' | 'rtmp' | 'srt' | 'hls' | 'whep'
@@ -61,6 +65,16 @@ export interface MediaSourceMeta {
   protocol?: NetworkProtocol
   url?: string
   status?: 'connecting' | 'live' | 'offline'
+  /** How the source is fitted into the frame. */
+  fit?: SourceFit
+  /** Position and size within the frame; absent means fills it. */
+  transform?: SourceTransform
+  /** Media clips only — transport and per-clip audio. */
+  playing?: boolean
+  loop?: boolean
+  /** 0..1, applied to the clip's own element before it reaches the mixer. */
+  volume?: number
+  muted?: boolean
 }
 
 export interface AppearanceConfig {
@@ -82,6 +96,43 @@ let _uid = 0
 function uid(prefix: string) { return `${prefix}-${++_uid}` }
 
 /** Get the actual MediaStream for a source id (null if not started) */
+/**
+ * The <video> element behind an imported clip, for transport UI that needs
+ * the things an element knows and the store does not — position, duration,
+ * and when it ends. Read it; drive it through the store's transport methods
+ * so state stays in step.
+ */
+/**
+ * Decode one frame of a paused clip so it has a picture before it is played.
+ *
+ * A paused <video> emits nothing through captureStream, so a cued clip
+ * arrived on preview, programme and every thumbnail as pure black — and
+ * since clips are cued paused on purpose, every imported clip looked broken
+ * until someone pressed play. Seeking a paused element forces exactly one
+ * decode, which the capture then carries: a poster frame, with nothing
+ * playing and no audio.
+ *
+ * Nudged slightly off zero because seeking to the position it already holds
+ * is not a seek, and some containers decode nothing at exactly 0.
+ */
+function primePosterFrame(video: HTMLVideoElement): void {
+  const seek = () => {
+    // Only while paused and untouched: doing this to a clip already playing
+    // would jump it backwards on air.
+    if (!video.paused || video.currentTime > 0) return
+    try {
+      const d = video.duration
+      video.currentTime = Number.isFinite(d) && d > 0 ? Math.min(0.04, d / 2) : 0.04
+    } catch { /* nothing to show is better than throwing on import */ }
+  }
+  if (video.readyState >= 1) seek()
+  else video.addEventListener('loadedmetadata', seek, { once: true })
+}
+
+export function getMediaElement(id: string | null | undefined): HTMLVideoElement | null {
+  return id ? _mediaVideos.get(id) ?? null : null
+}
+
 export function getStream(id: string | null | undefined): MediaStream | null {
   if (!id) return null
   return _streams.get(id) ?? null
@@ -152,7 +203,43 @@ function createColorStream(color: string): MediaStream {
   }, 4)
 }
 
-function createImageStream(url: string): MediaStream {
+/**
+ * How a still image is fitted into the 16:9 program frame.
+ *   cover   — fill the frame, cropping the overflow (broadcast default)
+ *   contain — show the whole image, pillar/letterboxing the remainder
+ *   fill    — stretch to the frame, ignoring aspect ratio
+ * Matches the fit control a vMix operator expects on an image input.
+ */
+/**
+ * How a source meets a frame of a different shape.
+ *
+ * The case that matters both ways round: a 9:16 phone clip on a 16:9
+ * programme loses its top and bottom to 'cover', and a 16:9 camera on a
+ * 9:16 feed loses most of its width. 'blur' is the answer to both — the
+ * whole frame, centred over a blurred copy of itself, so nothing is
+ * cropped and no screen is left half black.
+ */
+export type SourceFit = 'cover' | 'contain' | 'fill' | 'blur'
+
+/**
+ * Where a source sits in the frame and how big it is.
+ *
+ * scale is a multiple of the frame, x and y are offsets from centre as a
+ * fraction of it — so a placement survives a change of output resolution,
+ * and the same numbers mean the same thing on the wide and vertical feeds.
+ */
+export interface SourceTransform { x: number; y: number; scale: number }
+
+export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
+
+/**
+ * Live fit mode per source id. Held outside React (like the stream pool) so the
+ * canvas draw loop can read the current value every frame without the stream
+ * being torn down and rebuilt when the operator changes the fit.
+ */
+const _fits = new Map<string, SourceFit>()
+
+function createImageStream(url: string, id: string): MediaStream {
   const img = new Image()
   img.crossOrigin = 'anonymous'
   img.src = url
@@ -161,12 +248,23 @@ function createImageStream(url: string): MediaStream {
   return makeCanvasStream((ctx, w, h) => {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h)
     if (!ready) return
-    // Cover-fit the image.
+
+    // Previously this was hard-coded to cover, so any image whose aspect ratio
+    // differed from 16:9 was silently cropped with no way to see the whole
+    // thing — a portrait photo lost its top and bottom entirely.
+    const fit = _fits.get(id) ?? 'cover'
     const ir = img.width / img.height, cr = w / h
-    let dw = w, dh = h, dx = 0, dy = 0
-    if (ir > cr) { dh = h; dw = h * ir; dx = (w - dw) / 2 }
-    else         { dw = w; dh = w / ir; dy = (h - dh) / 2 }
-    ctx.drawImage(img, dx, dy, dw, dh)
+
+    if (fit === 'fill') {
+      ctx.drawImage(img, 0, 0, w, h)
+      return
+    }
+
+    // cover crops the overflowing axis; contain shrinks to show everything.
+    const wide = fit === 'cover' ? ir > cr : ir < cr
+    let dw: number, dh: number
+    if (wide) { dh = h; dw = h * ir } else { dw = w; dh = w / ir }
+    ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
   }, 4)
 }
 
@@ -286,12 +384,31 @@ interface MediaEngineState {
   enumerateDevices:  () => Promise<void>
   requestPermission: () => Promise<boolean>
   addCamera:         (deviceId: string, label: string) => Promise<string | null>
+  addMicrophone:     (deviceId: string, label: string) => Promise<string | null>
+  addRemoteStream:   (id: string, label: string, stream: MediaStream) => string
   addScreenSource:   () => Promise<string | null>
   addMediaFile:      (file: File) => string
+  /** Put a Media Library asset on the rail, by its gcmedia:// URL. */
+  addLibraryAsset:   (url: string, name: string, kind: 'video' | 'image' | 'audio') => string
   addTestPattern:    () => string
   // ── Generated sources (native palette — no external switcher needed) ──
   addColorSource:    (color: string, label?: string) => string
   addImageSource:    (file: File) => string
+  setSourceFit:      (id: string, fit: SourceFit) => void
+  /** Move and resize a source within the frame. */
+  setSourceTransform: (id: string, t: Partial<SourceTransform>) => void
+  resetSourceTransform: (id: string) => void
+  toggleMediaPlayback: (id: string) => void
+  seekMedia:         (id: string, seconds: number) => void
+  setMediaVolume:    (id: string, volume: number) => void
+  setMediaMuted:     (id: string, muted: boolean) => void
+  setMediaLoop:      (id: string, loop: boolean) => void
+  /**
+   * Record that a clip started or stopped on its own — reaching its end,
+   * say. Transport methods already do this; this is for the element
+   * changing state without being asked.
+   */
+  setMediaPlaying:   (id: string, playing: boolean) => void
   addCountdownSource:(minutes: number, label?: string) => string
   addClockSource:    () => string
   addTextSource:     (text: string, label?: string) => string
@@ -371,6 +488,71 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       }
     },
 
+    /**
+     * Add a microphone or desk feed as an audio-only source.
+     *
+     * Nothing else could produce a mixer channel: cameras are captured with
+     * audio: false, and the mixer refuses a stream with no audio track. Add
+     * Source offered no microphone at all, so the Audio Mixer had nothing to
+     * mix and looked broken. This is the input the whole desk depends on.
+     *
+     * Processing is left off deliberately. Browser echo cancellation, noise
+     * suppression and AGC are tuned for a laptop mic on a call; on a board
+     * feed they pump and gate exactly where a preacher pauses for effect.
+     */
+    /**
+     * Register a stream we did not capture ourselves -- a remote guest's.
+     *
+     * Everything else here opens a device and owns the result. A guest's
+     * tracks arrive from the call instead, so this takes the stream as given
+     * and only does the registration half. The id is the caller's, not a
+     * fresh one, so the same guest reconnecting lands on the same strip
+     * rather than piling up a new channel each time their Wi-Fi drops.
+     */
+    addRemoteStream: (id, label, stream) => {
+      _streams.set(id, stream)
+      const hasVideo = stream.getVideoTracks().length > 0
+      const hasAudio = stream.getAudioTracks().length > 0
+      set(s => ({
+        sources: [
+          ...s.sources.filter(x => x.id !== id),
+          { id, label, type: 'guest' as const, active: true, hasVideo, hasAudio },
+        ],
+      }))
+      return id
+    },
+
+    addMicrophone: async (deviceId, label) => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: false,
+          audio: {
+            deviceId: deviceId && deviceId !== 'default' ? { exact: deviceId } : undefined,
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        })
+        if (stream.getAudioTracks().length === 0) {
+          stream.getTracks().forEach(t => t.stop())
+          return null
+        }
+
+        const id = uid('mic')
+        _streams.set(id, stream)
+        set(s => ({
+          sources: [...s.sources, {
+            id, label, type: 'microphone', deviceId,
+            active: true, hasVideo: false, hasAudio: true,
+          }],
+        }))
+        return id
+      } catch (e) {
+        console.warn('[MediaEngine] addMicrophone:', e)
+        return null
+      }
+    },
+
     // ── addScreenSource ─────────────────────────────────────────────────────
     addScreenSource: async () => {
       try {
@@ -404,20 +586,123 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       const id = uid('media')
       const url = URL.createObjectURL(file)
       const video = document.createElement('video')
-      video.src = url; video.loop = true; video.muted = false
-      video.play().catch(() => {})
+      video.src = url
+      video.loop = true
+      // Starts paused and silent. Previously this auto-played unmuted, so the
+      // moment a file was imported its audio went straight out of the local
+      // speakers — bypassing the mixer entirely, with no fader, mute or level
+      // that could touch it. The operator cues it, then plays it.
+      video.muted = true
+      video.volume = 1
       _mediaVideos.set(id, video)
+      _fits.set(id, 'contain')
+      primePosterFrame(video)
 
       const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
       if (stream) _streams.set(id, stream)
 
       set(s => ({
         sources: [...s.sources, {
-          id, label: file.name, type: 'media',
+          id, label: file.name.replace(/\.[^.]+$/, ''), type: 'media',
           active: !!stream, hasVideo: true, hasAudio: true,
+          fit: 'contain', playing: false, loop: true, volume: 1, muted: true,
         }],
       }))
       return id
+    },
+
+    // ── addLibraryAsset ─────────────────────────────────────────────────────
+    // Same construction as addMediaFile, but fed by a URL the main process
+    // serves rather than a blob from a file picker, so the clip survives a
+    // restart and is never pulled into memory whole.
+    addLibraryAsset: (url, name, kind) => {
+      const id = uid(kind === 'image' ? 'img' : 'media')
+
+      if (kind === 'image') {
+        // Same path as a dropped image: a canvas stream the compositor can
+        // sample, which is also what makes the fit control work on it.
+        _fits.set(id, 'contain')
+        _streams.set(id, createImageStream(url, id))
+        set(s => ({
+          sources: [...s.sources, {
+            id, label: name.replace(/\.[^.]+$/, ''), type: 'image',
+            active: true, hasVideo: true, hasAudio: false, fit: 'contain',
+          }],
+        }))
+        return id
+      }
+
+      const video = document.createElement('video')
+      video.src = url
+      video.loop = true
+      // Paused and silent until cued, so adding a clip never puts audio on
+      // air or out of the local speakers by surprise.
+      video.muted = true
+      video.volume = 1
+      // An audio-only file still rides a <video> element — it is the same
+      // transport, and captureStream gives the mixer a channel either way.
+      _mediaVideos.set(id, video)
+      _fits.set(id, 'contain')
+      primePosterFrame(video)
+
+      const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
+      if (stream) _streams.set(id, stream)
+
+      set(s => ({
+        sources: [...s.sources, {
+          id, label: name.replace(/\.[^.]+$/, ''),
+          type: 'media',
+          active: !!stream,
+          hasVideo: kind !== 'audio',
+          hasAudio: true,
+          fit: 'contain', playing: false, loop: true, volume: 1, muted: true,
+        }],
+      }))
+      return id
+    },
+
+    // ── Media transport ─────────────────────────────────────────────────────
+    // Imported clips are ordinary <video> elements driving a captured stream,
+    // so transport is just element control. Kept on the engine rather than in
+    // a component so any page (Production, Playback) drives the same clip.
+
+    toggleMediaPlayback: (id) => {
+      const video = _mediaVideos.get(id)
+      if (!video) return
+      const willPlay = video.paused
+      if (willPlay) void video.play().catch(() => {})
+      else video.pause()
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, playing: willPlay } : x) }))
+    },
+
+    seekMedia: (id, seconds) => {
+      const video = _mediaVideos.get(id)
+      if (video && Number.isFinite(video.duration)) {
+        video.currentTime = Math.max(0, Math.min(video.duration, seconds))
+      }
+    },
+
+    setMediaVolume: (id, volume) => {
+      const video = _mediaVideos.get(id)
+      const v = Math.max(0, Math.min(1, volume))
+      if (video) { video.volume = v; video.muted = v === 0 }
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, volume: v, muted: v === 0 } : x) }))
+    },
+
+    setMediaMuted: (id, muted) => {
+      const video = _mediaVideos.get(id)
+      if (video) video.muted = muted
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, muted } : x) }))
+    },
+
+    setMediaLoop: (id, loop) => {
+      const video = _mediaVideos.get(id)
+      if (video) video.loop = loop
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, loop } : x) }))
+    },
+
+    setMediaPlaying: (id, playing) => {
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, playing } : x) }))
     },
 
     // ── addTestPattern ──────────────────────────────────────────────────────
@@ -448,12 +733,46 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     addImageSource: (file) => {
       const id = uid('image')
       const url = URL.createObjectURL(file)
-      _streams.set(id, createImageStream(url))
+      _fits.set(id, 'contain')
+      _streams.set(id, createImageStream(url, id))
       set(s => ({ sources: [...s.sources, {
         id, label: file.name.replace(/\.[^.]+$/, ''), type: 'image',
-        active: true, hasVideo: true, hasAudio: false,
+        active: true, hasVideo: true, hasAudio: false, fit: 'contain',
       }] }))
       return id
+    },
+
+    // Changing fit only mutates the map the draw loop reads, so the image
+    // re-fits on the very next frame with no stream teardown — the source stays
+    // on air through the change, which matters if it is already in program.
+    setSourceFit: (id, fit) => {
+      _fits.set(id, fit)
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, fit } : x) }))
+    },
+
+    setSourceTransform: (id, t) => {
+      set(s => ({
+        sources: s.sources.map(x => {
+          if (x.id !== id) return x
+          const cur = x.transform ?? NO_TRANSFORM
+          return {
+            ...x,
+            transform: {
+              // Scale is bounded: below a tenth the source is a speck that
+              // cannot be grabbed again, and above four it is unusable mush.
+              scale: Math.max(0.1, Math.min(4, t.scale ?? cur.scale)),
+              // Offsets are allowed past the edge on purpose — pushing a
+              // source part-way out of frame is a real framing choice.
+              x: Math.max(-2, Math.min(2, t.x ?? cur.x)),
+              y: Math.max(-2, Math.min(2, t.y ?? cur.y)),
+            },
+          }
+        }),
+      }))
+    },
+
+    resetSourceTransform: (id) => {
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, transform: undefined } : x) }))
     },
 
     addCountdownSource: (minutes, label) => {

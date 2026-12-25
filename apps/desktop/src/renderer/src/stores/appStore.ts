@@ -21,6 +21,14 @@ export interface StreamDestination {
    */
   streamKey: string
   enabled:  boolean
+  /**
+   * Which programme feed this destination carries. TikTok, Reels and Shorts
+   * want 9:16; YouTube and Twitch want the wide one. Sending the wide feed
+   * to a vertical platform is the single most common way a social stream
+   * ends up as a letterboxed strip, so it is a property of the destination
+   * rather than something chosen at go-live.
+   */
+  feed:     string
   viewers:  number
   bitrate:  number
   health:   number
@@ -86,6 +94,13 @@ interface AppState {
   /** Whisper model id, e.g. "base.en". */
   asrModel: string
 
+  /**
+   * Translation scripture is projected in unless the speaker names another one
+   * aloud. Defaults to NIV — what most congregations read from — but only
+   * resolves if the church has added that translation to its own library.
+   */
+  bibleTranslation: string
+
   // UI
   aiPanelOpen:      boolean
   connectionStatus: 'connected' | 'disconnected' | 'connecting'
@@ -100,6 +115,7 @@ interface AppState {
   setDestinations: (d: StreamDestination[]) => void
   setAsrDevice: (id: string) => void
   setAsrModel: (id: string) => void
+  setBibleTranslation: (id: string) => void
   updateDestination: (id: string, patch: Partial<StreamDestination>) => void
   setProgramSource: (id: string) => void
   setPreviewSource: (id: string) => void
@@ -120,10 +136,15 @@ const DEFAULT_DESTINATIONS: StreamDestination[] = [
   // Enabled defaults to false: a destination with no stream key cannot go
   // live, and pre-arming them would let an operator hit Go Live expecting
   // four platforms and reach none of them.
-  { id: 'yt',  name: 'YouTube Live',    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'fb',  name: 'Facebook Live',   rtmpUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/', streamKey: '', enabled: false, viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'twitch', name: 'Twitch',       rtmpUrl: 'rtmp://live.twitch.tv/app/',       streamKey: '', enabled: false, viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'custom', name: 'Custom RTMP',  rtmpUrl: '',                                 streamKey: '', enabled: false, viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'yt',  name: 'YouTube Live',    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'fb',  name: 'Facebook Live',   rtmpUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/', streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'twitch', name: 'Twitch',       rtmpUrl: 'rtmp://live.twitch.tv/app/',       streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  // The vertical platforms. Same ingest shape, different feed — which is the
+  // whole point of composing a second one.
+  { id: 'tiktok', name: 'TikTok Live',  rtmpUrl: 'rtmp://push.live.tiktok.com/live/', streamKey: '', enabled: false, feed: 'vertical', viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'ig',  name: 'Instagram Live',  rtmpUrl: 'rtmps://live-upload.instagram.com:443/rtmp/', streamKey: '', enabled: false, feed: 'vertical', viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'shorts', name: 'YouTube Shorts', rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, feed: 'vertical', viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'custom', name: 'Custom RTMP',  rtmpUrl: '',                                 streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
 ]
 
 export const useAppStore = create<AppState>()(
@@ -160,7 +181,7 @@ export const useAppStore = create<AppState>()(
 
         // Schedule
         upcomingService: {
-          title:       'Sunday Morning Service',
+          title:       'Untitled Production',
           date:        (() => {
             const d = new Date()
             d.setDate(d.getDate() + (7 - d.getDay()) % 7 || 7)
@@ -173,7 +194,8 @@ export const useAppStore = create<AppState>()(
         lastServiceDate: new Date(Date.now() - 7 * 86400000).toISOString(),
 
         asrDeviceId: '',
-        asrModel: 'base.en',
+        asrModel: 'tiny.en',
+        bibleTranslation: 'NIV',
 
         // Song library
         songLibrary: [],
@@ -192,6 +214,7 @@ export const useAppStore = create<AppState>()(
         setDestinations: (d) => set({ destinations: d }),
         setAsrDevice: (id) => set({ asrDeviceId: id }),
         setAsrModel: (id) => set({ asrModel: id }),
+        setBibleTranslation: (id) => set({ bibleTranslation: id }),
         updateDestination: (id, patch) => set(s => ({
           destinations: s.destinations.map(d => d.id === id ? { ...d, ...patch } : d),
         })),
@@ -260,6 +283,9 @@ export const useAppStore = create<AppState>()(
           upcomingService: s.upcomingService,
           lastServiceDate: s.lastServiceDate,
           songLibrary: s.songLibrary,
+          bibleTranslation: s.bibleTranslation,
+          asrModel: s.asrModel,
+          asrDeviceId: s.asrDeviceId,
         }),
       },
     ),

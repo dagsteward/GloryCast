@@ -143,6 +143,38 @@ function loadLicense(): SignedLicense | null {
 }
 
 /** Current entitlement, computed entirely offline. */
+/**
+ * The credential this machine presents for the few features that need a
+ * server -- remote guests, so far.
+ *
+ * Stays in the main process on purpose. The renderer runs the UI and, in
+ * development, anything the dev server hands it; a licence key is the one
+ * secret this product holds, and it has no business being there.
+ */
+export interface CallCredential {
+  deviceId: string
+  licenceKey?: string
+  /** True when this machine is inside its free trial rather than licensed. */
+  trial?: boolean
+}
+
+export function licenceCredential(): CallCredential | null {
+  const entitlement = currentEntitlement()
+  // Nothing is owed to a machine whose trial has run out and that has not
+  // been bought. Everything else here is usable product.
+  if (!entitlement.active) return null
+
+  const license = loadLicense()
+  if (license?.payload?.key) {
+    return { licenceKey: license.payload.key, deviceId: deviceFingerprint() }
+  }
+
+  // A trial has no key to present -- it is local bookkeeping. The server
+  // bounds it instead. The alternative was holding calls back during the
+  // trial, which would make the trial prove nothing about the product.
+  return { deviceId: deviceFingerprint(), trial: true }
+}
+
 export function currentEntitlement(): Entitlement {
   const license = loadLicense()
   return evaluateEntitlement({

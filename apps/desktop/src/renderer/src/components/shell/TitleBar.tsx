@@ -17,7 +17,7 @@ export function TitleBar() {
     <div
       className={cn(
         'drag-region flex items-center justify-between h-10 px-4',
-        'bg-[#0d0d14] border-b border-white/[0.06]',
+        'bg-chrome border-b border-white/[0.06]',
         'shrink-0',
       )}
     >
@@ -55,7 +55,7 @@ export function TitleBar() {
 
       {/* Center: App title */}
       <div className="absolute left-1/2 -translate-x-1/2 text-[11px] text-white/30 font-medium tracking-wider">
-        Worship · Broadcast · AI
+        Live Production · Streaming · AI
       </div>
 
       {/* Right: Connection + Window controls */}

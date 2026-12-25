@@ -44,6 +44,14 @@
      --gc-chrome: bars, headers, side rails, deep panels (one step up) */
   --gc-app: #07070c;
   --gc-chrome: #0a0a12;
+  /* --gc-well: recessed surfaces INSIDE a panel — text wells, textareas,
+     readouts. These were written as bg-black/30, which is correct on a dark
+     canvas but stays black under Light, producing a dark box whose text has
+     been remapped to near-black. A token is the only way one class can be a
+     shadow on dark and a tint on light. */
+  --gc-well: rgba(0, 0, 0, 0.30);
+  /* --gc-control: the solid face of a knob cap or T-bar handle. */
+  --gc-control: #0d0d16;
 }
 
 * {
@@ -164,6 +172,10 @@ body,
   background: var(--gc-chrome);
 }
 
+.bg-well {
+  background: var(--gc-well);
+}
+
 /* Cinematic gradient backgrounds */
 .bg-broadcast {
   background: radial-gradient(ellipse at 20% 50%, rgba(124, 58, 237, 0.08) 0%, transparent 60%),
@@ -213,6 +225,10 @@ body,
   --gc-text-muted: rgba(255, 255, 255, 0.32);
   --gc-app: #14141d;
   --gc-chrome: #191922;
+  /* Lighter than dark's well: on Dim's raised canvas a 0.30 shadow reads as a
+     hole rather than a recess. */
+  --gc-well: rgba(0, 0, 0, 0.22);
+  --gc-control: #16161f;
 }
 
 /* ─── Theme: Light ────────────────────────────────────────────────────────── */
@@ -231,6 +247,10 @@ body,
   --gc-glass-hover: rgba(0, 0, 0, 0.05);
   --gc-app: #eaeaf2;
   --gc-chrome: #ffffff;
+  /* A faint grey tint, not a shadow — on white, any real darkness reads as a
+     bug rather than depth. */
+  --gc-well: rgba(0, 0, 0, 0.045);
+  --gc-control: #ffffff;
 }
 
 .theme-light html,
@@ -406,13 +426,41 @@ select optgroup {
 .theme-light .bg-white\/40 { background-color: rgba(0,0,0,0.20); }
 .theme-light .bg-white\/60 { background-color: rgba(0,0,0,0.30); }
 
-/* Hover surfaces */
+/* Hover surfaces — catch-all by substring match rather than enumerating every
+   opacity value, so a new hover:bg-white/NN or hover:text-white in any
+   component is covered automatically instead of silently falling through to
+   the literal (invisible-on-light) Tailwind color. Specific rules below still
+   win on tie-break (later in the cascade, same specificity) for hand-tuned
+   contrast on particular surfaces. */
+.theme-light [class*="hover:bg-white/"]:hover { background-color: rgba(0,0,0,0.09); }
+.theme-light [class*="hover:text-white"]:hover { color: rgba(0,0,0,0.88); }
+
 .theme-light .hover\:bg-white\/\[0\.04\]:hover { background-color: rgba(0,0,0,0.05); }
 .theme-light .hover\:bg-white\/\[0\.05\]:hover { background-color: rgba(0,0,0,0.06); }
 .theme-light .hover\:bg-white\/\[0\.06\]:hover { background-color: rgba(0,0,0,0.07); }
 .theme-light .hover\:bg-white\/\[0\.07\]:hover { background-color: rgba(0,0,0,0.09); }
 .theme-light .hover\:bg-white\/\[0\.09\]:hover { background-color: rgba(0,0,0,0.11); }
 .theme-light .hover\:bg-white\/10:hover { background-color: rgba(0,0,0,0.08); }
+.theme-light .hover\:bg-white\/15:hover { background-color: rgba(0,0,0,0.12); }
+.theme-light .hover\:bg-white\/20:hover { background-color: rgba(0,0,0,0.14); }
+
+/* Amber warning banners (permission prompts, licence/whisper notices). These
+   pair light amber text with a barely-tinted amber background — legible in
+   dark theme because the base canvas is near-black, but in light theme the
+   tint sits on white instead and both text and background land in the same
+   pale range, collapsing the contrast. Darkened text + a slightly stronger
+   tint restores it without changing dark/dim, which this block never touches. */
+.theme-light .text-amber-300 { color: #92400e; }
+.theme-light .text-amber-300\/80 { color: rgba(146, 64, 14, 0.85); }
+.theme-light .text-amber-400 { color: #b45309; }
+.theme-light .text-amber-400\/80 { color: rgba(180, 83, 9, 0.85); }
+.theme-light .bg-amber-500\/10 { background-color: rgba(217, 119, 6, 0.12); }
+.theme-light .bg-amber-500\/12 { background-color: rgba(217, 119, 6, 0.14); }
+.theme-light .bg-amber-500\/15 { background-color: rgba(217, 119, 6, 0.16); }
+.theme-light .bg-amber-500\/25 { background-color: rgba(217, 119, 6, 0.22); }
+.theme-light .bg-amber-500\/\[0\.06\] { background-color: rgba(217, 119, 6, 0.08); }
+.theme-light .hover\:bg-amber-500\/40:hover { background-color: rgba(217, 119, 6, 0.32); }
+.theme-light .border-amber-500\/25 { border-color: rgba(217, 119, 6, 0.4); }
 
 /* Placeholders */
 .theme-light input::placeholder,

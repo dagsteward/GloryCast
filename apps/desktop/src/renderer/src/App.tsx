@@ -9,19 +9,33 @@ import { EngagementPage } from './pages/Engagement'
 import { AiStudioPage } from './pages/AiStudio'
 import { SettingsPage } from './pages/Settings'
 import { StageDisplayPage } from './pages/StageDisplay'
+import { BibleDisplayPage } from './pages/BibleDisplay'
 import { BiblePage } from './pages/Bible'
 import { AnalyticsPage } from './pages/Analytics'
 import { ModulePlaceholder } from './pages/ModulePlaceholder'
 import { MinimalHomePage } from './pages/MinimalHome'
 import { CommandCenterPage } from './pages/CommandCenter'
+import { ErrorBoundary } from './components/shell/ErrorBoundary'
+import { StageControlPage } from './pages/StageControl'
+import { AudioMixerPage } from './pages/AudioMixerPage'
+import { GraphicsPage } from './pages/Graphics'
+import { PlaybackPage } from './pages/Playback'
+import { MediaLibraryPage } from './pages/MediaLibrary'
 
 export function App() {
   return (
+    // Root boundary. The per-page one in MainLayout handles page faults while
+    // keeping the shell alive; this catches what that cannot — the shell
+    // itself, and the projection windows, which render outside MainLayout.
+    <ErrorBoundary isRoot label="GloryCast">
     <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AnimatePresence mode="wait">
         <Routes>
           {/* Stage display runs fullscreen on second monitor */}
           <Route path="/stage-display" element={<StageDisplayPage />} />
+          {/* Congregation-facing scripture projection — outside MainLayout so
+              it carries no app chrome onto the projector. */}
+          <Route path="/bible-display" element={<BibleDisplayPage />} />
 
           {/* Main app shell — every page shares the brand rail, top bar and
               status bar, Production included. */}
@@ -57,39 +71,15 @@ export function App() {
             } />
 
             {/* Advertised in the sidebar, not yet built. */}
-            <Route path="/media" element={
-              <ModulePlaceholder
-                title="Media Library"
-                description="Central store for videos, images, backgrounds and stingers, with tagging and quick assignment to sources."
-              />
-            } />
-            <Route path="/graphics" element={
-              <ModulePlaceholder
-                title="Graphics"
-                description="Lower thirds, tickers, countdowns and overlay templates that composite onto the program output."
-              />
-            } />
-            <Route path="/audio" element={
-              <ModulePlaceholder
-                title="Audio Mixer"
-                description="Per-source gain, mute and solo with a master bus feeding the encoder. Currently available inline on the Production page."
-              />
-            } />
-            <Route path="/playback" element={
-              <ModulePlaceholder
-                title="Playback"
-                description="Playlist-driven media playback with transport controls and auto-advance into program."
-              />
-            } />
-            <Route path="/stage" element={
-              <ModulePlaceholder
-                title="Stage Display"
-                description="Configure what the platform sees: current and next slide, notes, timers and alerts. Opens on a second monitor."
-              />
-            } />
+            <Route path="/media" element={<MediaLibraryPage />} />
+            <Route path="/graphics" element={<GraphicsPage />} />
+            <Route path="/audio" element={<AudioMixerPage />} />
+            <Route path="/playback" element={<PlaybackPage />} />
+            <Route path="/stage" element={<StageControlPage />} />
           </Route>
         </Routes>
       </AnimatePresence>
     </HashRouter>
+    </ErrorBoundary>
   )
 }

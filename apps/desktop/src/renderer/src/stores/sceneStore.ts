@@ -4,7 +4,7 @@ import { devtools, persist } from 'zustand/middleware'
 // ─────────────────────────────────────────────────────────────────────────────
 // sceneStore — the ordered run-of-service the operator works through.
 //
-// A "scene" here is the service-plan sense of the word (Worship Intro, Sermon,
+// A "scene" here is the rundown sense of the word (Pre-Show, Main Segment,
 // Closing) and it is what the sidebar lists. Each one will eventually own a
 // compositor layer stack; for now it carries identity and ordering so the shell
 // and the switcher agree on what is on air.
@@ -41,12 +41,15 @@ const uid = () => `scene-${Date.now().toString(36)}-${Math.random().toString(36)
  * ordinary editable scenes, not demo data.
  */
 const DEFAULT_SCENES: ServiceScene[] = [
-  'Worship Intro',
-  'Praise & Worship',
-  'Scripture Reading',
-  'Sermon',
-  'Prayer',
-  'Offering',
+  // Neutral on purpose. A church reads these as the pre-roll, the worship
+  // set and the sermon; a streamer reads the same list as their own show.
+  // Naming them for one audience tells the other this is not their tool.
+  'Pre-Show',
+  'Opening',
+  'Main Segment',
+  'Guest / Interview',
+  'Break',
+  'Q & A',
   'Announcements',
   'Closing',
 ].map((name, i) => ({
