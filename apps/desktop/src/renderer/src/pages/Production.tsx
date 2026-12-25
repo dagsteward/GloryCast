@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Crown, Menu, Bell, MessageSquare, HelpCircle, ChevronDown, Cpu, Wifi,
@@ -34,6 +34,28 @@ import { FormatPicker } from '../components/production/FormatPicker'
  * within this instead.
  */
 const MONITOR_MAX_H = '42vh'
+
+/**
+ * Size a monitor so the whole frame is visible at any output shape.
+ *
+ * aspect-ratio alone is not enough. These boxes sit in a flex column, where
+ * mx-auto suppresses the cross-axis stretch, so with no width basis the
+ * element resolved to zero and the programme monitor rendered as a black
+ * rectangle — the compositor was drawing correctly the whole time, into a
+ * box 0px wide.
+ *
+ * Giving it a width basis fixes 16:9 and breaks every tall format, which
+ * then overflows the height cap and is clamped to the wrong shape; sizing
+ * from the height instead does the reverse. Width has to be whichever of
+ * the two actually binds, and aspect-ratio derives a height from it that
+ * cannot exceed the cap. Measured across 2.39, 16:9, 1:1, 4:5 and 9:16.
+ */
+function monitorFrame(ratio: number): CSSProperties {
+  return {
+    aspectRatio: ratio,
+    width: `min(100%, calc(${MONITOR_MAX_H} * ${ratio}))`,
+  }
+}
 import { Knob } from '../components/audio/Knob'
 import { Meter } from '../components/audio/Meter'
 
@@ -252,7 +274,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
           layer, never a DOM overlay sitting on top of it. */}
       <div
         className="relative bg-black group mx-auto"
-        style={{ aspectRatio: outputRatio, maxHeight: MONITOR_MAX_H, maxWidth: '100%' }}
+        style={monitorFrame(outputRatio)}
       >
         <div ref={hostRef} className="absolute inset-0" />
 
@@ -367,7 +389,7 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
         onPointerUp={gfxUp}
         onPointerCancel={gfxUp}
         onDoubleClick={() => liveGfx && nudgeGfx(0, 0)}
-        style={{ aspectRatio: outputRatio, maxHeight: MONITOR_MAX_H, maxWidth: '100%' }}
+        style={monitorFrame(outputRatio)}
         className={cn('relative bg-black touch-none mx-auto',
           liveGfx && 'cursor-move')}
       >
