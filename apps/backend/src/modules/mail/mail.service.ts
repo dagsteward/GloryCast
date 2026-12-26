@@ -106,6 +106,102 @@ export class MailService {
       return false
     }
   }
+
+  /**
+   * Tell someone their message arrived.
+   *
+   * Silence after writing in about a broken service is its own problem:
+   * people write again, or give up and ask for a refund. Never throws, for
+   * the same reason as the licence email — a failed acknowledgement must
+   * not lose the ticket.
+   */
+  async sendSupportAck(input: { to: string; reference: string; subject: string }): Promise<boolean> {
+    return this.send({
+      to: input.to,
+      subject: `[${input.reference}] We have your message`,
+      text: [
+        'Thanks for writing in — your message reached us.',
+        '',
+        `Reference: ${input.reference}`,
+        `Subject:   ${input.subject}`,
+        '',
+        'A person will reply to this email. Quote the reference if you need to',
+        'chase it, and reply to this message to add anything you have forgotten.',
+        '',
+        '— GloryCast support',
+      ].join('\n'),
+      html: supportShell(
+        'We have your message',
+        `<p style="font-size:14px;line-height:1.7;color:rgba(255,255,255,0.7);margin:0 0 14px;">
+           Thanks for writing in. A person will reply to this email.</p>
+         <p style="font-size:13px;color:rgba(255,255,255,0.45);margin:0;">
+           Reference <b style="color:#c4b5fd;">${escapeHtml(input.reference)}</b><br>
+           ${escapeHtml(input.subject)}</p>`,
+      ),
+    })
+  }
+
+  /** A reply from support, in the thread the customer already has. */
+  async sendSupportReply(input: {
+    to: string; reference: string; subject: string; body: string
+  }): Promise<boolean> {
+    return this.send({
+      to: input.to,
+      subject: `Re: [${input.reference}] ${input.subject}`,
+      text: `${input.body}\n\n— GloryCast support\n\nReference: ${input.reference}\nReply to this email to continue the conversation.`,
+      html: supportShell(
+        'A reply from GloryCast support',
+        `<div style="font-size:14px;line-height:1.7;color:rgba(255,255,255,0.78);white-space:pre-wrap;">${escapeHtml(input.body)}</div>
+         <p style="font-size:12px;color:rgba(255,255,255,0.35);margin:20px 0 0;">
+           Reference ${escapeHtml(input.reference)} — reply to this email to continue.</p>`,
+      ),
+    })
+  }
+
+  /** One place that actually talks to Resend, so failure is handled once. */
+  private async send(msg: { to: string; subject: string; text: string; html: string }): Promise<boolean> {
+    if (!this.resend) {
+      this.logger.warn(`Email not configured — "${msg.subject}" to ${msg.to} was not sent.`)
+      return false
+    }
+    try {
+      const { error } = await this.resend.emails.send({ from: this.from, ...msg })
+      if (error) {
+        this.logger.error(`Resend rejected "${msg.subject}" to ${msg.to}: ${error.message}`)
+        return false
+      }
+      return true
+    } catch (err) {
+      this.logger.error(
+        `Failed to send "${msg.subject}" to ${msg.to}: ${err instanceof Error ? err.message : err}`,
+      )
+      return false
+    }
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/** The dark card the other transactional emails already use. */
+function supportShell(heading: string, inner: string): string {
+  return `<!doctype html>
+<html><body style="margin:0;padding:0;background:#0a0a12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a12;padding:32px 16px;">
+    <tr><td align="center">
+      <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#12121c;border:1px solid rgba(255,255,255,0.08);border-radius:16px;">
+        <tr><td style="padding:28px 32px 0;">
+          <div style="font-size:18px;font-weight:800;color:#ffffff;letter-spacing:-0.02em;">GloryCast</div>
+        </td></tr>
+        <tr><td style="padding:18px 32px 0;">
+          <div style="font-size:19px;font-weight:700;color:#ffffff;">${escapeHtml(heading)}</div>
+        </td></tr>
+        <tr><td style="padding:16px 32px 30px;">${inner}</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`
 }
 
 function licenseEmailText(input: {

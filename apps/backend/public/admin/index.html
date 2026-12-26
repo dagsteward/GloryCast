@@ -72,6 +72,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 19v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 19v-2a4 4 0 0 0-3-3.9"/></svg>
         Customers
       </button>
+      <button data-page="support">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4L3 21l1.1-4.6A8.4 8.4 0 1 1 21 11.5Z"/></svg>
+        Support
+        <span class="nav-badge" id="support-badge" hidden>0</span>
+      </button>
       <button data-page="activity">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
         Activity
@@ -162,11 +167,42 @@
         <div class="tw"><table>
           <thead><tr>
             <th>Name</th><th>Slug</th><th>Country</th><th>Plan</th>
-            <th class="num">People</th><th class="num">Streams</th><th>Joined</th>
+            <th class="num">People</th><th class="num">Streams</th><th>Joined</th><th></th>
           </tr></thead>
           <tbody id="cust-rows"></tbody>
         </table></div>
         <div class="empty" id="cust-empty" hidden></div>
+      </div>
+    </section>
+
+    <!-- Support -->
+    <section id="page-support" hidden>
+      <div class="page-head">
+        <div>
+          <h1>Support</h1>
+          <p>Tickets from customers, longest waiting first.</p>
+        </div>
+      </div>
+      <div class="tiles" id="support-tiles"></div>
+      <div class="toolbar">
+        <input type="search" id="ticket-search" placeholder="Search reference, email, subject or organisation…">
+        <select id="ticket-status">
+          <option value="">All statuses</option>
+          <option value="OPEN" selected>Open</option>
+          <option value="WAITING">Waiting on customer</option>
+          <option value="RESOLVED">Resolved</option>
+          <option value="CLOSED">Closed</option>
+        </select>
+      </div>
+      <div class="panel">
+        <table class="table">
+          <thead><tr>
+            <th>Reference</th><th>Subject</th><th>From</th>
+            <th>Status</th><th>Waiting</th><th></th>
+          </tr></thead>
+          <tbody id="ticket-rows"></tbody>
+        </table>
+        <div class="empty" id="ticket-empty" hidden>No tickets match.</div>
       </div>
     </section>
 

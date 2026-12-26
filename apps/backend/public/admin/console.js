@@ -55,8 +55,17 @@ function daysUntil(v) {
 }
 
 async function api(path, opts = {}) {
+  // Accept an object body and serialise it here. Requiring every call site
+  // to remember JSON.stringify is a bug waiting to happen, and the failure
+  // is obscure when it does: fetch stringifies the object to
+  // "[object Object]", which the server then refuses as malformed JSON.
+  const payload = opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)
+    ? JSON.stringify(opts.body)
+    : opts.body
+
   const res = await fetch(API + path, {
     ...opts,
+    ...(payload === undefined ? {} : { body: payload }),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -127,7 +136,7 @@ $('#logout-btn').addEventListener('click', signOut)
 
 /* ── Navigation ───────────────────────────────────────────────────────── */
 
-const PAGES = ['overview', 'licences', 'customers', 'activity']
+const PAGES = ['overview', 'licences', 'customers', 'support', 'activity']
 
 $('#nav').addEventListener('click', e => {
   const b = e.target.closest('button[data-page]')
@@ -141,6 +150,7 @@ function show(page) {
     else b.removeAttribute('aria-current')
   }
   if (page === 'customers') loadCustomers()
+  if (page === 'support') loadSupport()
 }
 
 /* ── Overview ─────────────────────────────────────────────────────────── */
@@ -672,8 +682,293 @@ async function loadCustomers() {
     cell(tr, c._count?.users ?? 0, 'num')
     cell(tr, c._count?.streams ?? 0, 'num')
     cell(tr, date(c.createdAt))
+
+    const act = el('td', 'right')
+    const del = el('button', 'btn btn-sm', 'Delete')
+    del.addEventListener('click', () => confirmDeleteCustomer(c))
+    act.appendChild(del)
+    tr.appendChild(act)
+
     body.appendChild(tr)
   }
+}
+
+
+/* ── Support ──────────────────────────────────────────────────────────── */
+
+const TICKET_LABEL = {
+  OPEN: 'Open', WAITING: 'Waiting on customer', RESOLVED: 'Resolved', CLOSED: 'Closed',
+}
+const TICKET_TONE = { OPEN: 'bad', WAITING: 'warn', RESOLVED: 'ok', CLOSED: 'muted' }
+
+let ticketTimer = null
+$('#ticket-search').addEventListener('input', () => {
+  clearTimeout(ticketTimer)
+  ticketTimer = setTimeout(loadSupport, 250)
+})
+$('#ticket-status').addEventListener('change', loadSupport)
+
+async function loadSupport() {
+  const q = $('#ticket-search').value.trim()
+  const status = $('#ticket-status').value
+  const qs = new URLSearchParams()
+  if (q) qs.set('q', q)
+  if (status) qs.set('status', status)
+
+  const [tickets, summary] = await Promise.all([
+    api('/support/tickets' + (qs.toString() ? '?' + qs : '')),
+    api('/support/counts'),
+  ])
+
+  // Tiles. "Longest wait" is the number that says whether support is
+  // actually being kept up with — a backlog of two that has sat for a week
+  // is worse than a backlog of ten answered the same day.
+  const tiles = $('#support-tiles')
+  tiles.textContent = ''
+  const c = summary.counts || {}
+  tiles.append(
+    tile('Open', c.OPEN || 0, 'waiting on us', (c.OPEN || 0) > 0 ? 'bad' : ''),
+    tile('Longest wait', (summary.oldestOpenHours || 0) + 'h',
+         (summary.oldestOpenHours || 0) >= 24 ? 'someone has waited a day' : 'within a day',
+         (summary.oldestOpenHours || 0) >= 24 ? 'bad' : 'ok'),
+    tile('Waiting on customer', c.WAITING || 0, 'answered'),
+    tile('Resolved', c.RESOLVED || 0, 'dealt with'),
+  )
+
+  // Badge the nav so an unanswered ticket is visible from any page.
+  const badge = $('#support-badge')
+  badge.textContent = String(c.OPEN || 0)
+  badge.hidden = !(c.OPEN > 0)
+
+  const body = $('#ticket-rows')
+  body.textContent = ''
+  $('#ticket-empty').hidden = tickets.length > 0
+
+  for (const t of tickets) {
+    const tr = el('tr')
+    cell(tr, t.reference, 'mono')
+    cell(tr, t.subject)
+    cell(tr, t.organisation ? t.organisation + ' · ' + t.email : t.email, 'muted')
+
+    const st = el('td')
+    st.appendChild(el('span', 'pill ' + (TICKET_TONE[t.status] || ''), TICKET_LABEL[t.status] || t.status))
+    tr.appendChild(st)
+
+    cell(tr, ago(t.lastReplyAt), t.status === 'OPEN' ? 'warnish' : 'muted')
+
+    const act = el('td', 'right')
+    const open = el('button', 'btn btn-sm', 'Open')
+    open.addEventListener('click', () => openTicket(t.reference))
+    act.appendChild(open)
+    tr.appendChild(act)
+
+    body.appendChild(tr)
+  }
+}
+
+async function openTicket(reference) {
+  const t = await api('/support/tickets/' + encodeURIComponent(reference))
+  const host = $('#overlays')
+  host.textContent = ''
+
+  const scrim = el('div', 'scrim')
+  scrim.addEventListener('click', closeOverlays)
+  const drawer = el('aside', 'drawer')
+  drawer.setAttribute('role', 'dialog')
+  drawer.setAttribute('aria-label', 'Ticket ' + reference)
+
+  const head = el('div', 'drawer-head')
+  const title = el('div')
+  title.append(el('div', 'drawer-title', t.subject),
+               el('div', 'drawer-sub', t.reference + ' · ' + t.email))
+  const close = el('button', 'btn btn-sm', 'Close')
+  close.addEventListener('click', closeOverlays)
+  head.append(title, close)
+
+  const body = el('div', 'drawer-body')
+
+  if (t.organisation || t.licenseKey || t.appVersion || t.platform) {
+    const meta = el('div', 'kv')
+    const row = (k, v) => { if (v) meta.append(el('div', 'kv-k', k), el('div', 'kv-v', v)) }
+    row('Organisation', t.organisation)
+    row('Licence', t.licenseKey)
+    row('Version', t.appVersion)
+    row('Platform', t.platform)
+    body.append(el('h3', null, 'Context'), meta)
+  }
+
+  body.append(el('h3', null, 'Conversation'))
+  const thread = el('div', 'thread')
+  for (const m of t.messages) {
+    const bubble = el('div', 'msg ' + (m.fromStaff ? 'msg-staff' : 'msg-cust'))
+    bubble.append(
+      el('div', 'msg-who',
+        (m.fromStaff ? (m.authorName ? m.authorName + ' (support)' : 'Support') : (m.authorName || t.email))
+        + ' · ' + ago(m.createdAt)),
+      el('div', 'msg-body', m.body),
+    )
+    // A staff message that never reached the customer looks identical to
+    // one that did. Saying so is the whole point of storing the flag.
+    if (m.fromStaff && !m.emailed) {
+      bubble.appendChild(el('div', 'msg-warn', 'Not delivered — email was unavailable. Send this by hand.'))
+    }
+    thread.appendChild(bubble)
+  }
+  body.append(thread)
+
+  body.append(el('h3', null, 'Reply'))
+  const ta = el('textarea', 'reply-box')
+  ta.rows = 6
+  ta.placeholder = 'Write to ' + t.email + '…'
+  const actions = el('div', 'drawer-actions')
+  const send = el('button', 'btn btn-primary', 'Send reply')
+  const note = el('div', 'reply-note', 'Sent as an email the customer can reply to.')
+
+  send.addEventListener('click', async () => {
+    const text = ta.value.trim()
+    if (text.length < 2) { note.textContent = 'Nothing to send.'; note.className = 'reply-note err'; return }
+    send.disabled = true
+    send.textContent = 'Sending…'
+    try {
+      const r = await api('/support/tickets/' + encodeURIComponent(t.reference) + '/reply', {
+        method: 'POST', body: { body: text },
+      })
+      closeOverlays()
+      await loadSupport()
+      // Reopen so the reply is visible in the thread rather than vanishing.
+      await openTicket(t.reference)
+      if (r && r.sent === false) {
+        const n = $('.reply-note')
+        if (n) { n.textContent = 'Saved, but NOT emailed — email is not configured. Send it by hand.'; n.className = 'reply-note err' }
+      }
+    } catch (e) {
+      send.disabled = false
+      send.textContent = 'Send reply'
+      note.textContent = e.message
+      note.className = 'reply-note err'
+    }
+  })
+
+  const statusSel = el('select', 'status-sel')
+  for (const [k, v] of Object.entries(TICKET_LABEL)) {
+    const o = el('option', null, v); o.value = k; if (k === t.status) o.selected = true
+    statusSel.appendChild(o)
+  }
+  statusSel.addEventListener('change', async () => {
+    await api('/support/tickets/' + encodeURIComponent(t.reference) + '/status', {
+      method: 'PATCH', body: { status: statusSel.value },
+    })
+    await loadSupport()
+  })
+
+  actions.append(send, statusSel)
+  body.append(ta, actions, note)
+
+  drawer.append(head, body)
+  host.append(scrim, drawer)
+}
+
+
+/* ── Deleting a customer ──────────────────────────────────────────────── */
+
+async function confirmDeleteCustomer(c) {
+  // Fetch the real counts first. Asking someone to confirm a deletion
+  // without telling them what is in it is asking them to guess.
+  let impact
+  try {
+    impact = await api('/admin/churches/' + encodeURIComponent(c.id) + '/impact')
+  } catch (e) {
+    alert(e.message)
+    return
+  }
+
+  const host = $('#overlays')
+  host.textContent = ''
+  const scrim = el('div', 'scrim')
+  scrim.addEventListener('click', closeOverlays)
+
+  const layer = el('div', 'modal')
+  const modal = el('div', 'modal-card')
+  layer.appendChild(modal)
+  modal.setAttribute('role', 'dialog')
+  modal.setAttribute('aria-label', 'Delete ' + impact.name)
+  modal.append(el('h3', null, 'Delete ' + impact.name + '?'))
+
+  const n = impact._count || {}
+  // Each pair carries its own plural: "2 quizs" in a confirmation dialog
+  // makes the whole screen look untrustworthy, which is the wrong feeling
+  // for the one screen that must be read carefully.
+  const parts = [
+    [n.users, 'user account', 'user accounts'],
+    [n.streams, 'stream', 'streams'],
+    [n.webinars, 'webinar', 'webinars'],
+    [n.media, 'media asset', 'media assets'],
+    [n.events, 'event', 'events'],
+    [n.sermons, 'recording', 'recordings'],
+    [n.quizzes, 'quiz', 'quizzes'],
+    [n.polls, 'poll', 'polls'],
+  ].filter(([v]) => v > 0)
+   .map(([v, one, many]) => v + ' ' + (v === 1 ? one : many))
+
+  modal.append(el('p', 'modal-body',
+    parts.length
+      ? 'This permanently removes ' + parts.join(', ') + '. It cannot be undone.'
+      : 'This organisation has no data attached. Deleting it cannot be undone.'))
+
+  // Licences outlive the organisation. Someone deleting an account to cut
+  // off a customer needs to know this does not do that, and someone
+  // hesitating needs to know they are not destroying a paid licence.
+  modal.append(el('p', 'modal-note',
+    impact.licencesKept > 0
+      ? impact.licencesKept + ' licence' + (impact.licencesKept === 1 ? '' : 's')
+        + ' under this name are NOT deleted — licences belong to an email address. '
+        + 'Revoke them separately on the Licences page if that is what you mean to do.'
+      : 'No licences are attached to this name, so none are affected.'))
+
+  const box = el('div', 'danger-box')
+  box.append(el('h4', null, 'Type the name to confirm'))
+  box.append(el('p', null, 'Type ' + impact.name + ' exactly as written above.'))
+  const input = el('input', 'confirm-input')
+  input.type = 'text'
+  input.placeholder = impact.name
+  input.autocomplete = 'off'
+  box.append(input)
+  modal.append(box)
+
+  const err = el('div', 'reply-note')
+  const actions = el('div', 'row-end')
+  const cancel = el('button', 'btn', 'Keep it')
+  cancel.addEventListener('click', closeOverlays)
+  const go = el('button', 'btn btn-danger', 'Delete permanently')
+  go.disabled = true
+
+  // The button stays dead until the name matches, so the confirmation
+  // cannot be clicked through on reflex.
+  input.addEventListener('input', () => {
+    go.disabled = input.value.trim() !== impact.name
+  })
+
+  go.addEventListener('click', async () => {
+    go.disabled = true
+    go.textContent = 'Deleting…'
+    try {
+      await api('/admin/churches/' + encodeURIComponent(impact.id), {
+        method: 'DELETE', body: { confirm: input.value.trim() },
+      })
+      closeOverlays()
+      await loadCustomers()
+    } catch (e) {
+      go.disabled = false
+      go.textContent = 'Delete permanently'
+      err.textContent = e.message
+      err.className = 'reply-note err'
+    }
+  })
+
+  actions.append(cancel, go)
+  modal.append(actions, err)
+  host.append(scrim, layer)
+  input.focus()
 }
 
 /* ── Boot ─────────────────────────────────────────────────────────────── */
@@ -685,7 +980,7 @@ async function start() {
   $('#shell').hidden = false
   show('overview')
   try {
-    await Promise.all([loadOverview(), loadLicences()])
+    await Promise.all([loadOverview(), loadLicences(), loadSupport()])
   } catch (e) {
     if (token) console.error(e)
   }

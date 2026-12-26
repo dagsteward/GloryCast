@@ -757,3 +757,72 @@ model LicenseEvent {
 
   @@index([licenseId, createdAt])
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Customer support.
+//
+// A ticket belongs to an email address, not to a user account: most people
+// writing in have bought a perpetual licence and never created an account,
+// and the ones in trouble are the least able to sign in to ask for help.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum TicketStatus {
+  /// Waiting on us.
+  OPEN
+  /// Answered; waiting on the customer.
+  WAITING
+  /// Dealt with, but a reply would reopen it.
+  RESOLVED
+  /// Done, and not expected to come back.
+  CLOSED
+}
+
+model SupportTicket {
+  id String @id @default(cuid())
+
+  /// Short code the customer can quote: GC-4F2A9C.
+  reference String @unique
+
+  email        String
+  name         String?
+  organisation String?
+
+  subject String
+  status  TicketStatus @default(OPEN)
+
+  /// Context the customer may not think to mention, captured by the form.
+  licenseKey String?
+  appVersion String?
+  platform   String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  /// Sorting by "who has waited longest" needs this separate from updatedAt,
+  /// which moves whenever anything at all changes.
+  lastReplyAt DateTime @default(now())
+
+  messages SupportMessage[]
+
+  @@index([status, lastReplyAt])
+  @@index([email])
+}
+
+model SupportMessage {
+  id       String @id @default(cuid())
+  ticketId String
+
+  /// True when it came from us, false when it came from the customer.
+  fromStaff  Boolean
+  authorName String?
+  body       String
+
+  /// Whether the customer was actually sent this. False means it is sitting
+  /// here unseen, which is worse than not having written it.
+  emailed Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
