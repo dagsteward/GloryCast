@@ -32,6 +32,11 @@ async function main() {
   const render = (size) =>
     sharp(SRC, { density: 384 }).resize(size, size).png({ compressionLevel: 9 }).toBuffer()
 
+  // build/ is generated and gitignored, so on a clean checkout — a CI
+  // runner, or anyone's first clone — it does not exist yet. PUBLIC below
+  // was already created this way; BUILD was not, and only worked because
+  // a developer's working copy happens to have one lying about.
+  mkdirSync(BUILD, { recursive: true })
   writeFileSync(join(BUILD, 'icon.png'), await render(1024))
 
   // The running window's own icon. Vite copies public/ into the renderer
