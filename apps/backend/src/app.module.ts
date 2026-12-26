@@ -17,6 +17,7 @@ import { StreamModule }       from './modules/stream/stream.module'
 import { WebinarModule }      from './modules/webinar/webinar.module'
 import { CallModule }         from './modules/call/call.module'
 import { BillingModule }      from './modules/billing/billing.module'
+import { SupportModule }      from './modules/support/support.module'
 import { BibleModule }        from './modules/bible/bible.module'
 import { MediaModule }        from './modules/media/media.module'
 import { AIEngineModule }     from './modules/ai-engine/ai-engine.module'
@@ -83,6 +84,7 @@ import { AppController } from './app.controller'
     WebinarModule,
     CallModule,
     BillingModule,
+    SupportModule,
     BibleModule,
     MediaModule,
     AIEngineModule,

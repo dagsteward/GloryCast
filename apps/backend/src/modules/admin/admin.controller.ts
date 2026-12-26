@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common'
+import { Controller, Get, Post, Delete, Body, Param, Query, UseGuards, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger'
 import { LicenseStatus } from '@prisma/client'
 import { LicensingService } from '../licensing/licensing.service'
@@ -28,6 +28,8 @@ import { Role } from '@prisma/client'
 @Roles(Role.SUPER_ADMIN)
 @Controller('admin')
 export class AdminController {
+  private readonly logger = new Logger(AdminController.name)
+
   constructor(
     private readonly licensing: LicensingService,
     private readonly prisma: PrismaService,
@@ -152,5 +154,69 @@ export class AdminController {
         _count: { select: { users: true, streams: true } },
       },
     })
+  }
+
+  /**
+   * What deleting this organisation would destroy.
+   *
+   * Shown before the confirmation rather than after, because "12 users and
+   * 40 recordings" is the information that changes someone's mind, and
+   * there is no undo once it is gone.
+   */
+  @Get('churches/:id/impact')
+  @ApiOperation({ summary: 'Count what deleting an organisation would remove' })
+  async deletionImpact(@Param('id') id: string) {
+    const church = await this.prisma.church.findUnique({
+      where: { id },
+      select: {
+        id: true, name: true, slug: true,
+        _count: {
+          select: {
+            users: true, streams: true, webinars: true, media: true,
+            events: true, sermons: true, quizzes: true, polls: true,
+          },
+        },
+      },
+    })
+    if (!church) throw new NotFoundException('No organisation with that id.')
+
+    // Licences are not owned by a church — they belong to an email address
+    // and survive this. Say so, so nobody deletes an organisation expecting
+    // to revoke a licence, or avoids deleting one for fear of killing it.
+    const licences = await this.prisma.license.count({
+      where: { organisation: church.name },
+    })
+
+    return { ...church, licencesKept: licences }
+  }
+
+  /**
+   * Delete an organisation and everything it owns.
+   *
+   * Requires the organisation's exact name to be typed back. A dialog that
+   * only needs a click is one mis-aimed click away from destroying a
+   * customer's account; typing the name makes it impossible to do by
+   * accident and nearly impossible to do to the wrong one.
+   */
+  @Delete('churches/:id')
+  @ApiOperation({ summary: 'Delete an organisation and all its data' })
+  async deleteChurch(@Param('id') id: string, @Body('confirm') confirm: string) {
+    const church = await this.prisma.church.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    })
+    if (!church) throw new NotFoundException('No organisation with that id.')
+
+    if ((confirm ?? '').trim() !== church.name) {
+      throw new BadRequestException(
+        'Type the organisation name exactly to confirm deletion.',
+      )
+    }
+
+    // Cascades handle the owned rows; this is deliberately the only place
+    // that can trigger them.
+    await this.prisma.church.delete({ where: { id } })
+    this.logger.warn(`Organisation deleted: ${church.name} (${id})`)
+    return { deleted: true, name: church.name }
   }
 }
