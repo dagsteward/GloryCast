@@ -641,10 +641,31 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       _streams.set(id, stream)
       const hasVideo = stream.getVideoTracks().length > 0
       const hasAudio = stream.getAudioTracks().length > 0
+      // A guest was the one source type given no fit at all, so it fell
+      // through to cover — and a phone held upright publishes a 9:16
+      // picture, which cover crops to a narrow strip of the middle of
+      // somebody's face. Blur instead: the whole picture is kept, with a
+      // blurred copy filling the sides, which is what every broadcaster
+      // does with a phone call. A guest on a laptop is 16:9 and sees no
+      // difference, since blur only fills where the shapes disagree.
+      //
+      // Keep an existing choice. This runs again on every track that
+      // arrives, and resetting the fit when their camera joins would undo
+      // whatever the operator had already set.
+      if (!_fits.has(id)) _fits.set(id, 'blur')
+      const fit = _fits.get(id) ?? 'blur'
       set(s => ({
         sources: [
           ...s.sources.filter(x => x.id !== id),
-          { id, label, type: 'guest' as const, active: true, hasVideo, hasAudio },
+          {
+            id, label, type: 'guest' as const, active: true, hasVideo, hasAudio, fit,
+            // Carry across what the operator set before their video
+            // arrived, or keying a caller would be undone a moment later.
+            chroma: s.sources.find(x => x.id === id)?.chroma,
+            background: s.sources.find(x => x.id === id)?.background,
+            removeBackground: s.sources.find(x => x.id === id)?.removeBackground,
+            transform: s.sources.find(x => x.id === id)?.transform,
+          },
         ],
       }))
       return id
