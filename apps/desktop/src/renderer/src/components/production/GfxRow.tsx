@@ -17,6 +17,19 @@ import { GraphicPreview } from './GraphicPreview'
 /** Slots always shown, so the row reads as a bank rather than a list. */
 const MIN_SLOTS = 12
 
+/** Plates that hold white type legibly over video, plus a clean white. */
+const BACKGROUND_SWATCHES: { hex: string; label: string }[] = [
+  { hex: '#0a0a12', label: 'Ink' },
+  { hex: '#111827', label: 'Charcoal' },
+  { hex: '#0b2545', label: 'Navy' },
+  { hex: '#1b1035', label: 'Aubergine' },
+  { hex: '#0f2a22', label: 'Forest' },
+  { hex: '#3b0a0a', label: 'Oxblood' },
+  { hex: '#7c3aed', label: 'Violet' },
+  { hex: '#b45309', label: 'Amber' },
+  { hex: '#f8fafc', label: 'Paper' },
+]
+
 export function GfxRow() {
   const presets = useGraphicsStore(s => s.presets)
   const live = useGraphicsStore(s => s.live)
@@ -288,6 +301,76 @@ export function GfxRow() {
           {/* Colour and shape, so a look can be matched to the moment without
               leaving the switcher — the palette is as much part of a graphic
               as its words. */}
+          {/* Background plate. The accent sets the trim; this sets the slab
+              the words sit on, which is what has to match a set, a sponsor
+              or a brand — and what has to get out of the way over a bright
+              stage. */}
+          <div className="mt-3 pt-2.5 border-t border-white/[0.07]">
+            <span className="text-[9.5px] uppercase tracking-wider text-white/40">Background</span>
+            <div className="flex items-center gap-1.5 mt-1.5">
+              {(['solid', 'gradient', 'none'] as const).map(b => (
+                <button
+                  key={b}
+                  onClick={() => patch({ backgroundStyle: b })}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-[10px] font-medium capitalize transition-colors',
+                    (draft.backgroundStyle ?? 'solid') === b
+                      ? 'bg-purple-600 text-white'
+                      : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12]',
+                  )}
+                >{b}</button>
+              ))}
+            </div>
+
+            {(draft.backgroundStyle ?? 'solid') !== 'none' && (
+              <>
+                <div className="flex flex-wrap items-center gap-1 mt-2">
+                  {BACKGROUND_SWATCHES.map(c => (
+                    <button
+                      key={c.hex}
+                      onClick={() => patch({ background: c.hex })}
+                      title={c.label}
+                      aria-label={c.label}
+                      className={cn(
+                        'w-5 h-5 rounded-md border transition-all',
+                        (draft.background ?? '#0a0a12').toLowerCase() === c.hex
+                          ? 'border-white scale-110'
+                          : 'border-white/15 hover:border-white/45',
+                      )}
+                      style={{ background: c.hex }}
+                    />
+                  ))}
+                  <label
+                    title="Pick any colour"
+                    className="w-5 h-5 rounded-md border border-white/15 hover:border-white/45
+                               overflow-hidden cursor-pointer relative"
+                    style={{ background: 'conic-gradient(#f87171,#fbbf24,#4ade80,#60a5fa,#c084fc,#f87171)' }}
+                  >
+                    <input
+                      type="color"
+                      value={draft.background ?? '#0a0a12'}
+                      onChange={e => patch({ background: e.target.value })}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="text-[9px] text-white/40 w-12 shrink-0">Opacity</span>
+                  <input
+                    type="range" min={0} max={100} step={1}
+                    value={Math.round((draft.backgroundOpacity ?? 0.88) * 100)}
+                    onChange={e => patch({ backgroundOpacity: Number(e.target.value) / 100 })}
+                    className="flex-1 accent-purple-500"
+                  />
+                  <span className="text-[9px] font-mono tabular-nums text-white/55 w-8 text-right">
+                    {Math.round((draft.backgroundOpacity ?? 0.88) * 100)}%
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
           <div className="flex items-start gap-5 mt-3 pt-2.5 border-t border-white/[0.07]">
             <div className="min-w-0">
               <span className="text-[9.5px] uppercase tracking-wider text-white/40">Colour</span>

@@ -91,6 +91,7 @@ function AppearanceSettings() {
 
   return (
     <div>
+      <ServerSetting />
       <SectionHeader title="Appearance" description="Customise the look and feel of GloryCast AI" />
 
       {/* Workspace — the biggest appearance decision, so it leads. */}
@@ -543,6 +544,72 @@ function AISettings() {
  * app-wide key once you multi-stream. Each destination owns its URL and key,
  * and both persist through appStore.
  */
+/**
+ * Which GloryCast server this copy talks to — licensing, calls and the guest
+ * links it hands out. In development the built-in default is localhost, which
+ * is right for the API and useless for a guest link, and an environment
+ * variable is no way to ask an operator to configure a product.
+ */
+function ServerSetting() {
+  const [url, setUrl]   = useState('')
+  const [saved, setSaved]   = useState<string | null>(null)
+  const [error, setError]   = useState<string | null>(null)
+  const [restart, setRestart] = useState(false)
+
+  useEffect(() => {
+    const api = (window as any).glorycast?.server
+    if (!api) return
+    api.get().then((u: string) => { setUrl(u); setSaved(u) }).catch(() => {})
+  }, [])
+
+  const save = async () => {
+    const api = (window as any).glorycast?.server
+    if (!api) return
+    setError(null)
+    const r = await api.set(url)
+    if (!r?.ok) { setError(r?.error ?? 'Could not save the server address.'); return }
+    setSaved(url)
+    setRestart(Boolean(r.restartRequired))
+  }
+
+  if (!(window as any).glorycast?.server) return null
+
+  return (
+    <div className="card-premium p-4 mb-4">
+      <h3 className="text-sm font-semibold mb-1">GloryCast server</h3>
+      <p className="text-[11px] text-[rgb(var(--gc-text-dim))] mb-3 leading-relaxed">
+        Where this copy activates its licence and opens calls. Guest links point
+        here, so it must be an address your guests can reach — not localhost.
+      </p>
+      <div className="flex items-center gap-2">
+        <input
+          value={url}
+          onChange={e => setUrl(e.target.value)}
+          placeholder="https://your-server.example.com"
+          spellCheck={false}
+          className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-black/20 border border-white/10
+                     text-xs font-mono"
+        />
+        <button
+          onClick={save}
+          disabled={url === saved}
+          className="h-9 px-4 rounded-lg text-xs font-medium bg-[rgb(var(--accent))]/20
+                     border border-[rgb(var(--accent))]/40 disabled:opacity-40"
+        >
+          Save
+        </button>
+      </div>
+      {error && <p className="text-[11px] text-red-300/90 mt-2">{error}</p>}
+      {restart && !error && (
+        <p className="text-[11px] text-amber-300/90 mt-2">
+          Saved. Restart GloryCast for it to take effect — a running call would
+          otherwise lose the server holding its room.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function StreamingSettings() {
   const destinations    = useAppStore(s => s.destinations)
   const setDestinations = useAppStore(s => s.setDestinations)

@@ -76,20 +76,48 @@ body,
   user-select: none;
 }
 
-/* Custom scrollbar */
+/* ─── Scrollbars ──────────────────────────────────────────────────────────
+   A 4px bar is a 4px target: on a production desk, under pressure, it was
+   not grabbable. These are 11px with the thumb inset by a transparent
+   border, so the bar reads as slim while the hit area is the full width.
+   Reserving the gutter stops a panel shifting sideways the moment its
+   content grows past the fold. */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 11px;
+  height: 11px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+  transition: background-color 140ms ease;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.30);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: rgb(var(--accent) / 0.75);
+  background-clip: padding-box;
+}
+
+/* Firefox, and any engine without the WebKit pseudo-elements. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+/* Panels that scroll keep their width whether or not a bar is showing. */
+.scroll-y {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 /* Glassmorphism utility */
@@ -268,7 +296,15 @@ body,
 }
 
 .theme-light ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(0, 0, 0, 0.22);
+  background-clip: padding-box;
+}
+.theme-light ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.36);
+  background-clip: padding-box;
+}
+.theme-light * {
+  scrollbar-color: rgba(0, 0, 0, 0.28) transparent;
 }
 
 /* ─── Icon button ─────────────────────────────────────────────────────────── */
