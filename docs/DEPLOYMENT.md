@@ -155,6 +155,31 @@ Health check: `/api/v1/health`.
 
 ---
 
+## 3b. The platform owner
+
+A fresh database has no `SUPER_ADMIN`. The seed creates a demo church admin
+and a producer; neither can reach the business console or issue a licence.
+So set these on the API service before, or with, the first deploy:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `SUPER_ADMIN_EMAIL` | yes | Nothing is provisioned without it |
+| `SUPER_ADMIN_PASSWORD` | on first create | At least 12 characters; ignored once the account exists |
+| `SUPER_ADMIN_NAME` | no | "First Last"; defaults to "Platform Owner" |
+
+Provisioning runs on **every** boot and is idempotent, so an existing
+database that predates this will get its owner on the next deploy.
+
+**The password is set only when the account is created.** If the account is
+already there, only the role is raised. Otherwise a restart would undo a
+password changed in the app, and a leaked variable would stay a live
+credential. To change it later, use the app, not the environment.
+
+Role lives on `ChurchMember`, not `User`, so the owner is given a membership
+— their existing default one, else the first church, else a new `platform`
+church. Raising an account by hand means updating `ChurchMember.role`;
+`User` has no role column.
+
 ## 4. LiveKit Cloud — remote guests
 
 Guests join a call from a browser with nothing to install. That needs a media
