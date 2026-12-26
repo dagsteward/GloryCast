@@ -36,12 +36,14 @@ function fractionToDb(f: number): number {
 }
 
 export function Fader({
-  gain, onChange, disabled, height = 190,
+  gain, onChange, disabled, height = 190, tone = 'grey',
 }: {
   gain: number
   onChange: (gain: number) => void
   disabled?: boolean
   height?: number
+  /** Desks colour the master cap so the hand finds it without looking. */
+  tone?: 'grey' | 'red'
 }) {
   const track = useRef<HTMLDivElement>(null)
   const db = gainToDb(gain)
@@ -103,7 +105,9 @@ export function Fader({
           className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 w-[26px] h-[17px] rounded-[3px] pointer-events-none"
           style={{
             top: `${frac * 100}%`,
-            background: 'linear-gradient(180deg,#f2f4f7 0%,#c6cbd4 42%,#8d939e 52%,#d8dce2 62%,#9aa0aa 100%)',
+            background: tone === 'red'
+              ? 'linear-gradient(180deg,#f0868a 0%,#c8363f 42%,#8e1f27 52%,#dc4b55 62%,#a52831 100%)'
+              : 'linear-gradient(180deg,#f2f4f7 0%,#c6cbd4 42%,#8d939e 52%,#d8dce2 62%,#9aa0aa 100%)',
             boxShadow: '0 1px 3px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.35)',
           }}
         >

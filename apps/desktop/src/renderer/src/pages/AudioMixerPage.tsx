@@ -272,23 +272,7 @@ export function AudioMixerPage() {
           )}
         </div>
 
-        {strips.length === 0 ? (
-          <div className="rounded-xl bg-chrome border border-white/[0.06] p-10 text-center">
-            <Mic size={26} className="mx-auto mb-3 text-white/20" />
-            <p className="text-[13px] text-white/45">No audio sources yet.</p>
-            <p className="text-[12px] text-white/30 mt-1">
-              Add a camera or microphone on the Production page and its channel appears here.
-            </p>
-            {/* Set the monitor up before the service, not during it. */}
-            <div className="mt-6 mx-auto w-[168px] text-left">
-              <p className="text-[9px] font-bold uppercase tracking-wider text-white/35 mb-1 text-center">
-                Monitoring
-              </p>
-              {monitorControls}
-            </div>
-          </div>
-        ) : (
-          <>
+        <>
           {/* FX drawer. EQ, pan and solo moved off the strip to keep it
               readable at a glance, but they stay one click away and the
               strip's FX button lights when any of them is doing something. */}
@@ -343,7 +327,31 @@ export function AudioMixerPage() {
             )
           })()}
 
+          {/* The rack sits in a panel with rails, the way a hardware desk
+              does. It is not decoration: it bounds the channels against the
+              page so a long rack still reads as one instrument, and it gives
+              the section its name the way the metalwork would. */}
+          <div
+            className="rounded-xl border border-white/[0.07] border-x-[3px] border-x-[#b9ad92]/25 p-3 pb-2"
+            style={{ background: 'linear-gradient(180deg,rgba(14,14,18,.92),rgba(22,22,28,.92))' }}
+          >
           <div className="flex gap-2 overflow-x-auto pb-2">
+            {/* A desk with no inputs is still a desk. Empty slots keep the
+                geometry and the master in place from the moment GloryCast
+                opens, instead of a placeholder card that has to be replaced
+                by a different layout the moment a source arrives. They are
+                plainly inert — no knob, no fader, nothing to click — so the
+                rack is never mistaken for channels that are not responding. */}
+            {strips.length === 0 && Array.from({ length: 8 }, (_, i) => (
+              <div key={'slot' + i}
+                aria-hidden
+                className="shrink-0 w-[118px] rounded-lg bg-chrome/40 border border-dashed border-white/[0.07] flex flex-col items-center justify-center py-6 select-none">
+                <Mic size={18} className="text-white/[0.09]" />
+                <span className="mt-2 text-[9px] uppercase tracking-wider text-white/[0.18]">
+                  Empty
+                </span>
+              </div>
+            ))}
             {strips.map(strip => (
               <div key={strip.id}
                 className="shrink-0 w-[118px] rounded-lg bg-chrome border border-white/[0.09] flex flex-col">
@@ -371,6 +379,10 @@ export function AudioMixerPage() {
                     </span>
                     <span className="text-[7.5px] text-white/35">ms</span>
                   </div>
+
+                  {/* Hardware desks rule off the switching from the
+                      faders, so the eye drops straight to the level. */}
+                  <div className="w-full h-px bg-amber-500/35 mt-0.5" />
 
                   {/* Fader on a printed scale, with the meter beside it —
                       the pair an operator actually reads. */}
@@ -444,6 +456,7 @@ export function AudioMixerPage() {
 
                 <div className="flex items-start gap-1 pt-1">
                   <Fader
+                    tone="red"
                     gain={masterGain}
                     onChange={g => { ensureRunning(); mixer?.setMasterGain(g); setMasterGain(g) }}
                     height={186}
@@ -469,8 +482,18 @@ export function AudioMixerPage() {
               </div>
             </div>
           </div>
+          <div className="flex items-center gap-3 pt-1.5 mt-1 border-t border-white/[0.05]">
+            <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-white/30">
+              Audio Mixer
+            </span>
+            <span className="text-[9px] text-white/20">
+              {strips.length === 0
+                ? 'No inputs yet — channels appear here as sources are added'
+                : strips.length + (strips.length === 1 ? ' channel' : ' channels') + ' → master → encoder'}
+            </span>
+          </div>
+          </div>
           </>
-        )}
       </div>
     </div>
   )
