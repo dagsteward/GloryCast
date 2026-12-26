@@ -22,6 +22,7 @@
     "build:deps": "npm run build --workspace=@glorycast/licensing --workspace=@glorycast/encoder --workspace=@glorycast/media-engine --workspace=@glorycast/ai-core"
   },
   "dependencies": {
+    "@glorycast/ai-core": "*",
     "@glorycast/encoder": "*",
     "@glorycast/licensing": "*",
     "@mediapipe/tasks-vision": "^1.5.0",
