@@ -1,10 +1,9 @@
 {
   "name": "@glorycast/ai-core",
   "version": "1.0.0",
-  "description": "GloryCast AI — speech recognition, voice activity detection, and scripture-aware language priors",
-  "type": "module",
-  "main": "src/index.ts",
-  "types": "src/index.ts",
+  "description": "GloryCast AI \u2014 speech recognition, voice activity detection, and scripture-aware language priors",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
