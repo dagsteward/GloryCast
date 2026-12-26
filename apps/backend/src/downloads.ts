@@ -7,7 +7,7 @@
  * so publishing a release is the only step needed to ship a new build.
  */
 
-interface Asset { id: number; name: string; browser_download_url: string; size: number }
+interface Asset { id: number; name: string; browser_download_url: string; size: number; updated_at?: string }
 
 const REPO = process.env.RELEASES_REPO ?? 'dagsteward/GloryCast'
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`
@@ -43,11 +43,27 @@ async function assets(): Promise<Asset[]> {
 
 export type Build = 'windows' | 'macos-arm64' | 'macos-x64'
 
+/**
+ * Newest first.
+ *
+ * A release can carry more than one installer for the same platform — a
+ * hand-uploaded build alongside the one CI produced, say. Taking whichever
+ * the API happened to list first means two customers clicking the same
+ * button can get different files, and nothing about that failure is
+ * visible from the outside. Ordering by upload time makes a leftover lose
+ * to the build that replaced it.
+ */
+function newestFirst(list: Asset[]): Asset[] {
+  return [...list].sort((a, b) =>
+    Date.parse(b.updated_at ?? '') - Date.parse(a.updated_at ?? '') || a.name.localeCompare(b.name))
+}
+
 function pick(list: Asset[], build: Build): Asset | undefined {
-  const dmgs = list.filter(a => a.name.toLowerCase().endsWith('.dmg'))
+  const sorted = newestFirst(list)
+  const dmgs = sorted.filter(a => a.name.toLowerCase().endsWith('.dmg'))
   switch (build) {
     case 'windows':
-      return list.find(a => a.name.toLowerCase().endsWith('.exe'))
+      return sorted.find(a => a.name.toLowerCase().endsWith('.exe'))
     case 'macos-arm64':
       // Only one dmg means a single-architecture release: serve it rather
       // than telling someone their Mac is unsupported.
