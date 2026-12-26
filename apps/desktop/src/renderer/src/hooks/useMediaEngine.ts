@@ -327,6 +327,25 @@ export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
  */
 const _fits = new Map<string, SourceFit>()
 
+/**
+ * The fit a source gets when nothing else is said.
+ *
+ * It used to be hard-coded to 'contain' at each of the four places a visual
+ * source is created, so a producer who wanted everything cropped to fill had
+ * to change every source by hand, every session. The default is theirs to
+ * set and it survives a restart; a source they have adjusted themselves is
+ * untouched by a later change to it.
+ */
+const DEFAULT_FIT: SourceFit = 'contain'
+
+function loadDefaultFit(): SourceFit {
+  try {
+    const raw = localStorage.getItem('gc-default-fit')
+    if (raw === 'cover' || raw === 'contain' || raw === 'fill' || raw === 'blur') return raw
+  } catch { /* a locked or full store must not stop a show */ }
+  return DEFAULT_FIT
+}
+
 function createImageStream(url: string, id: string): MediaStream {
   const img = new Image()
   img.crossOrigin = 'anonymous'
@@ -482,6 +501,13 @@ interface MediaEngineState {
   // ── Generated sources (native palette — no external switcher needed) ──
   addColorSource:    (color: string, label?: string) => string
   addImageSource:    (file: File) => string
+  /** The fit new sources inherit. Persisted. */
+  defaultFit:        SourceFit
+  setDefaultFit:     (fit: SourceFit) => void
+  /** Force every existing source to one fit — the global override. */
+  applyFitToAll:     (fit: SourceFit) => void
+  /** Drop every hand-placed position and zoom, back to the fit alone. */
+  resetAllFraming:   () => void
   setSourceFit:      (id: string, fit: SourceFit) => void
   /** Move and resize a source within the frame. */
   setSourceTransform: (id: string, t: Partial<SourceTransform>) => void
@@ -683,7 +709,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       video.muted = true
       video.volume = 1
       _mediaVideos.set(id, video)
-      _fits.set(id, 'contain')
+      _fits.set(id, get().defaultFit)
       primePosterFrame(video)
 
       const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
@@ -693,7 +719,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         sources: [...s.sources, {
           id, label: file.name.replace(/\.[^.]+$/, ''), type: 'media',
           active: !!stream, hasVideo: true, hasAudio: true,
-          fit: 'contain', playing: false, loop: true, volume: 1, muted: true,
+          fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true,
         }],
       }))
       return id
@@ -709,12 +735,12 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       if (kind === 'image') {
         // Same path as a dropped image: a canvas stream the compositor can
         // sample, which is also what makes the fit control work on it.
-        _fits.set(id, 'contain')
+        _fits.set(id, get().defaultFit)
         _streams.set(id, createImageStream(url, id))
         set(s => ({
           sources: [...s.sources, {
             id, label: name.replace(/\.[^.]+$/, ''), type: 'image',
-            active: true, hasVideo: true, hasAudio: false, fit: 'contain',
+            active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
           }],
         }))
         return id
@@ -730,7 +756,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       // An audio-only file still rides a <video> element — it is the same
       // transport, and captureStream gives the mixer a channel either way.
       _mediaVideos.set(id, video)
-      _fits.set(id, 'contain')
+      _fits.set(id, get().defaultFit)
       primePosterFrame(video)
 
       const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
@@ -743,7 +769,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           active: !!stream,
           hasVideo: kind !== 'audio',
           hasAudio: true,
-          fit: 'contain', playing: false, loop: true, volume: 1, muted: true,
+          fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true,
         }],
       }))
       return id
@@ -821,11 +847,11 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     addImageSource: (file) => {
       const id = uid('image')
       const url = URL.createObjectURL(file)
-      _fits.set(id, 'contain')
+      _fits.set(id, get().defaultFit)
       _streams.set(id, createImageStream(url, id))
       set(s => ({ sources: [...s.sources, {
         id, label: file.name.replace(/\.[^.]+$/, ''), type: 'image',
-        active: true, hasVideo: true, hasAudio: false, fit: 'contain',
+        active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
       }] }))
       return id
     },
@@ -833,6 +859,24 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     // Changing fit only mutates the map the draw loop reads, so the image
     // re-fits on the very next frame with no stream teardown — the source stays
     // on air through the change, which matters if it is already in program.
+    defaultFit: loadDefaultFit(),
+
+    setDefaultFit: (fit) => {
+      try { localStorage.setItem('gc-default-fit', fit) } catch { /* ignore */ }
+      set({ defaultFit: fit })
+    },
+
+    applyFitToAll: (fit) => {
+      set(s => {
+        for (const x of s.sources) _fits.set(x.id, fit)
+        return { sources: s.sources.map(x => ({ ...x, fit })) }
+      })
+    },
+
+    resetAllFraming: () => {
+      set(s => ({ sources: s.sources.map(x => ({ ...x, transform: undefined })) }))
+    },
+
     setSourceFit: (id, fit) => {
       _fits.set(id, fit)
       set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, fit } : x) }))
