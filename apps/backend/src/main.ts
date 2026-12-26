@@ -94,7 +94,18 @@ async function bootstrap() {
       // POSTs, and without this a guest clicking Join got a 500 from the
       // CORS check rather than a token. Allowing an origin that is already
       // us grants nothing that is not already same-origin.
-      const selfOrigins = [`http://localhost:${port}`, `http://127.0.0.1:${port}`]
+      // Deployed, this server's own origin is its public https host, not
+      // localhost — so a localhost-only list refused the very pages this
+      // server serves and turned every sign-in and every guest Join into a
+      // 500. Railway publishes RAILWAY_PUBLIC_DOMAIN; PUBLIC_URL covers any
+      // other host.
+      const publicHost = process.env.RAILWAY_PUBLIC_DOMAIN?.trim()
+      const selfOrigins = [
+        `http://localhost:${port}`,
+        `http://127.0.0.1:${port}`,
+        ...(publicHost ? [`https://${publicHost}`, `http://${publicHost}`] : []),
+        ...(process.env.PUBLIC_URL?.trim() ? [process.env.PUBLIC_URL.trim().replace(/\/$/, '')] : []),
+      ]
       if (!origin || origin === 'null' || origins.includes(origin) || selfOrigins.includes(origin)) {
         callback(null, true)
       } else {
