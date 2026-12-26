@@ -1,0 +1,86 @@
+# ─────────────────────────────────────────────────────────────────────────
+# Building the installers.
+#
+# A macOS .dmg cannot be built on Windows: electron-builder shells out to
+# hdiutil and codesign, which exist only on macOS. So the Mac build runs on
+# a Mac runner here rather than on anyone's desk.
+#
+# Triggered by a version tag, so a release is a deliberate act and the
+# artefacts always correspond to a commit you can point at.
+# ─────────────────────────────────────────────────────────────────────────
+name: Release installers
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      draft_only:
+        description: 'Build and attach to a draft release without publishing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write        # needed to create the release and upload to it
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false   # a Mac failure must not throw away a good Windows build
+      matrix:
+        include:
+          - os: windows-latest
+            platform: --win
+            name: Windows
+          - os: macos-latest
+            platform: --mac
+            name: macOS
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # The monorepo is one install from the root; the desktop app's
+      # dependencies are hoisted there.
+      - name: Install
+        run: npm ci
+
+      - name: Build main and renderer
+        run: npm run build
+        working-directory: apps/desktop
+
+      # Whisper models are large and are not redistributed, so the build
+      # must not fail when the folder is absent on a clean runner.
+      - name: Ensure the whisper folder exists
+        shell: bash
+        run: mkdir -p whisper
+
+      - name: Build installer
+        run: npx electron-builder ${{ matrix.platform }} --publish ${{ github.event_name == 'push' && 'always' || 'never' }}
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signing is off until certificates exist. Left explicit rather
+          # than implied, so nobody assumes a signed build.
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Keep the artefacts even when nothing is published
+        uses: actions/upload-artifact@v4
+        with:
+          name: glorycast-${{ matrix.name }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml

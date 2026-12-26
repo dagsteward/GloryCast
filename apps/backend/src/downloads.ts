@@ -1,0 +1,115 @@
+/**
+ * Download links for the installers.
+ *
+ * The marketing site offers "Download for Windows" and "Download for
+ * macOS". Rather than hard-coding a URL that goes stale at every release,
+ * these resolve the newest GitHub release and redirect to the right asset,
+ * so publishing a release is the only step needed to ship a new build.
+ */
+
+interface Asset { name: string; browser_download_url: string; size: number }
+
+const REPO = process.env.RELEASES_REPO ?? 'dagsteward/GloryCast'
+const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`
+
+/**
+ * The unauthenticated GitHub API allows 60 requests an hour per address,
+ * which a download button on a busy day would exhaust. One lookup every
+ * ten minutes is plenty: releases do not appear more often than that.
+ */
+const TTL_MS = 10 * 60 * 1000
+let cached: { at: number; assets: Asset[] } | null = null
+
+async function assets(): Promise<Asset[]> {
+  if (cached && Date.now() - cached.at < TTL_MS) return cached.assets
+
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    headers: {
+      accept: 'application/vnd.github+json',
+      // GitHub asks automated clients to identify themselves. A generic
+      // product name, nothing about who is running it.
+      'user-agent': 'GloryCast-Site',
+      ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+    },
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!res.ok) throw new Error(`GitHub returned ${res.status}`)
+
+  const json = await res.json() as { assets?: Asset[] }
+  const list = json.assets ?? []
+  cached = { at: Date.now(), assets: list }
+  return list
+}
+
+export type Build = 'windows' | 'macos-arm64' | 'macos-x64'
+
+function pick(list: Asset[], build: Build): Asset | undefined {
+  const dmgs = list.filter(a => a.name.toLowerCase().endsWith('.dmg'))
+  switch (build) {
+    case 'windows':
+      return list.find(a => a.name.toLowerCase().endsWith('.exe'))
+    case 'macos-arm64':
+      // Only one dmg means a single-architecture release: serve it rather
+      // than telling someone their Mac is unsupported.
+      return dmgs.find(a => /arm64/i.test(a.name)) ?? (dmgs.length === 1 ? dmgs[0] : undefined)
+    case 'macos-x64':
+      return dmgs.find(a => !/arm64/i.test(a.name)) ?? (dmgs.length === 1 ? dmgs[0] : undefined)
+  }
+}
+
+export interface Resolved { url: string; filename: string; sizeMb: number }
+
+/**
+ * Resolves to null when there is no build yet, rather than throwing: a
+ * missing release is an ordinary state before the first one is published,
+ * and the caller shows a page about it.
+ */
+export async function resolveDownload(build: Build): Promise<Resolved | null> {
+  try {
+    const asset = pick(await assets(), build)
+    if (!asset) return null
+    return {
+      url: asset.browser_download_url,
+      filename: asset.name,
+      sizeMb: Math.round(asset.size / 1048576),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Shown when there is no build to hand. A dead-end page helps nobody, so it
+ * points at the releases page, which is correct whatever the reason.
+ */
+export function noBuildPage(build: Build): string {
+  const what = build === 'windows' ? 'Windows' : 'macOS'
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GloryCast — download</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<section class="band" style="min-height:70vh;display:grid;place-items:center">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Download</p>
+    <h2>The ${what} build is not up yet.</h2>
+    <p class="section-lede center">
+      We could not reach the release just now. It is worth trying again in a
+      moment, or taking it straight from the releases page.
+    </p>
+    <p style="margin-top:26px">
+      <a class="btn btn-primary btn-lg" href="${RELEASES_PAGE}">Open the releases page</a>
+    </p>
+    <p class="hero-note" style="margin-top:18px">
+      If it stays this way, <a href="/support.html">tell us</a> — that is a
+      fault at our end, not yours.
+    </p>
+  </div>
+</section>
+</body>
+</html>`
+}
