@@ -97,8 +97,58 @@ function libraryDirectories(): string[] {
   return dirs
 }
 
+/**
+ * mdb-reader is ESM-only, and this file is compiled to CommonJS for the
+ * Electron main process. TypeScript rewrites `await import(...)` into
+ * `require(...)` under that setting, and requiring an ESM package throws —
+ * which readInfo caught and turned into "no such translation". The result
+ * was a Bible library that silently listed nothing: the page showed all 66
+ * books and every verse came back empty.
+ *
+ * Hiding the specifier behind a constructed function keeps a real dynamic
+ * import in the emitted JavaScript, because TypeScript cannot see it to
+ * rewrite it. Electron's Node 20 cannot require ESM, so this is not
+ * belt-and-braces; it is the only way to load the package here.
+ */
+const dynamicImport = new Function('specifier', 'return import(specifier)') as
+  (specifier: string) => Promise<any>
+
+/**
+ * Power Bible modules carry presentation markup inside the verse text:
+ * <p> and <br> for layout, <i> for the words a translator supplied, and
+ * <span class='Isus'> around the words of Christ. Nothing stripped it, so
+ * the markup travelled all the way to the lower third and the stage
+ * display, where a congregation would read a literal <span class='Isus'>
+ * across the screen.
+ *
+ * Cleaned once, as the text is parsed, so every consumer — verse lookup,
+ * chapter view, search, voice detection — gets the same clean string.
+ *
+ * Paragraph breaks become a space rather than vanishing, or the last word
+ * of one line would run into the first of the next.
+ */
+function cleanVerse(raw: string): string {
+  return String(raw)
+    .replace(/<\s*(br|p)\s*\/?\s*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    // Asterisks mark cross-reference anchors in some modules — ESV carries
+    // 3418 across its first 3000 verses while KJV and NIV carry none, so
+    // they are the module's notation, not the text. Left in, a verse read
+    // "For *God so loved *the world, * *that he gave".
+    .replace(/\*/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 async function openMdb(filePath: string): Promise<any> {
-  const mod: any = await import('mdb-reader')
+  const mod: any = await dynamicImport('mdb-reader')
   const MDBReader = mod.default ?? mod.MDBReader ?? mod
   return new MDBReader(readFileSync(filePath))
 }
@@ -190,7 +240,7 @@ async function load(id: string): Promise<LoadedBible | null> {
         if (!bookId) continue
         chapters.forEach((verseList, ci) => {
           verseList.forEach((text, vi) => {
-            if (text) verses.set(`${bookId}:${ci + 1}:${vi + 1}`, text)
+            if (text) verses.set(`${bookId}:${ci + 1}:${vi + 1}`, cleanVerse(text))
           })
         })
       }
@@ -206,7 +256,7 @@ async function load(id: string): Promise<LoadedBible | null> {
     const verses = new Map<string, string>()
     for (const r of rows) {
       if (r.Book && r.Chapter && r.Verse && r.Scripture) {
-        verses.set(`${r.Book}:${r.Chapter}:${r.Verse}`, String(r.Scripture))
+        verses.set(`${r.Book}:${r.Chapter}:${r.Verse}`, cleanVerse(String(r.Scripture)))
       }
     }
 
