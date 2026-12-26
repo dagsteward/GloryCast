@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { app, BrowserWindow, ipcMain, screen, shell, Menu, session, desktopCapturer, clipboard } from 'electron'
 import { join } from 'path'
 import { createIPCHandlers } from './ipc-handlers'
@@ -270,6 +270,25 @@ async function bootstrap() {
   registerWhisper()
   registerLicensing()
   registerCalls()
+  // Which server this copy talks to. Changing it needs a restart, so the
+  // renderer is told that rather than left to wonder why nothing moved.
+  ipcMain.handle('app:get-server-url', () => API_BASE_URL)
+  ipcMain.handle('app:set-server-url', (_e, url: string) => {
+    const clean = String(url ?? '').trim().replace(/\/+$/, '')
+    if (clean && !/^https?:\/\//i.test(clean)) {
+      return { ok: false, error: 'Start the address with http:// or https://' }
+    }
+    try {
+      const f = join(app.getPath('userData'), 'config.json')
+      const cfg = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}
+      if (clean) cfg.apiUrl = clean
+      else delete cfg.apiUrl
+      writeFileSync(f, JSON.stringify(cfg, null, 2))
+      return { ok: true, restartRequired: clean !== API_BASE_URL }
+    } catch {
+      return { ok: false, error: 'Could not save the server address.' }
+    }
+  })
 
   // Electron's own clipboard, which needs no page permission and does not
   // care whether the window is focused. The web API is kept as a fallback

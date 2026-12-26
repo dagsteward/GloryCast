@@ -36,7 +36,10 @@ export interface GraphicTheme {
   /** Secondary accent for rules and keylines. */
   accentSoft: string
   /** Panel background. */
-  panel: string
+  /** Fill for the backing plate. A CanvasGradient is allowed here: a
+   * per-graphic override may fade the plate out across the frame, and
+   * fillStyle takes either. */
+  panel: string | CanvasGradient
   text: string
   textMuted: string
 }
@@ -113,6 +116,31 @@ export interface GraphicDef {
   style?: GraphicStyle
   /** Ticker speed in design-frame pixels per second. */
   speed?: number
+
+  /**
+   * Background override. A theme ships a panel colour that suits its accent,
+   * but a producer matching a set, a sponsor or a denomination's palette
+   * needs the backing plate itself, not just the accent bar.
+   *
+   * 'none' draws no plate at all, which is how a clean strap over a bright
+   * stage usually wants to look; 'gradient' fades the plate out across the
+   * frame so the far edge of a wide lower third stops being a slab.
+   */
+  background?: string
+  /** 0 transparent … 1 opaque. Defaults to the theme's own panel opacity. */
+  backgroundOpacity?: number
+  backgroundStyle?: GraphicBackground
+}
+
+export type GraphicBackground = 'solid' | 'gradient' | 'none'
+
+/** Hex (#rgb or #rrggbb) to an rgba() string at the given alpha. */
+function withAlpha(hex: string, alpha: number): string {
+  let h = hex.trim().replace('#', '')
+  if (h.length === 3) h = h.split('').map(c => c + c).join('')
+  if (!/^[0-9a-f]{6}$/i.test(h)) return `rgba(10,10,18,${alpha})`
+  const n = parseInt(h, 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
 }
 
 type Phase = 'hidden' | 'in' | 'held' | 'out'
@@ -315,7 +343,10 @@ export class GraphicsRenderer {
       ctx.translate(-this.frameW / 2, -this.frameH / 2)
     }
 
-    const theme = GRAPHIC_THEMES[this.def.theme ?? 'amethyst'] ?? GRAPHIC_THEMES.amethyst
+    const base = GRAPHIC_THEMES[this.def.theme ?? 'amethyst'] ?? GRAPHIC_THEMES.amethyst
+    // Every kind fills its plate with theme.panel, so overriding it here
+    // reaches all of them rather than six separate draw methods.
+    const theme = this.panelFor(this.def, base)
     switch (this.def.kind) {
       case 'lower-third': this.drawLowerThird(this.def, theme, reveal); break
       case 'ticker':      this.drawTicker(this.def, theme, reveal, dt); break
@@ -325,6 +356,29 @@ export class GraphicsRenderer {
       case 'logo':        this.drawLogo(this.def, reveal); break
     }
     ctx.restore()
+  }
+
+  /** The theme as drawn, with any per-graphic background override applied. */
+  private panelFor(def: GraphicDef, base: GraphicTheme): GraphicTheme {
+    const { background, backgroundOpacity, backgroundStyle } = def
+    if (!background && backgroundOpacity === undefined && !backgroundStyle) return base
+
+    const style = backgroundStyle ?? 'solid'
+    if (style === 'none') return { ...base, panel: 'rgba(0,0,0,0)' }
+
+    const alpha = backgroundOpacity === undefined ? 0.88 : clamp01(backgroundOpacity)
+    const colour = background ?? '#0a0a12'
+
+    if (style === 'gradient') {
+      // Opaque where the text sits, fading out across the frame, so a wide
+      // strap does not end in a hard vertical edge.
+      const g = this.ctx.createLinearGradient(0, 0, W, 0)
+      g.addColorStop(0, withAlpha(colour, alpha))
+      g.addColorStop(0.62, withAlpha(colour, alpha * 0.82))
+      g.addColorStop(1, withAlpha(colour, 0))
+      return { ...base, panel: g }
+    }
+    return { ...base, panel: withAlpha(colour, alpha) }
   }
 
   // ── Kinds ─────────────────────────────────────────────────────────────────
