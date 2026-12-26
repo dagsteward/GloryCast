@@ -66,6 +66,73 @@ export class AdminController {
     return { ok: true }
   }
 
+  @Get('licences/:key')
+  @ApiOperation({ summary: 'One licence with its machines and its full history' })
+  async licence(@Param('key') key: string) {
+    const licence = await this.prisma.license.findUnique({
+      where: { key: key.toUpperCase().replace(/[^A-Z0-9]/g, '') },
+      include: {
+        devices: { orderBy: { lastSeenAt: 'desc' } },
+        events: { orderBy: { createdAt: 'desc' }, take: 50 },
+      },
+    })
+    if (!licence) return { found: false }
+    // A released seat is kept for audit but is not occupying a seat, so the
+    // console must not count it against the customer.
+    const inUse = licence.devices.filter(d => !d.releasedAt).length
+    return { found: true, licence, seatsInUse: inUse }
+  }
+
+  @Get('metrics')
+  @ApiOperation({ summary: 'Issuance and activation trend, and seat utilisation' })
+  async metrics() {
+    const since = new Date(Date.now() - 84 * 24 * 60 * 60 * 1000)
+    const [issued, activations, seats, devices] = await Promise.all([
+      this.prisma.license.findMany({
+        where: { issuedAt: { gte: since } },
+        select: { issuedAt: true, seats: true },
+      }),
+      this.prisma.licenseEvent.findMany({
+        where: { createdAt: { gte: since }, type: 'activate' },
+        select: { createdAt: true },
+      }),
+      this.prisma.license.aggregate({
+        where: { status: 'ACTIVE' },
+        _sum: { seats: true },
+      }),
+      this.prisma.licenseDevice.count({ where: { releasedAt: null } }),
+    ])
+
+    // Twelve weekly buckets. Weekly rather than daily because a young
+    // product has days with nothing in them, and a chart of mostly zeroes
+    // reads as a dead product rather than a small one.
+    const WEEK = 7 * 24 * 60 * 60 * 1000
+    const start = Date.now() - 12 * WEEK
+    const bucket = (d: Date) => Math.floor((d.getTime() - start) / WEEK)
+    const series = Array.from({ length: 12 }, (_, i) => ({
+      weekStart: new Date(start + i * WEEK).toISOString(),
+      issued: 0,
+      activations: 0,
+    }))
+    for (const l of issued) {
+      const i = bucket(l.issuedAt)
+      if (i >= 0 && i < 12) series[i].issued += 1
+    }
+    for (const a of activations) {
+      const i = bucket(a.createdAt)
+      if (i >= 0 && i < 12) series[i].activations += 1
+    }
+
+    const seatsSold = seats._sum.seats ?? 0
+    return {
+      series,
+      seatsSold,
+      seatsInUse: devices,
+      // Guarded: no licences sold is 0% used, not a division by zero.
+      utilisation: seatsSold > 0 ? Math.round((devices / seatsSold) * 100) : 0,
+    }
+  }
+
   @Get('churches')
   @ApiOperation({ summary: 'List churches with member and stream counts' })
   async churches() {

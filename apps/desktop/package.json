@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@glorycast/encoder": "*",
+    "@glorycast/licensing": "*",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.0.6",
@@ -73,10 +74,13 @@
     },
     "files": [
       "dist/**/*",
-      "node_modules/ffmpeg-static/**/*"
+      "node_modules/**/*",
+      "package.json"
     ],
     "asarUnpack": [
-      "node_modules/ffmpeg-static/**/*"
+      "node_modules/ffmpeg-static/**/*",
+      "node_modules/koffi/**/*",
+      "node_modules/@koromix/**/*"
     ],
     "win": {
       "target": "nsis",
