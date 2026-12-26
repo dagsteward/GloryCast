@@ -53,6 +53,14 @@ jobs:
       - name: Install
         run: npm ci
 
+      # build/ is generated from resources/icon.svg and is not committed, so
+      # the icons have to be rasterised before electron-builder looks for
+      # them. `npm run dist` does this; calling electron-builder directly
+      # does not.
+      - name: Generate the app icons
+        run: npm run icons
+        working-directory: apps/desktop
+
       - name: Build main and renderer
         run: npm run build
         working-directory: apps/desktop
