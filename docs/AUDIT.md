@@ -69,9 +69,24 @@ const content = getMockContent(selectedType)
 ```
 
 Hardcoded sermon summaries typed out character by character to imitate a
-model generating. **A real AI backend exists** — `ai-engine.service.ts`
-posts to Ollama's `/api/generate` with a configured model — and no desktop
-page calls it. The product has working AI and shows fake AI instead.
+model generating. No desktop page calls the backend that exists.
+
+**Correction to an earlier draft of this document.** I first wrote that the
+product "has working AI and shows fake AI instead". That overstated it. The
+route is real and live — `POST /api/v1/ai/generate-sermon-summary` answers
+401 in production, so it is registered and auth-protected — and
+`ai-engine.service.ts` does post to Ollama's `/api/generate`. But `OLLAMA_URL`
+defaults to `http://localhost:11434` and is set only in the local
+docker-compose stack. **No model is deployed in production.** Every call
+therefore lands in the catch branch, which returns `transcript.slice(0, 300)`
+labelled as the summary, with keyPoints, devotional, prayer and socialPost all
+empty, plus genuinely detected scripture references.
+
+That fallback does not invent prose, which is to its credit. It is still a
+truncated transcript presented in a field called "summary". So pointing the
+desktop page at this endpoint would not produce AI output — it would produce
+a truncated transcript. **Deploying a model is a prerequisite, not a
+follow-up**, and the roadmap below says so.
 
 ### 3. The AI assistant panel is canned — `components/ai/AIAssistantPanel.tsx:47`
 
@@ -135,7 +150,7 @@ Classified A–E as the brief asks. **A** fully implemented · **B** partial ·
 | Voice activity detection | A | `ai-core/vad.ts`, real energy/hangover VAD |
 | Scripture detection from speech | A | `lib/aiDetect.ts` via `useAiCopilot` |
 | Spoken translation switching | A | `detectTranslation` |
-| Sermon summaries / quiz generation | B | Backend calls Ollama for real; **no UI reaches it** |
+| Sermon summaries / quiz generation | C | Route live and auth-protected, but **no model is deployed**, so it always returns the fallback; no UI reaches it either |
 | AI graphics assistant | D | Graphics are manual; no natural-language path |
 | AI production director (speaker-aware switching) | D | Nothing analyses feeds to suggest a cut |
 | Speaker identification | D | — |
@@ -255,7 +270,11 @@ new. Nothing here invents features the brief did not ask for.
 - [ ] Remove the fabricated viewer/bitrate/health timer from Dashboard
 - [ ] Consume real `encoder:stats` for bitrate, fps and dropped frames
 - [ ] Show no viewer count until a platform API provides one
-- [ ] Point AI Studio at the real `ai-engine` endpoints, or remove the page
+- [ ] Decide AI Studio's fate: no model is deployed, so wiring it to the
+      live endpoint yields a truncated transcript, not a summary. Either
+      deploy a model first, or remove the page until one exists
+- [ ] Label the Ollama fallback honestly, or return an error — a truncated
+      transcript must not sit in a field called "summary"
 - [ ] Point the assistant panel at a real model, or remove it
 - [ ] Back Engagement with the real Quiz/Poll/QA modules
 - [ ] Remove simulated webinar viewers and speaker activity
