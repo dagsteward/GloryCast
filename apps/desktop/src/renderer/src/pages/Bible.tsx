@@ -1,3 +1,4 @@
+import { copyText } from '../lib/clipboard'
 import { useState, useRef, useMemo, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -735,7 +736,7 @@ export function BiblePage() {
                             isBookmarked ? 'text-yellow-400 bg-yellow-500/15' : 'text-white/30 hover:text-yellow-400 hover:bg-white/[0.07]')}>
                           <Star size={10} fill={isBookmarked ? 'currentColor' : 'none'} />
                         </button>
-                        <button onClick={e => { e.stopPropagation(); navigator.clipboard?.writeText(`${v.text} — ${selectedBook.name} ${selectedChapter}:${v.verse} (${primaryTx})`) }}
+                        <button onClick={e => { e.stopPropagation(); void copyText(`${v.text} — ${selectedBook.name} ${selectedChapter}:${v.verse} (${primaryTx})`) }}
                           title="Copy"
                           className="w-6 h-6 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/[0.07] flex items-center justify-center transition-colors">
                           <Copy size={10} />

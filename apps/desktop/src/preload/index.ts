@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('glorycast', {
     stats: () => ipcRenderer.invoke('system:stats'),
   },
 
+  copyText: (text: string): Promise<boolean> => ipcRenderer.invoke('app:copy-text', text),
+
   licence: {
     status: () => ipcRenderer.invoke('licence:status'),
     deviceId: () => ipcRenderer.invoke('licence:device-id'),

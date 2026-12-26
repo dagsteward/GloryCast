@@ -16,9 +16,21 @@ import { apiUrl } from '../../lib/api'
  * front of you, not a separate path that behaves differently when it
  * matters.
  */
+/** A room on localhost exists only on this machine; no guest can reach it. */
+function isLoopback(url: string | null): boolean {
+  if (!url) return false
+  try {
+    const h = new URL(url).hostname
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.endsWith('.localhost')
+  } catch {
+    return false
+  }
+}
+
 export function CallPanel() {
   const { room, guestUrl, connected, connecting, error, guests, open, close, drop } = useCallStore()
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
 
   /* Everything the call needs from the rest of the app, gathered here so the
      store never reaches into the engine itself. */
@@ -59,11 +71,15 @@ export function CallPanel() {
 
   const copy = async () => {
     if (!guestUrl) return
-    try {
-      await navigator.clipboard.writeText(guestUrl)
+    if (await copyText(guestUrl)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
-    } catch { /* a denied clipboard is not worth an error state */ }
+      return
+    }
+    // Showing a tick that meant nothing taught the operator the button was
+    // broken, which it was.
+    setCopyFailed(true)
+    setTimeout(() => setCopyFailed(false), 2600)
   }
 
   return (
@@ -120,6 +136,22 @@ export function CallPanel() {
               {copied ? <Check size={12} className="text-emerald-300" /> : <Copy size={12} />}
             </button>
           </div>
+
+          {copyFailed && (
+            <p className="text-[10.5px] text-amber-300/90 leading-relaxed">
+              Could not reach the clipboard. Select the link above and press
+              Ctrl+C.
+            </p>
+          )}
+
+          {isLoopback(guestUrl) && (
+            <p className="text-[10.5px] text-amber-300/90 leading-relaxed">
+              This link points at a server on this machine, so a phone or a
+              remote guest cannot open it. Start GloryCast with
+              <span className="font-mono text-white/70"> GLORYCAST_API_URL </span>
+              set to your public server to invite real guests.
+            </p>
+          )}
 
           {guests.length === 0 ? (
             <p className="text-[11px] text-white/40 leading-relaxed">
