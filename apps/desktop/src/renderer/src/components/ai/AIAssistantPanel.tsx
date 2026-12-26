@@ -19,6 +19,21 @@ const QUICK_ACTIONS = [
   { icon: Zap, label: 'Prayer Points', prompt: 'Extract prayer points from the sermon', color: 'text-emerald-400' },
 ]
 
+/**
+ * What the assistant says until a language model is reachable.
+ *
+ * Transcription and scripture detection are real and local. Prose generation
+ * is not available: the backend's Ollama URL points at localhost and is set
+ * only in the local development stack.
+ */
+const NO_MODEL_REPLY = [
+  'No language model is connected, so I cannot answer this yet.',
+  '',
+  'What works today without one: speech is transcribed on this machine by whisper, and scripture references spoken aloud are detected and can be sent to preview.',
+  '',
+  'Summaries, prayer points and social posts need a language model, which is not deployed yet.',
+].join('\n')
+
 export function AIAssistantPanel() {
   const { toggleAiPanel } = useAppStore()
   const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES)
@@ -44,10 +59,12 @@ export function AIAssistantPanel() {
     setInput('')
     setIsTyping(true)
 
-    // Simulate AI response
-    await new Promise(r => setTimeout(r, 1200))
-
-    const response = generateMockResponse(content)
+    // No model is connected, so say so rather than answer as though one were.
+    // There was a 1200ms pause here imitating thought, after which a canned
+    // reply came back — invented sermon summaries, invented prayer points for
+    // "those facing trials in our congregation", a ready-made social post.
+    // Nothing distinguished it from real output.
+    const response = NO_MODEL_REPLY
     const assistantMsg: Message = {
       id: `msg-${Date.now() + 1}`,
       role: 'assistant',
@@ -199,28 +216,12 @@ function formatTime(date: Date): string {
   return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function generateMockResponse(input: string): string {
-  const lower = input.toLowerCase()
-  if (lower.includes('scripture') || lower.includes('verse') || lower.includes('bible')) {
-    return 'I found several relevant scriptures:\n\n**Romans 8:28** — "And we know that in all things God works for the good of those who love him..."\n\n**Jeremiah 29:11** — "For I know the plans I have for you, declares the Lord, plans to prosper you..."\n\nWould you like me to display any of these on the presentation?'
-  }
-  if (lower.includes('sermon') || lower.includes('summary')) {
-    return "Here's a summary of today's sermon:\n\n**Theme:** God's Faithfulness in All Seasons\n\n**Key Points:**\n1. God's promises remain constant\n2. Faith is strengthened through trials\n3. Community supports individual growth\n\n**Memory Verse:** Romans 8:28"
-  }
-  if (lower.includes('social') || lower.includes('post')) {
-    return '📖 Today\'s message reminded us that God works ALL things for good. Even in the difficult seasons, His faithfulness never fails. What a powerful reminder! 🙏\n\n#Faith #GodIsGood #SundayService #ChurchOnline'
-  }
-  if (lower.includes('prayer')) {
-    return '**Prayer Points from Today\'s Message:**\n\n1. Pray for trust in God during uncertain times\n2. Intercede for those facing trials in our congregation\n3. Thank God for His faithfulness in the past year\n4. Pray for unity within the church family\n5. Ask for boldness to share the Gospel this week'
-  }
-  return "I'm your GloryCast AI assistant. I can help you find scriptures, summarize sermons, create content, manage your service, and much more. What would you like help with today?"
-}
 
 const INITIAL_MESSAGES: Message[] = [
   {
     id: 'welcome',
     role: 'assistant',
-    content: "Hello! I'm GloryCast AI. I'm ready to help with scripture detection, content creation, and production assistance. How can I serve you today?",
+    content: "Scripture detection is running: speech is transcribed on this machine and references spoken aloud are picked up automatically. Content generation needs a language model, which is not connected yet.",
     timestamp: new Date(),
   },
 ]
