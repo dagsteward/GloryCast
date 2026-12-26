@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('glorycast', {
     stats: () => ipcRenderer.invoke('system:stats'),
   },
 
+  copyText: (text: string): Promise<boolean> => ipcRenderer.invoke('app:copy-text', text),
+
   server: {
     get: (): Promise<string> => ipcRenderer.invoke('app:get-server-url'),
     set: (url: string): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }> =>

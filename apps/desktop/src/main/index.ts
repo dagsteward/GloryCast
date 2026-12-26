@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { app, BrowserWindow, ipcMain, screen, shell, Menu, session, desktopCapturer } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, shell, Menu, session, desktopCapturer, clipboard } from 'electron'
 import { join } from 'path'
 import { createIPCHandlers } from './ipc-handlers'
 import { createWindowManager } from './window-manager'
@@ -218,11 +218,16 @@ async function bootstrap() {
   // Grant camera, microphone, and screen-capture permissions automatically.
   // Without this handler Electron denies all getUserMedia / getDisplayMedia calls.
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowed = ['media', 'display-capture', 'mediaKeySystem']
+    // Copying is something the operator asked for by pressing a button, and
+    // writing to their own clipboard exposes nothing. Left out, every copy
+    // button in the app failed silently.
+    const allowed = ['media', 'display-capture', 'mediaKeySystem',
+                     'clipboard-sanitized-write', 'clipboard-read']
     callback(allowed.includes(permission))
   })
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    const allowed = ['media', 'display-capture', 'mediaKeySystem']
+    const allowed = ['media', 'display-capture', 'mediaKeySystem',
+                     'clipboard-sanitized-write', 'clipboard-read']
     return allowed.includes(permission)
   })
 
@@ -285,7 +290,13 @@ async function bootstrap() {
     }
   })
 
-
+  // Electron's own clipboard, which needs no page permission and does not
+  // care whether the window is focused. The web API is kept as a fallback
+  // for running the renderer in a plain browser.
+  ipcMain.handle('app:copy-text', (_e, text: string) => {
+    clipboard.writeText(String(text ?? ''))
+    return true
+  })
   registerBible()
   registerMediaLibrary()
   registerBibleApi(store)

@@ -1,3 +1,4 @@
+import { copyText } from '../lib/clipboard'
 import { useState, useRef } from 'react'
 import { motion } from 'framer-motion'
 import {
@@ -45,7 +46,7 @@ export function AiStudioPage() {
   }
 
   const copy = () => {
-    navigator.clipboard.writeText(generatedContent)
+    void copyText(generatedContent)
   }
 
   const exportContent = () => {
