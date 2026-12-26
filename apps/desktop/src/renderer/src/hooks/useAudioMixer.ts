@@ -114,6 +114,9 @@ export function useAudioMixer() {
     setMonitor: (on: boolean) => mixer?.setMonitor(on),
     setMonitorLevel: (v: number) => mixer?.setMonitorLevel(v),
     monitoring: mixer?.monitoring ?? false,
+    setOutputDevice: (id: string) => mixer?.setOutputDevice(id) ?? Promise.resolve(false),
+    outputDevice: mixer?.outputDevice ?? '',
+    canChooseOutput: mixer?.canChooseOutput ?? false,
     masterGain: mixer?.masterGain ?? 1,
     resetClips: () => mixer?.resetClipIndicators(),
   }

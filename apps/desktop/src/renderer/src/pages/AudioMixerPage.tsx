@@ -38,6 +38,38 @@ export function AudioMixerPage() {
   const [strips, setStrips] = useState<Strip[]>([])
   const [masterGain, setMasterGain] = useState(1)
   const [monitor, setMonitor] = useState(false)
+  const [monitorError, setMonitorError] = useState<string | null>(null)
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([])
+  const [outputId, setOutputId] = useState(() => {
+    try { return localStorage.getItem('gc-monitor-output') ?? '' } catch { return '' }
+  })
+
+  // Output devices, and a re-read when one is plugged in or pulled out. A
+  // headset unplugged mid-service silently moves the system default, which
+  // is one of the ways monitoring comes to sound broken.
+  useEffect(() => {
+    const read = () => {
+      void navigator.mediaDevices?.enumerateDevices?.()
+        .then(ds => setOutputs(ds.filter(d => d.kind === 'audiooutput')))
+        .catch(() => {})
+    }
+    read()
+    navigator.mediaDevices?.addEventListener?.('devicechange', read)
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', read)
+  }, [])
+
+  // Re-apply the saved choice once the desk exists, or the first monitor of
+  // a session plays out of whatever Windows last decided.
+  useEffect(() => {
+    if (!outputId) return
+    void getAudioMixer()?.setOutputDevice(outputId)
+  }, [outputId, running])
+
+  const chooseOutput = (id: string) => {
+    setOutputId(id)
+    try { localStorage.setItem('gc-monitor-output', id) } catch { /* not worth failing over */ }
+    void getAudioMixer()?.setOutputDevice(id)
+  }
   const [levels, setLevels] = useState<Record<string, number>>({})
   const [running, setRunning] = useState(false)
   const rafRef = useRef(0)
@@ -317,7 +349,22 @@ export function AudioMixerPage() {
                     at all — not the programme, and not a remote caller, who
                     is only ever a channel on this desk. */}
                 <button
-                  onClick={() => { ensureRunning(); const on = !monitor; mixer?.setMonitor(on); setMonitor(on) }}
+                  onClick={() => {
+                    ensureRunning()
+                    // Read the desk at click time, not the one captured when
+                    // this rendered. On the first render after a reload it
+                    // does not exist yet, and the optimistic label would have
+                    // said Monitoring while nothing had been connected —
+                    // indistinguishable, from the operator's chair, from
+                    // monitoring that is simply silent.
+                    const m = getAudioMixer()
+                    if (!m) { setMonitorError('The audio desk has not started — move a fader first'); return }
+                    m.setMonitor(!m.monitoring)
+                    setMonitor(m.monitoring)
+                    setMonitorError(m.monitoring && !m.running
+                      ? 'Monitoring is on but the desk is not running yet'
+                      : null)
+                  }}
                   title={monitor
                     ? 'Monitoring the programme on this machine — use headphones'
                     : 'Hear the programme on this machine. Use headphones: speakers near an open microphone will feed back.'}
@@ -331,11 +378,31 @@ export function AudioMixerPage() {
                   <Headphones size={9} />
                   {monitor ? 'Monitoring' : 'Monitor'}
                 </button>
-                {monitor && (
+                {monitorError && (
+                  <p className="text-[8px] leading-tight text-rose-300/90 text-center px-0.5">{monitorError}</p>
+                )}
+                {monitor && !monitorError && (
                   <p className="text-[8px] leading-tight text-amber-200/70 text-center px-0.5">
                     Headphones. Speakers near an open mic will howl.
                   </p>
                 )}
+
+                {/* Which output the monitor uses. Named devices only appear
+                    once the browser has been granted a microphone, so the
+                    list can legitimately read 'Default' alone. */}
+                <select
+                  value={outputId}
+                  onChange={e => chooseOutput(e.target.value)}
+                  title="Where the monitor plays. Does not affect what is broadcast."
+                  className="w-full mt-0.5 h-[20px] rounded bg-black/40 border border-white/10 text-[8.5px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
+                >
+                  <option value="">System default</option>
+                  {outputs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Output ' + d.deviceId.slice(0, 6)}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="border-t border-purple-500/20 mt-auto">

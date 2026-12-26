@@ -229,6 +229,7 @@ export class AudioMixer {
   private destination: MediaStreamAudioDestinationNode
   private monitorGain: GainNode
   private _monitoring = false
+  private _outputDevice = ''
   /** Which source is on programme, for channels that follow video. */
   private programSource: string | null = null
 
@@ -322,6 +323,43 @@ export class AudioMixer {
 
   get monitorLevel(): number {
     return this.monitorGain.gain.value
+  }
+
+  /**
+   * Which physical output the monitor plays out of.
+   *
+   * Worth having separately from the system default, because the default
+   * is whatever Windows last decided — frequently an HDMI monitor with no
+   * speakers, or a headset that is no longer plugged in. Monitoring that
+   * sounds like monitoring that is broken, and the operator has no way to
+   * tell the two apart.
+   *
+   * Only the monitor moves. Everything that is broadcast leaves through
+   * MediaStreamDestination nodes, which no output device touches, so a
+   * wrong choice here can make the room silent but can never affect what
+   * the audience hears.
+   */
+  async setOutputDevice(deviceId: string): Promise<boolean> {
+    const ctx = this.context as AudioContext & { setSinkId?: (id: string) => Promise<void> }
+    if (typeof ctx.setSinkId !== 'function') return false
+    try {
+      // '' is the documented way to ask for the default again, and is not
+      // the same as a device whose id happens to be empty.
+      await ctx.setSinkId(deviceId)
+      this._outputDevice = deviceId
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  get outputDevice(): string {
+    return this._outputDevice
+  }
+
+  /** Whether this build can choose an output at all. */
+  get canChooseOutput(): boolean {
+    return typeof (this.context as AudioContext & { setSinkId?: unknown }).setSinkId === 'function'
   }
 
   /**
