@@ -53,6 +53,22 @@ export class BillingService {
     origin: string
   }): Promise<{ url: string }> {
     const stripe = this.client()
+
+    // Where Stripe sends the customer back to. FRONTEND_URL defaults to
+    // localhost for development, and a deployment that forgets to set it
+    // sends every paying customer to a dead page on their own machine:
+    // they have been charged, the page will not load, and nothing tells
+    // them the payment worked. Refuse to take the money instead.
+    if (!input.origin || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(input.origin)) {
+      this.logger.error(
+        `Refusing checkout: FRONTEND_URL is "${input.origin}". Customers would be ` +
+        'returned to a page that does not exist. Set it to the public site URL.',
+      )
+      throw new BadRequestException(
+        'Checkout is misconfigured on this deployment. Please contact support — do not retry.',
+      )
+    }
+
     const price = input.kind === 'renewal'
       ? this.config.get<string>('stripe.priceRenewal')
       : this.config.get<string>('stripe.pricePerpetual')
