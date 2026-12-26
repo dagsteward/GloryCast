@@ -4,6 +4,7 @@ import {
   Menu, Cpu, Gauge, Wifi, WifiOff, Bell, MessageSquare,
   HelpCircle, ChevronDown,
 } from 'lucide-react'
+import { IdentityMenu } from './IdentityMenu'
 import { useAppStore } from '../../stores/appStore'
 import { useEngineStore } from '../../stores/engineStore'
 import { useSystemStats } from '../../hooks/useSystemStats'
@@ -37,7 +38,6 @@ export function TopBar() {
   const isStreaming      = useAppStore(s => s.isStreaming)
   const connectionStatus = useAppStore(s => s.connectionStatus)
   const church           = useAppStore(s => s.church)
-  const userDisplayName  = useAppStore(s => s.userDisplayName)
   const toggleAiPanel    = useAppStore(s => s.toggleAiPanel)
 
   const fps = useEngineStore(s => s.fps)
@@ -117,16 +117,7 @@ export function TopBar() {
 
         <div className="w-px h-6 bg-white/[0.08] mx-2" />
 
-        <button className="flex items-center gap-2.5 pl-1 pr-2 h-9 rounded-lg hover:bg-white/[0.05] transition-colors">
-          <div className="w-[30px] h-[30px] rounded-full bg-gradient-to-br from-[#a855f7] to-[#f97316] flex items-center justify-center text-[11px] font-bold text-white shrink-0">
-            {userDisplayName.charAt(0).toUpperCase()}
-          </div>
-          <div className="text-left leading-tight hidden lg:block">
-            <div className="text-[11.5px] font-semibold text-white/90">{userDisplayName}</div>
-            <div className="text-[9.5px] text-white/40">{church.role}</div>
-          </div>
-          <ChevronDown size={13} className="text-white/35" />
-        </button>
+        <IdentityMenu />
       </div>
     </header>
   )
