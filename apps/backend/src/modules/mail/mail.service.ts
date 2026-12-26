@@ -36,16 +36,31 @@ export class MailService {
 
   constructor(private readonly config: ConfigService) {
     const apiKey = this.config.get<string>('RESEND_API_KEY')
-    this.from = this.config.get<string>('EMAIL_FROM') ?? 'GloryCast <noreply@glorycast.ai>'
+    this.from = this.config.get<string>('EMAIL_FROM') ?? ''
 
     if (!apiKey) {
       this.logger.warn(
         'RESEND_API_KEY is not set — transactional email will be logged, not sent.',
       )
       this.resend = null
-    } else {
-      this.resend = new Resend(apiKey)
+      return
     }
+
+    // No default sender. A guessed address on a domain that is not verified
+    // with Resend is rejected at send time, and the failure looks like a
+    // mail outage rather than a missing setting — which is how a product
+    // ends up silently never delivering a licence key it has been paid for.
+    if (!this.from) {
+      this.logger.error(
+        'RESEND_API_KEY is set but EMAIL_FROM is not. Email is disabled. ' +
+        'Set EMAIL_FROM to an address on a domain verified in Resend, ' +
+        'e.g. "GloryCast <licences@send.example.com>".',
+      )
+      this.resend = null
+      return
+    }
+
+    this.resend = new Resend(apiKey)
   }
 
   /**
