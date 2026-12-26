@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
-import * as NodeMediaServer    from 'node-media-server'
+import NodeMediaServer from 'node-media-server'
 import { exec }                from 'child_process'
 
 interface StreamSession {

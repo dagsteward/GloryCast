@@ -8,7 +8,7 @@ export class LiveKitService {
   private readonly apiSecret = process.env.LIVEKIT_API_SECRET ?? ''
   private readonly url       = process.env.LIVEKIT_URL        ?? 'ws://localhost:7880'
 
-  generateToken(roomName: string, participantName: string, isHost = false): string {
+  async generateToken(roomName: string, participantName: string, isHost = false): Promise<string> {
     const at = new AccessToken(this.apiKey, this.apiSecret, {
       identity: participantName,
       ttl:      '2h',
@@ -22,7 +22,7 @@ export class LiveKitService {
       canPublishData:  true,
     })
 
-    return at.toJwt()
+    return await at.toJwt()
   }
 
   getRoomUrl() {

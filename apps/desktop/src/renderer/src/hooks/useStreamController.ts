@@ -3,6 +3,7 @@ import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
 import { useFormatStore } from '../stores/formatStore'
 import { getCompositor } from './useCompositor'
 import { getAudioMixer } from './useAudioMixer'
+import { getStreamTransport, type StreamTransport } from '../lib/streamTransport'
 import { useAppStore } from '../stores/appStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -95,6 +96,9 @@ function chooseMimeType(): string | null {
   return null
 }
 
+/** The transport in use while live, so stop() ends the same one start() began. */
+let _transport: StreamTransport | null = null
+
 export function useStreamController(): StreamController {
   const [state, setState] = useState<StreamState>('idle')
   const [stats, setStats] = useState<StreamStats | null>(null)
@@ -107,22 +111,15 @@ export function useStreamController(): StreamController {
 
   // ── Probe for FFmpeg once ────────────────────────────────────────────────
   useEffect(() => {
-    const api = window.glorycast?.encoder
-    if (!api) {
-      setEncoderAvailable(false)
-      setUnavailableReason('Streaming requires the GloryCast desktop app.')
-      return
-    }
-    void api.available()
-      .then((ok) => {
+    const transport = getStreamTransport()
+    void transport.available()
+      .then(({ ok, reason }) => {
         setEncoderAvailable(ok)
-        setUnavailableReason(ok
-          ? null
-          : 'FFmpeg was not found. Install it and add it to your PATH to stream or record.')
+        setUnavailableReason(ok ? null : reason ?? null)
       })
       .catch(() => {
         setEncoderAvailable(false)
-        setUnavailableReason('Could not reach the encoder process.')
+        setUnavailableReason('Could not reach the encoder.')
       })
   }, [])
 
@@ -156,12 +153,14 @@ export function useStreamController(): StreamController {
   }, [setStreaming])
 
   const start = useCallback(async () => {
-    const api = window.glorycast?.encoder
-    if (!api) {
-      setError('Streaming is only available in the desktop app.')
+    const transport = getStreamTransport()
+    const probe = await transport.available()
+    if (!probe.ok) {
+      setError(probe.reason ?? 'No encoder is available.')
       setState('error')
       return
     }
+    _transport = transport
 
     const compositor = getCompositor()
     if (!compositor) {
@@ -255,7 +254,7 @@ export function useStreamController(): StreamController {
         // second encode, and the ring is bounded so it cannot fill a disk.
         const bufferDir = await window.glorycast?.clips?.prepare?.(feed)
 
-        const started = await api.start(feed, {
+        const started = await transport.start(feed, {
           bufferDir,
           bufferSeconds: CLIP_BUFFER_SECONDS,
           destinations: dests.map(d => ({
@@ -290,7 +289,7 @@ export function useStreamController(): StreamController {
 
         recorder.ondataavailable = async (event) => {
           if (event.data.size === 0) return
-          api.chunk(feed, await event.data.arrayBuffer())
+          transport.chunk(feed, await event.data.arrayBuffer())
         }
         recorder.onerror = () => {
           setError(`Capture failed on the ${feed} feed.`)
@@ -323,7 +322,8 @@ export function useStreamController(): StreamController {
     // Give the recorder a moment to flush its final chunk before FFmpeg's
     // stdin closes, so the recording gets a valid trailer.
     await new Promise(resolve => setTimeout(resolve, CHUNK_MS * 2))
-    await window.glorycast?.encoder?.stop()
+    await (_transport ?? getStreamTransport()).stop()
+    _transport = null
     cleanupCapture()
     setStats(null)
     setState('idle')
