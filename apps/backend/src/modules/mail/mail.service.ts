@@ -33,10 +33,20 @@ export class MailService {
   private readonly logger = new Logger(MailService.name)
   private readonly resend: Resend | null
   private readonly from: string
+  /**
+   * Where a customer continues the conversation.
+   *
+   * Not the inbox. A reply by email lands in a mailbox and never reaches
+   * the ticket, so the console would show the customer still waiting while
+   * the actual conversation happened somewhere nobody was tracking.
+   */
+  private readonly supportUrl: string
 
   constructor(private readonly config: ConfigService) {
     const apiKey = this.config.get<string>('RESEND_API_KEY')
     this.from = this.config.get<string>('EMAIL_FROM') ?? ''
+    const site = (this.config.get<string>('frontendUrl') ?? '').replace(/\/$/, '')
+    this.supportUrl = `${site}/support.html`
 
     if (!apiKey) {
       this.logger.warn(
@@ -103,8 +113,8 @@ export class MailService {
         from: this.from,
         to: input.to,
         subject: 'Your GloryCast licence key',
-        html: licenseEmailHtml({ ...input, formattedKey, expiryDate, perpetual }),
-        text: licenseEmailText({ ...input, formattedKey, expiryDate, perpetual }),
+        html: licenseEmailHtml({ ...input, formattedKey, expiryDate, perpetual, supportUrl: this.supportUrl }),
+        text: licenseEmailText({ ...input, formattedKey, expiryDate, perpetual, supportUrl: this.supportUrl }),
       })
 
       if (error) {
@@ -140,8 +150,11 @@ export class MailService {
         `Reference: ${input.reference}`,
         `Subject:   ${input.subject}`,
         '',
-        'A person will reply to this email. Quote the reference if you need to',
-        'chase it, and reply to this message to add anything you have forgotten.',
+        'A person will reply to this email.',
+        '',
+        'To add anything, or to chase it, come back to the form and quote the',
+        'reference — replies to this address do not reach your ticket:',
+        `  ${this.supportUrl}`,
         '',
         '— GloryCast support',
       ].join('\n'),
@@ -149,9 +162,13 @@ export class MailService {
         'We have your message',
         `<p style="font-size:14px;line-height:1.7;color:rgba(255,255,255,0.7);margin:0 0 14px;">
            Thanks for writing in. A person will reply to this email.</p>
-         <p style="font-size:13px;color:rgba(255,255,255,0.45);margin:0;">
+         <p style="font-size:13px;color:rgba(255,255,255,0.45);margin:0 0 14px;">
            Reference <b style="color:#c4b5fd;">${escapeHtml(input.reference)}</b><br>
-           ${escapeHtml(input.subject)}</p>`,
+           ${escapeHtml(input.subject)}</p>
+         <p style="font-size:12px;line-height:1.6;color:rgba(255,255,255,0.4);margin:0;">
+           To add anything, use
+           <a href="${escapeHtml(this.supportUrl)}" style="color:#c4b5fd;">the support form</a>
+           and quote the reference. Replies to this address do not reach your ticket.</p>`,
       ),
     })
   }
@@ -163,12 +180,14 @@ export class MailService {
     return this.send({
       to: input.to,
       subject: `Re: [${input.reference}] ${input.subject}`,
-      text: `${input.body}\n\n— GloryCast support\n\nReference: ${input.reference}\nReply to this email to continue the conversation.`,
+      text: `${input.body}\n\n— GloryCast support\n\nReference: ${input.reference}\nTo carry on, use ${this.supportUrl} and quote the reference. Replies to this address do not reach your ticket.`,
       html: supportShell(
         'A reply from GloryCast support',
         `<div style="font-size:14px;line-height:1.7;color:rgba(255,255,255,0.78);white-space:pre-wrap;">${escapeHtml(input.body)}</div>
-         <p style="font-size:12px;color:rgba(255,255,255,0.35);margin:20px 0 0;">
-           Reference ${escapeHtml(input.reference)} — reply to this email to continue.</p>`,
+         <p style="font-size:12px;line-height:1.6;color:rgba(255,255,255,0.35);margin:20px 0 0;">
+           Reference ${escapeHtml(input.reference)}. To carry on, use
+           <a href="${escapeHtml(this.supportUrl)}" style="color:#c4b5fd;">the support form</a>
+           and quote it — replies to this address do not reach your ticket.</p>`,
       ),
     })
   }
@@ -202,7 +221,9 @@ function escapeHtml(s: string): string {
 /** The dark card the other transactional emails already use. */
 function supportShell(heading: string, inner: string): string {
   return `<!doctype html>
-<html><body style="margin:0;padding:0;background:#0a0a12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#0a0a12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a12;padding:32px 16px;">
     <tr><td align="center">
       <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#12121c;border:1px solid rgba(255,255,255,0.08);border-radius:16px;">
@@ -221,7 +242,7 @@ function supportShell(heading: string, inner: string): string {
 
 function licenseEmailText(input: {
   organisation: string; formattedKey: string; expiryDate: string; seats: number
-  perpetual: boolean
+  perpetual: boolean; supportUrl: string
 }): string {
   return [
     input.perpetual
@@ -248,7 +269,8 @@ function licenseEmailText(input: {
              'whether or not you renew updates later.']
       : []),
     '',
-    'Questions? Just reply to this email.',
+    'Questions, or the key will not activate? Tell us here and we will help:',
+    `  ${input.supportUrl}`,
     '',
     '— The GloryCast Team',
   ].join('\n')
@@ -260,12 +282,13 @@ function licenseEmailText(input: {
  */
 function licenseEmailHtml(input: {
   organisation: string; formattedKey: string; expiryDate: string; seats: number
-  perpetual: boolean
+  perpetual: boolean; supportUrl: string
 }): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
   return `<!doctype html>
 <html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#0a0a12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a12;padding:32px 16px;">
     <tr><td align="center">
@@ -321,7 +344,8 @@ function licenseEmailHtml(input: {
             Keep this email — you'll need the key again if you reinstall or move to a new
             machine.${input.perpetual
               ? ' Your licence has no end date: the version you own keeps working whether or not you renew updates later.'
-              : ''} Questions? Just reply to this email.
+              : ''} Questions, or the key will not activate?
+            <a href="${esc(input.supportUrl)}" style="color:#c4b5fd;">Tell us here</a>.
           </p>
         </td></tr>
 
