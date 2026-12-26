@@ -36,7 +36,7 @@ function fractionToDb(f: number): number {
 }
 
 export function Fader({
-  gain, onChange, disabled, height = 190, tone = 'grey',
+  gain, onChange, disabled, height = 190, tone = 'grey', scale = true,
 }: {
   gain: number
   onChange: (gain: number) => void
@@ -44,6 +44,9 @@ export function Fader({
   height?: number
   /** Desks colour the master cap so the hand finds it without looking. */
   tone?: 'grey' | 'red'
+  /** Off in a short throw, where the printed numbers would collide and be
+   *  unreadable anyway. The travel and the cap are unchanged. */
+  scale?: boolean
 }) {
   const track = useRef<HTMLDivElement>(null)
   const db = gainToDb(gain)
@@ -64,6 +67,7 @@ export function Fader({
   return (
     <div className="flex gap-1 select-none" style={{ height }}>
       {/* Printed scale. */}
+      {scale && (
       <div className="relative w-5 shrink-0">
         {MARKS.map(m => (
           <div
@@ -79,6 +83,7 @@ export function Fader({
           </div>
         ))}
       </div>
+      )}
 
       {/* Throw. */}
       <div
