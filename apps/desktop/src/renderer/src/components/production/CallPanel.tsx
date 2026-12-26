@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { PhoneCall, PhoneOff, Copy, Check, UserMinus, Loader2, Mic } from 'lucide-react'
+import { copyText } from '../../lib/copyText'
 import { useCallStore, type CallApi } from '../../stores/callStore'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { getAudioMixer } from '../../hooks/useAudioMixer'

@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronRight, Plus, Crown } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
+import { ChevronRight, Plus, Crown, Trash2, GripVertical } from 'lucide-react'
 import { useSceneStore } from '../../stores/sceneStore'
 import { useWorkspace, useFeature } from '../../stores/workspaceStore'
 import { cn } from '../../lib/utils'
@@ -16,6 +17,27 @@ export function Sidebar() {
   const activeSceneId = useSceneStore(s => s.activeSceneId)
   const setActiveScene= useSceneStore(s => s.setActiveScene)
   const addScene      = useSceneStore(s => s.addScene)
+  const renameScene   = useSceneStore(s => s.renameScene)
+  const removeScene   = useSceneStore(s => s.removeScene)
+  const reorderScene  = useSceneStore(s => s.reorderScene)
+
+  const [editing, setEditing] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (editing) { inputRef.current?.focus(); inputRef.current?.select() }
+  }, [editing])
+
+  const commit = (id: string) => {
+    const name = draft.trim()
+    // An empty name would leave an unidentifiable row in the rail, so a
+    // blank is treated as a cancel rather than written through.
+    if (name) renameScene(id, name)
+    setEditing(null)
+  }
 
   return (
     <aside className="w-[212px] shrink-0 flex flex-col bg-chrome border-r border-white/[0.06]">
@@ -82,29 +104,98 @@ export function Sidebar() {
       <div className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-3 flex flex-col gap-[3px]">
         {scenes.map((scene, i) => {
           const active = scene.id === activeSceneId
+          const isEditing = editing === scene.id
           return (
-            <button
+            <div
               key={scene.id}
-              onClick={() => setActiveScene(scene.id)}
+              // Draggable only when not renaming: a drag that starts inside
+              // a text field steals the caret and the selection with it.
+              draggable={!isEditing}
+              onDragStart={e => { setDragging(scene.id); e.dataTransfer.effectAllowed = 'move' }}
+              onDragEnd={() => { setDragging(null); setDropAt(null) }}
+              onDragOver={e => {
+                if (!dragging || dragging === scene.id) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                setDropAt(i)
+              }}
+              onDrop={e => {
+                e.preventDefault()
+                if (dragging) reorderScene(dragging, i)
+                setDragging(null); setDropAt(null)
+              }}
+              onClick={() => { if (!isEditing) setActiveScene(scene.id) }}
+              onDoubleClick={() => { setDraft(scene.name); setEditing(scene.id) }}
+              title={isEditing ? undefined : 'Double-click to rename, drag to reorder'}
               className={cn(
-                'group flex items-center gap-2 h-[27px] px-2 rounded-lg text-left transition-colors',
+                'group relative flex items-center gap-1.5 h-[27px] px-2 rounded-lg text-left transition-colors cursor-pointer',
                 active
                   ? 'bg-[#7c3aed] text-white shadow-md shadow-purple-900/30'
                   : 'text-white/45 hover:text-white/85 hover:bg-white/[0.04]',
+                dragging === scene.id && 'opacity-40',
+                dropAt === i && dragging !== scene.id && 'ring-1 ring-[rgb(var(--accent))]',
               )}
             >
+              <GripVertical
+                size={10}
+                className={cn('shrink-0 -ml-1', active ? 'text-white/50' : 'text-white/15 group-hover:text-white/35')}
+              />
               <span className={cn(
-                'w-3.5 shrink-0 text-[10px] font-mono tabular-nums',
+                'w-3 shrink-0 text-[10px] font-mono tabular-nums',
                 active ? 'text-white/70' : 'text-white/25',
               )}>
                 {i + 1}
               </span>
-              <span className="flex-1 truncate text-[11.5px] font-medium">{scene.name}</span>
-              <ChevronRight
-                size={11}
-                className={cn('shrink-0', active ? 'opacity-80' : 'opacity-0 group-hover:opacity-40')}
-              />
-            </button>
+
+              {isEditing ? (
+                <input
+                  ref={inputRef}
+                  value={draft}
+                  onChange={e => setDraft(e.target.value)}
+                  onBlur={() => commit(scene.id)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') commit(scene.id)
+                    if (e.key === 'Escape') setEditing(null)
+                    // Arrows and Home/End belong to the caret here, not to
+                    // the app's own scrolling shortcuts.
+                    e.stopPropagation()
+                  }}
+                  onClick={e => e.stopPropagation()}
+                  className="flex-1 min-w-0 bg-black/30 rounded px-1 text-[11.5px] font-medium text-white outline-none border border-[rgb(var(--accent))]"
+                />
+              ) : (
+                <span className="flex-1 truncate text-[11.5px] font-medium">{scene.name}</span>
+              )}
+
+              {!isEditing && (
+                <>
+                  <button
+                    onClick={e => {
+                      e.stopPropagation()
+                      // The rail must never be empty: with no scenes there
+                      // is nothing to select and no way back to one.
+                      if (scenes.length > 1) removeScene(scene.id)
+                    }}
+                    disabled={scenes.length <= 1}
+                    title={scenes.length <= 1 ? 'The last scene cannot be deleted' : `Delete ${scene.name}`}
+                    className={cn(
+                      'shrink-0 w-4 h-4 rounded flex items-center justify-center transition-colors',
+                      scenes.length <= 1
+                        ? 'text-white/10 cursor-not-allowed'
+                        : active
+                          ? 'text-white/55 hover:text-white hover:bg-black/25'
+                          : 'text-white/20 hover:text-rose-300 hover:bg-white/[0.08]',
+                    )}
+                  >
+                    <Trash2 size={9} />
+                  </button>
+                  <ChevronRight
+                    size={10}
+                    className={cn('shrink-0', active ? 'opacity-80' : 'opacity-0 group-hover:opacity-40')}
+                  />
+                </>
+              )}
+            </div>
           )
         })}
       </div>
