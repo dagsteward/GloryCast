@@ -43,6 +43,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 7za.exe was present when a previous run checked for it and gone
+      # by the time electron-builder chmod'd it, one step later. Nothing in
+      # the build removes it, which leaves Defender: 7za is a packer and
+      # gets quarantined on sight. Exclude the workspace before anything
+      # reads it.
+      - name: Keep Defender out of the workspace
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath "${{ github.workspace }}" -ErrorAction Stop
+            Write-Host "Excluded ${{ github.workspace }} from Defender"
+          } catch {
+            Write-Host "Could not add the exclusion: $_"
+            Write-Host "Carrying on — the check below will say if 7za does not survive."
+          }
+
+      # The check sits in the same step as the build, immediately before it.
+      # Run separately it proved nothing: it passed, and the binary was
+      # gone a step later.
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -71,37 +91,25 @@ jobs:
         shell: bash
         run: mkdir -p whisper
 
-      # electron-builder packs the app with 7za, which ships inside the
-      # 7zip-bin package. On the Windows runner that binary has arrived
-      # missing from `npm ci` — the package is installed, the executable is
-      # not there — and the build dies with a bare ENOENT on chmod that
-      # says nothing about why. Check for it, repair it once, and if it is
-      # still absent say so plainly rather than failing three steps later.
-      - name: Make sure 7za is actually on disk
+      - name: Build installer
         shell: bash
         run: |
           case "${{ runner.os }}" in
-            Windows) bin=node_modules/7zip-bin/win/x64/7za.exe ;;
-            macOS)   bin=node_modules/7zip-bin/mac/$( [ "$(uname -m)" = "arm64" ] && echo arm64 || echo x64 )/7za ;;
-            *)       bin=node_modules/7zip-bin/linux/x64/7za ;;
+            Windows) bin=../../node_modules/7zip-bin/win/x64/7za.exe ;;
+            macOS)   bin=../../node_modules/7zip-bin/mac/$( [ "$(uname -m)" = "arm64" ] && echo arm64 || echo x64 )/7za ;;
+            *)       bin=../../node_modules/7zip-bin/linux/x64/7za ;;
           esac
-          if [ -f "$bin" ]; then
-            echo "7za present: $bin"
-            exit 0
+          if [ ! -f "$bin" ]; then
+            echo "7za is missing at $bin — reinstalling 7zip-bin"
+            ( cd ../.. && npm install --no-save --force 7zip-bin@5.2.0 )
           fi
-          echo "7za missing at $bin — reinstalling 7zip-bin"
-          npm install --no-save --force 7zip-bin@5.2.0
-          if [ -f "$bin" ]; then
-            echo "repaired: $bin"
-          else
-            echo "::error::7za is still missing at $bin after reinstalling 7zip-bin."
-            echo "Contents of node_modules/7zip-bin:"
-            ls -R node_modules/7zip-bin 2>/dev/null | head -40
+          if [ ! -f "$bin" ]; then
+            echo "::error::7za still missing at $bin. electron-builder cannot pack without it."
+            ls -R ../../node_modules/7zip-bin 2>/dev/null | head -40
             exit 1
           fi
-
-      - name: Build installer
-        run: npx electron-builder ${{ matrix.platform }} --publish ${{ github.event_name == 'push' && 'always' || 'never' }}
+          echo "7za is there, building now"
+          npx electron-builder ${{ matrix.platform }} --publish ${{ github.event_name == 'push' && 'always' || 'never' }}
         working-directory: apps/desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
