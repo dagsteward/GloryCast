@@ -82,6 +82,13 @@ contextBridge.exposeInMainWorld('glorycast', {
     // encode at its own bitrate, not a second destination on the wide one.
     state: (feed?: string) => ipcRenderer.invoke('encoder:state', feed),
     start: (feed: string, config: unknown) => ipcRenderer.invoke('encoder:start', feed, config),
+  },
+
+  recordings: {
+    path:   (label?: string) => ipcRenderer.invoke('recordings:path', label),
+    dir:    () => ipcRenderer.invoke('recordings:dir'),
+    list:   () => ipcRenderer.invoke('recordings:list'),
+    reveal: (path?: string) => ipcRenderer.invoke('recordings:reveal', path),
     /** Omit the feed to stop every one of them. */
     stop: (feed?: string) => ipcRenderer.invoke('encoder:stop', feed),
     // Fire-and-forget: a promise per media chunk would add needless overhead

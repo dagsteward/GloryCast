@@ -156,7 +156,13 @@ function teePath(p: string): string {
     // a power cut or a force-quit leaves the entire recording unplayable —
     // the one copy of a service that cannot be repeated. Fragments are
     // written as they go, so whatever was captured survives.
-    outputs.push(`[f=mp4:movflags=+frag_keyframe+empty_moov+default_base_moof]${teePath(config.recordPath)}`)
+    // empty_moov is deliberately absent here, and present on the direct
+    // write below. Under the tee muxer it produces an undecodable file
+    // whenever the capture has no audio track — 950KB of data that no
+    // player will open. frag_keyframe alone survives that case and still
+    // writes fragments as it goes, so a crash costs the tail rather than
+    // the recording.
+    outputs.push(`[f=mp4:movflags=+frag_keyframe]${teePath(config.recordPath)}`)
   }
 
   if (config.bufferDir) {
@@ -181,9 +187,29 @@ function teePath(p: string): string {
   if (outputs.length === 1 && !config.recordPath && !config.bufferDir) {
     // Single destination — skip the tee muxer entirely.
     args.push('-f', 'flv', config.destinations[0].url)
+  } else if (config.recordPath && config.destinations.length === 0 && !config.bufferDir) {
+    // Recording and nothing else: write the file directly rather than
+    // through a tee with one branch. Besides avoiding the muxer's
+    // single-stream bug, it is the only way to keep empty_moov, which is
+    // what makes a half-written recording playable after a crash — the
+    // case that matters most for an archive nobody can re-run.
+    args.push(
+      '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
+      '-map', '0:v', '-map', '0:a?',
+      '-f', 'mp4', config.recordPath,
+    )
   } else {
     // onfail=ignore keeps the service on air if one platform rejects us.
-    args.push('-f', 'tee', '-map', '0:v', '-map', '0:a', outputs.join('|'))
+    // '0:a?' — the trailing question mark makes the audio map optional.
+    // Without it a capture carrying no audio track is fatal: FFmpeg refuses
+    // the whole output with "Stream map '0:a' matches no streams" and exits
+    // before writing a byte. That is not a corner case. A canvas feed with
+    // no microphone added yet has no audio stream at all, so recording a
+    // holding slide, or going live before anyone has plugged a mic in,
+    // killed the encoder instantly — and because it died during startup it
+    // never reached the running state that reports errors, so the UI sat
+    // showing a healthy counter over a process that had already exited.
+    args.push('-f', 'tee', '-map', '0:v', '-map', '0:a?', outputs.join('|'))
   }
 
   return args

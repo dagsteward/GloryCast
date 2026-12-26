@@ -31,6 +31,7 @@ import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
 import { ChromaControl } from '../components/production/ChromaControl'
+import { useRecorder } from '../hooks/useRecorder'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { useFormatStore } from '../stores/formatStore'
@@ -1605,6 +1606,7 @@ function StreamingPanel({ streaming, setStreaming }: { streaming: boolean; setSt
     destinations.map(d => d.id === id ? { ...d, enabled: !d.enabled } : d),
   )
 
+  const rec = useRecorder()
   const goLive = () => { void (live ? stream.stop() : stream.start()) }
 
   const blocked = stream.encoderAvailable === false
@@ -1674,6 +1676,34 @@ function StreamingPanel({ streaming, setStreaming }: { streaming: boolean; setSt
             : live ? <><Circle size={9} className="fill-white" /> Stop Stream</>
             : <><Radio size={13} /> Go Live{enabled > 0 ? ` · ${enabled}` : ''}</>}
         </button>
+
+        {/* Recording is not a mode of streaming. Most recordings are made
+            with nothing going out at all, and the decision to keep a copy is
+            usually taken after the thing has started — so this is a separate
+            button on its own encoder feed, and pressing it can never disturb
+            a broadcast in progress. */}
+        <button
+          onClick={() => void (rec.isRecording ? rec.stop() : rec.start())}
+          className={cn('w-full py-1.5 rounded-lg text-[11px] font-semibold tracking-wide transition-colors flex items-center justify-center gap-2',
+            rec.isRecording
+              ? 'bg-red-600/20 border border-red-500/50 text-red-200 hover:bg-red-600/30'
+              : 'bg-white/[0.05] border border-white/10 text-white/60 hover:bg-white/[0.09] hover:text-white/85')}
+        >
+          <Circle size={8} className={rec.isRecording ? 'fill-red-400 text-red-400 live-dot' : 'fill-white/40 text-white/40'} />
+          {rec.isRecording
+            ? <>Recording · {Math.floor(rec.elapsed / 60)}:{String(Math.floor(rec.elapsed % 60)).padStart(2, '0')}</>
+            : 'Record'}
+        </button>
+
+        {rec.error && (
+          <p className="text-[9.5px] text-red-300/80 leading-snug">{rec.error}</p>
+        )}
+        {!rec.isRecording && rec.path && !rec.error && (
+          <button onClick={rec.reveal}
+            className="w-full text-[9.5px] text-white/35 hover:text-white/70 transition-colors text-center">
+            Saved · show in folder
+          </button>
+        )}
       </div>
     </Panel>
   )
