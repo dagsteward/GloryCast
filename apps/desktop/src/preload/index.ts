@@ -124,6 +124,19 @@ contextBridge.exposeInMainWorld('glorycast', {
     reveal: (path?: string) => ipcRenderer.invoke('recordings:reveal', path),
     /** Omit the feed to stop every one of them. */
     stop: (feed?: string) => ipcRenderer.invoke('encoder:stop', feed),
+    /**
+     * FFmpeg's own progress, per feed.
+     *
+     * Returns its own unsubscribe rather than going through the generic
+     * on()/off() pair below: on() registers a wrapper around the callback and
+     * off() is handed the original, so removeListener never matches it and
+     * the listener leaks for the life of the window.
+     */
+    onStats: (fn: (p: { feed: string; stats: unknown }) => void) => {
+      const handler = (_e: unknown, p: { feed: string; stats: unknown }) => fn(p)
+      ipcRenderer.on('encoder:stats', handler)
+      return () => ipcRenderer.removeListener('encoder:stats', handler)
+    },
     // Fire-and-forget: a promise per media chunk would add needless overhead
     // at ~4 chunks a second for the whole service.
     chunk: (feed: string, data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', feed, data),

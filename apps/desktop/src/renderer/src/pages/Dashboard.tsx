@@ -61,28 +61,17 @@ export function DashboardPage() {
     return () => clearInterval(t)
   }, [])
 
-  // Simulate destination viewer stats while a service is live.
-  useEffect(() => {
-    if (!serviceActive) return
-    const { updateDestination } = useAppStore.getState()
-    const t = setInterval(() => {
-      useAppStore.getState().destinations.filter(d => d.enabled).forEach((d, i) => {
-        const baseViewers = [1284, 842, 511, 0][i] ?? 0
-        const baseKbps    = [6000, 4500, 3000, 0][i] ?? 3000
-        updateDestination(d.id, {
-          status:  'live',
-          viewers: baseViewers + Math.floor(Math.random() * 30 - 15),
-          bitrate: baseKbps + Math.floor(Math.random() * 200 - 100),
-          health:  95 + Math.floor(Math.random() * 5),
-        })
-      })
-    }, 3000)
-    return () => clearInterval(t)
-  }, [serviceActive])
+  // Streaming numbers come from useStreamTelemetry, which reads what FFmpeg
+  // measures. A timer here used to invent viewer counts, bitrates and health
+  // percentages and write them into the store, so fabricated figures appeared
+  // across the product as though they had been measured.
 
   const elapsed = serviceStartedAt ? Math.floor((now - serviceStartedAt) / 1000) : 0
   const liveDests = destinations.filter(d => serviceActive && d.status === 'live')
-  const totalViewers = liveDests.reduce((s, d) => s + d.viewers, 0)
+  // Null wherever no platform API has reported, which is everywhere today.
+  // Sums to null rather than 0, so the UI can say "unknown" and not "nobody".
+  const known = liveDests.filter(d => d.viewers !== null)
+  const totalViewers = known.length ? known.reduce((s, d) => s + (d.viewers ?? 0), 0) : null
   const avgHealth = liveDests.length
     ? Math.round(liveDests.reduce((s, d) => s + d.health, 0) / liveDests.length)
     : 0
@@ -432,7 +421,7 @@ function DestinationsCard({ totalViewers }: { totalViewers: number }) {
               <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', isLive ? 'bg-emerald-400 live-dot' : d.enabled ? 'bg-white/25' : 'bg-white/10')} />
               <span className="text-[13px] text-white/65 flex-1 truncate">{d.name}</span>
               {isLive ? (
-                <span className="text-[11px] text-white/80 font-mono tabular-nums">{d.viewers.toLocaleString()}</span>
+                <span className="text-[11px] text-white/80 font-mono tabular-nums">{d.viewers === null ? '—' : d.viewers.toLocaleString()}</span>
               ) : (
                 <span className="text-[10px] text-white/25">{d.enabled ? 'Ready' : 'Off'}</span>
               )}

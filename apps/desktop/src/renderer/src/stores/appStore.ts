@@ -29,8 +29,22 @@ export interface StreamDestination {
    * rather than something chosen at go-live.
    */
   feed:     string
-  viewers:  number
+  /**
+   * Concurrent viewers, or null when nobody has told us.
+   *
+   * Null rather than 0 on purpose. Nothing in the product measures this —
+   * it needs each platform's own API (YouTube Data, Facebook Graph) — and
+   * showing 0 states that nobody is watching, which is a different claim
+   * from not knowing. Until those integrations exist this stays null and
+   * the UI shows a dash.
+   */
+  viewers:  number | null
+  /** Outbound kbps, measured by FFmpeg. 0 before the first progress line. */
   bitrate:  number
+  /**
+   * 0-100, derived from what FFmpeg reports: encoding speed against real
+   * time, and frames it had to drop. Not a guess.
+   */
   health:   number
   status:   'live' | 'idle' | 'error'
 }
@@ -68,7 +82,8 @@ interface AppState {
   streamHealth:   StreamHealth | null
   streamKey:      string
   streamUptime:   number
-  viewerCount:    number
+  /** Null until something measures it. See StreamDestination.viewers. */
+  viewerCount:    number | null
   destinations:   StreamDestination[]
 
   // Production
@@ -111,7 +126,7 @@ interface AppState {
   setIsStreaming: (v: boolean) => void
   setStreamHealth: (h: StreamHealth | null) => void
   setStreamKey: (k: string) => void
-  setViewerCount: (n: number) => void
+  setViewerCount: (n: number | null) => void
   setDestinations: (d: StreamDestination[]) => void
   setAsrDevice: (id: string) => void
   setAsrModel: (id: string) => void
@@ -136,15 +151,15 @@ const DEFAULT_DESTINATIONS: StreamDestination[] = [
   // Enabled defaults to false: a destination with no stream key cannot go
   // live, and pre-arming them would let an operator hit Go Live expecting
   // four platforms and reach none of them.
-  { id: 'yt',  name: 'YouTube Live',    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'fb',  name: 'Facebook Live',   rtmpUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/', streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'twitch', name: 'Twitch',       rtmpUrl: 'rtmp://live.twitch.tv/app/',       streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'yt',  name: 'YouTube Live',    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, feed: 'primary',  viewers: null, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'fb',  name: 'Facebook Live',   rtmpUrl: 'rtmps://live-api-s.facebook.com:443/rtmp/', streamKey: '', enabled: false, feed: 'primary',  viewers: null, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'twitch', name: 'Twitch',       rtmpUrl: 'rtmp://live.twitch.tv/app/',       streamKey: '', enabled: false, feed: 'primary',  viewers: null, bitrate: 0, health: 0, status: 'idle' },
   // The vertical platforms. Same ingest shape, different feed — which is the
   // whole point of composing a second one.
-  { id: 'tiktok', name: 'TikTok Live',  rtmpUrl: 'rtmp://push.live.tiktok.com/live/', streamKey: '', enabled: false, feed: 'vertical', viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'ig',  name: 'Instagram Live',  rtmpUrl: 'rtmps://live-upload.instagram.com:443/rtmp/', streamKey: '', enabled: false, feed: 'vertical', viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'shorts', name: 'YouTube Shorts', rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, feed: 'vertical', viewers: 0, bitrate: 0, health: 0, status: 'idle' },
-  { id: 'custom', name: 'Custom RTMP',  rtmpUrl: '',                                 streamKey: '', enabled: false, feed: 'primary',  viewers: 0, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'tiktok', name: 'TikTok Live',  rtmpUrl: 'rtmp://push.live.tiktok.com/live/', streamKey: '', enabled: false, feed: 'vertical', viewers: null, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'ig',  name: 'Instagram Live',  rtmpUrl: 'rtmps://live-upload.instagram.com:443/rtmp/', streamKey: '', enabled: false, feed: 'vertical', viewers: null, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'shorts', name: 'YouTube Shorts', rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2/', streamKey: '', enabled: false, feed: 'vertical', viewers: null, bitrate: 0, health: 0, status: 'idle' },
+  { id: 'custom', name: 'Custom RTMP',  rtmpUrl: '',                                 streamKey: '', enabled: false, feed: 'primary',  viewers: null, bitrate: 0, health: 0, status: 'idle' },
 ]
 
 export const useAppStore = create<AppState>()(
@@ -166,7 +181,7 @@ export const useAppStore = create<AppState>()(
         streamHealth:   null,
         streamKey:      'gc-live-xxxxxxxx',
         streamUptime:   0,
-        viewerCount:    0,
+        viewerCount:    null,
         destinations:   DEFAULT_DESTINATIONS,
 
         // Production
@@ -244,8 +259,8 @@ export const useAppStore = create<AppState>()(
           isStreaming: false,
           streamHealth: null,
           streamUptime: 0,
-          viewerCount: 0,
-          destinations: get().destinations.map(d => ({ ...d, viewers: 0, bitrate: 0, health: 0, status: 'idle' as const })),
+          viewerCount: null,
+          destinations: get().destinations.map(d => ({ ...d, viewers: null, bitrate: 0, health: 0, status: 'idle' as const })),
         }),
       }),
       {

@@ -273,7 +273,7 @@ function EngagementPanel() {
   return (
     <Panel title="ENGAGEMENT">
       <div className="grid grid-cols-2 gap-px bg-white/[0.05]">
-        <Metric label="Viewers"        value={live ? viewerCount.toLocaleString() : '0'} />
+        <Metric label="Viewers"        value={live && viewerCount !== null ? viewerCount.toLocaleString() : '—'} />
         <Metric label="Live Questions" value={live ? '—' : '0'} />
         <Metric label="Poll Response"  value={live ? '—' : '0%'} />
         <Metric label="Quiz Players"   value={live ? '—' : '0'} />
