@@ -14,6 +14,7 @@ import { useMediaEngine, getStream, NO_TRANSFORM, type SourceTransform } from '.
 import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
 import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
+import { useOverlayStore, rectForLayout } from '../stores/overlayStore'
 import { useVerticalStore, VERTICAL_FEED, type VerticalFit } from '../stores/verticalStore'
 import { useGraphicsStore } from '../stores/graphicsStore'
 
@@ -191,6 +192,15 @@ function releaseVideo(id: string): void {
 interface PipSpec { sourceId: string; rect: PipRect; radius: number }
 
 /**
+ * One live overlay channel, already resolved to a rectangle.
+ *
+ * Carried as an ordered list so the compositor never has to know what the
+ * numbers mean: position in the array IS the stacking order, 1 first and
+ * therefore furthest back.
+ */
+interface OverlaySpec { sourceId: string; rect: PipRect; radius: number }
+
+/**
  * The layers for one source: the picture, plus a blurred backdrop when it
  * is asked for, placed and sized by the source's own transform.
  *
@@ -231,7 +241,7 @@ function baseLayers(
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
   fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
-  transform?: SourceTransform,
+  transform?: SourceTransform, overlays: OverlaySpec[] = [],
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
@@ -249,6 +259,15 @@ function buildScene(
       rect: pip.rect, fit: 'cover', cornerRadius: pip.radius,
     }))
   }
+  // The overlay bus sits above the inset and below every graphic, in channel
+  // order: 1 is laid down first and so ends up furthest back, 4 on top. A
+  // name strap still has to read over all of them, which is why graphics
+  // come after.
+  overlays.forEach((o, i) => {
+    layers.push(createLayer(`${id}-ov${i + 1}`, o.sourceId, {
+      rect: o.rect, fit: 'cover', cornerRadius: o.radius,
+    }))
+  })
   if (withGraphic) layers.push(createLayer(`${id}-gfx`, GRAPHIC_SOURCE_ID))
   // Broadcast graphics sit above scripture: a name strap or ticker should
   // read over a verse, not under it. Also never refitted — authored at frame
@@ -355,6 +374,7 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
   const pipCorner = usePipStore(s => s.corner)
   const pipSize   = usePipStore(s => s.size)
   const pipRadius = usePipStore(s => s.radius)
+  const overlayChannels = useOverlayStore(s => s.channels)
 
   const graphicRef = useRef(liveGraphic)
   graphicRef.current = liveGraphic
@@ -433,16 +453,29 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
       ? { sourceId: pipSource, rect: rectFor(pipCorner, pipSize), radius: pipRadius }
       : null
 
+    // Channel order is stacking order, so the array is walked as-is. A
+    // channel showing the same source as the programme is dropped: it would
+    // paint a copy of the shot over itself and look like a stuck frame.
+    const overlays: OverlaySpec[] = overlayChannels
+      .filter(c => c.visible && c.sourceId && c.sourceId !== programId)
+      .map(c => ({
+        sourceId: c.sourceId as string,
+        rect: rectForLayout(c.layout, c.size),
+        // A full-frame overlay has no corners to round, and rounding one
+        // would show the shot beneath through the notches.
+        radius: c.layout === 'full' ? 0 : c.radius,
+      }))
+
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform),
+          programSrc?.transform, overlays),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
-                 previewSrc?.transform),
+                 previewSrc?.transform, overlays),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and
@@ -454,7 +487,8 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
       vertSource ? buildVerticalScene(vertSource, vertLabel, vertFit, graphicsOn) : null,
     )
   }, [programId, previewId, sources, liveGraphic, liveGraphics,
-      pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit])
+      pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit,
+      overlayChannels])
 
   return {
     take: (kind, durationMs) => {

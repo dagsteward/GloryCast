@@ -29,6 +29,7 @@ import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS 
 import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
+import { OverlayBus } from '../components/production/OverlayBus'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { useFormatStore } from '../stores/formatStore'
@@ -260,6 +261,10 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
         {/* Between the monitors and the sources: a graphic is fired against
             what is on air, so it belongs beside the thing being watched. */}
         <GfxRow />
+        {/* Directly under the graphics row, because both are fired against
+            what is already on air, and a producer scanning for "what is
+            over the shot right now" should find them in one place. */}
+        <Panel className="bg-chrome"><OverlayBus /></Panel>
         <SourcesPanel />
       </div>
       <div className="col-span-2"><AiAssistant onLive={setLiveGraphic} onStage={setStageGraphic} liveRef={liveGraphic?.ref} stageRef={stageGraphic?.ref} /></div>
