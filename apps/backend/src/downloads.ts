@@ -125,6 +125,42 @@ export async function resolveDownload(build: Build): Promise<Resolved | null> {
  * Shown when there is no build to hand. A dead-end page helps nobody, so it
  * points at the releases page, which is correct whatever the reason.
  */
+/**
+ * Resolve one asset of the newest release by its exact filename.
+ *
+ * This is what the desktop updater reads: electron-updater's generic provider
+ * asks for latest.yml (or latest-mac.yml), then for the installer that file
+ * names, both relative to the same base.
+ *
+ * The name comes off the wire and is matched against the release's own asset
+ * list rather than sanitised. An allowlist built from what actually exists
+ * cannot be talked around — no traversal, no guessing at private paths, and
+ * a request for something the release does not have is simply a miss.
+ */
+export async function resolveAsset(filename: string): Promise<Resolved | null> {
+  // Reject anything that is not a plain filename before it reaches a
+  // comparison, so a crafted name cannot match through some normalisation
+  // quirk further down.
+  // Nothing but a plain filename, and not a name made only of dots: "." and
+  // ".." would otherwise reach the comparison below and rely on no asset
+  // happening to be called that. The match is the real defence; this is so
+  // the guard states what it means.
+  if (!/^(?!\.+$)[A-Za-z0-9._-]+$/.test(filename)) return null
+
+  try {
+    const found = newestFirst(await assets()).find(a => a.name === filename)
+    if (!found) return null
+    return {
+      url: found.browser_download_url,
+      filename: found.name,
+      sizeMb: Math.round(found.size / 1048576),
+      apiUrl: `https://api.github.com/repos/${REPO}/releases/assets/${found.id}`,
+    }
+  } catch {
+    return null
+  }
+}
+
 export function noBuildPage(build: Build): string {
   const what = build === 'windows' ? 'Windows' : 'macOS'
   return `<!doctype html>

@@ -10,7 +10,7 @@ import { join } from 'path'
 import { AppModule } from './app.module'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
-import { resolveDownload, noBuildPage, releasesArePrivate, releaseToken, type Build } from './downloads'
+import { resolveDownload, resolveAsset, noBuildPage, releasesArePrivate, releaseToken, type Build } from './downloads'
 import { Readable } from 'node:stream'
 
 async function bootstrap() {
@@ -131,6 +131,50 @@ async function bootstrap() {
   // processor they have is a question they should not have to answer.
   http.get('/download/macos', (req: any, reply: any) =>
     serveDownload(req.query?.arch === 'intel' ? 'macos-x64' : 'macos-arm64', reply))
+
+  // The desktop updater's feed.
+  //
+  // electron-updater's generic provider asks for latest.yml (latest-mac.yml on
+  // a Mac), then for the installer that file names, both relative to this
+  // base. Pointing the app here rather than at GitHub is what lets the
+  // repository go private without breaking updates for everyone already
+  // running the app: GitHub's own provider needs a token for a private repo,
+  // and a token shipped inside a desktop app is a token anybody can extract.
+  http.get('/updates/:file', async (req: any, reply: any) => {
+    const found = await resolveAsset(String(req.params?.file ?? ''))
+    // 404 rather than an error page: the updater reads this, not a person,
+    // and "no such file" is also the honest answer when no release exists yet.
+    if (!found) return reply.code(404).type('text/plain; charset=utf-8').send('Not found')
+
+    const yml = found.filename.endsWith('.yml')
+    if (!releasesArePrivate()) return reply.redirect(302, found.url)
+
+    const token = releaseToken()
+    if (!token) {
+      logger.error('RELEASES_PRIVATE is set but GITHUB_TOKEN is not — updates cannot be served.')
+      return reply.code(503).type('text/plain; charset=utf-8').send('Updates unavailable')
+    }
+
+    const upstream = await fetch(found.apiUrl, {
+      headers: {
+        accept: 'application/octet-stream',
+        authorization: `Bearer ${token}`,
+        'user-agent': 'GloryCast-Updater',
+      },
+      redirect: 'follow',
+    })
+    if (!upstream.ok || !upstream.body) {
+      logger.error(`Could not fetch ${found.filename}: GitHub returned ${upstream.status}`)
+      return reply.code(502).type('text/plain; charset=utf-8').send('Upstream unavailable')
+    }
+
+    const length = upstream.headers.get('content-length')
+    // No content-disposition: this is a feed the app reads, not a download a
+    // person saves, and an attachment header on latest.yml only confuses it.
+    reply.header('content-type', yml ? 'text/yaml; charset=utf-8' : 'application/octet-stream')
+    if (length) reply.header('content-length', length)
+    return reply.send(Readable.fromWeb(upstream.body as any))
+  })
 
   // Marketing site at the root. Registered after /admin so the more specific
   // prefix wins, and outside setGlobalPrefix() so it is reachable at / rather

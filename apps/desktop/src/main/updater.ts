@@ -1,0 +1,179 @@
+import { app, ipcMain, type BrowserWindow } from 'electron'
+import { autoUpdater } from 'electron-updater'
+import { API_BASE_URL } from './config'
+import { anythingEncoding } from './encoder'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Updates.
+//
+// electron-updater has been a dependency since the app was scaffolded and
+// nothing ever called it, so every copy of GloryCast stayed on whatever
+// version it was installed with. That matters more here than in most products
+// because the licence is perpetual and updates are what the renewal buys: a
+// renewal you cannot deliver is not a product, it is a promise.
+//
+// Two decisions shape everything below.
+//
+// Nothing is downloaded or installed without the operator saying so. This is
+// a live production tool. An update that restarts the app, or even pops a
+// modal, during a Sunday service is far worse than being a version behind —
+// so autoDownload is off, installation waits for a quit the operator chose,
+// and a check is refused outright while anything is going to air.
+//
+// The feed is this product's own API rather than GitHub directly. GitHub's
+// provider cannot read releases from a private repository without a token,
+// and a token shipped inside a desktop app is a token anybody can extract.
+// The API already proxies release downloads for the website, so pointing the
+// updater at the same place means going private changes nothing here.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type UpdateState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'available'; version: string; notes: string }
+  | { status: 'downloading'; percent: number; transferredMb: number; totalMb: number }
+  | { status: 'ready'; version: string }
+  | { status: 'current'; version: string }
+  | { status: 'busy'; detail: string }
+  | { status: 'error'; detail: string }
+
+let _state: UpdateState = { status: 'idle' }
+let _send: (s: UpdateState) => void = () => {}
+
+function setState(next: UpdateState): void {
+  _state = next
+  _send(next)
+}
+
+/**
+ * electron-updater refuses to run from a dev tree, which would make the whole
+ * feature untestable without packaging. Saying so plainly beats a silent
+ * no-op that looks like a broken server.
+ */
+function packaged(): boolean {
+  return app.isPackaged
+}
+
+/**
+ * Turn an updater error into something an operator can act on.
+ *
+ * The common case is not a fault at all: GitHub's "latest release" ignores
+ * drafts, so until a release is published the feed legitimately has nothing
+ * and electron-updater reports a 404. Showing that raw reads as a broken
+ * server rather than "no release yet", and it would be the very first thing
+ * anyone clicking this sees.
+ */
+function explain(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  // Network first: ENOTFOUND is a DNS failure, and it also contains "not
+  // found", so testing for a missing release before a missing server reports
+  // an outage as "no release yet".
+  if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|network error/i.test(raw)) {
+    return 'Could not reach the update server. Check the connection and try again.'
+  }
+  if (/\b404\b|not found|Cannot find/i.test(raw)) {
+    return 'No published release to update to yet.'
+  }
+  // Worth saying plainly rather than passing through: a mismatch means the
+  // download was corrupted or altered, and installing it would be the wrong
+  // thing to do.
+  if (/checksum|sha512|signature/i.test(raw)) {
+    return 'The downloaded update failed its integrity check and was not installed. Try again.'
+  }
+  return raw
+}
+
+export function registerUpdater(getWindow: () => BrowserWindow | null): void {
+  _send = (s: UpdateState) => {
+    const win = getWindow()
+    if (win && !win.isDestroyed()) win.webContents.send('update:state', s)
+  }
+
+  autoUpdater.autoDownload = false
+  autoUpdater.autoInstallOnAppQuit = true
+  // Default is the npm "latest" channel; a prerelease should never reach
+  // someone who installed a stable build.
+  autoUpdater.allowPrerelease = false
+  autoUpdater.setFeedURL({ provider: 'generic', url: `${API_BASE_URL.replace(/\/$/, '')}/updates` })
+
+  autoUpdater.on('error', err => setState({ status: 'error', detail: explain(err) }))
+
+  autoUpdater.on('update-available', info =>
+    setState({
+      status: 'available',
+      version: info.version,
+      // releaseNotes can be a string, an array of objects, or absent.
+      notes: typeof info.releaseNotes === 'string' ? info.releaseNotes : '',
+    }))
+
+  autoUpdater.on('update-not-available', () =>
+    setState({ status: 'current', version: app.getVersion() }))
+
+  autoUpdater.on('download-progress', p =>
+    setState({
+      status: 'downloading',
+      percent: Math.round(p.percent),
+      transferredMb: p.transferred / 1048576,
+      totalMb: p.total / 1048576,
+    }))
+
+  autoUpdater.on('update-downloaded', info =>
+    setState({ status: 'ready', version: info.version }))
+
+  ipcMain.handle('update:state', () => _state)
+  ipcMain.handle('update:version', () => app.getVersion())
+
+  ipcMain.handle('update:check', async () => {
+    if (!packaged()) {
+      setState({ status: 'busy', detail: 'Updates only work in an installed copy, not a development build.' })
+      return _state
+    }
+    if (anythingEncoding()) {
+      setState({ status: 'busy', detail: 'Not while you are on air. Check again once the stream has stopped.' })
+      return _state
+    }
+    setState({ status: 'checking' })
+    try {
+      await autoUpdater.checkForUpdates()
+    } catch (err) {
+      setState({ status: 'error', detail: explain(err) })
+    }
+    return _state
+  })
+
+  ipcMain.handle('update:download', async () => {
+    if (_state.status !== 'available') {
+      return { ok: false as const, error: 'No update is waiting to be downloaded.' }
+    }
+    if (anythingEncoding()) {
+      return { ok: false as const, error: 'Not while you are on air.' }
+    }
+    try {
+      await autoUpdater.downloadUpdate()
+      return { ok: true as const }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err)
+      setState({ status: 'error', detail })
+      return { ok: false as const, error: detail }
+    }
+  })
+
+  /**
+   * Quit and install.
+   *
+   * Guarded even here: the renderer should not offer this mid-stream, but a
+   * stray click must not take a service off air either.
+   */
+  ipcMain.handle('update:install', () => {
+    if (_state.status !== 'ready') {
+      return { ok: false as const, error: 'No update has finished downloading yet.' }
+    }
+    if (anythingEncoding()) {
+      return { ok: false as const, error: 'Stop the stream before restarting to update.' }
+    }
+    // isSilent false so the installer is visible; isForceRunAfter true so the
+    // operator gets the app back rather than a closed window.
+    setImmediate(() => autoUpdater.quitAndInstall(false, true))
+    return { ok: true as const }
+  })
+}

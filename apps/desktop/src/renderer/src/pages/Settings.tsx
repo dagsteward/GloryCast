@@ -1056,9 +1056,109 @@ function BibleSettings() {
 
 // ─── General settings ─────────────────────────────────────────────────────────
 
+type UpdateState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'available'; version: string; notes: string }
+  | { status: 'downloading'; percent: number; transferredMb: number; totalMb: number }
+  | { status: 'ready'; version: string }
+  | { status: 'current'; version: string }
+  | { status: 'busy'; detail: string }
+  | { status: 'error'; detail: string }
+
+/**
+ * Updates.
+ *
+ * Deliberately all manual. GloryCast runs live services, so nothing is
+ * fetched or installed unless the operator asks for it — and main refuses
+ * every step while anything is going to air, however this panel is clicked.
+ */
+function UpdateSettings() {
+  const [version, setVersion] = useState('')
+  const [state, setState] = useState<UpdateState>({ status: 'idle' })
+
+  useEffect(() => {
+    void window.glorycast?.updates?.current().then(setVersion).catch(() => {})
+    void window.glorycast?.updates?.state().then(s => setState(s as UpdateState)).catch(() => {})
+    return window.glorycast?.updates?.onState(s => setState(s as UpdateState))
+  }, [])
+
+  if (!window.glorycast?.updates) return null
+
+  const busy = state.status === 'checking' || state.status === 'downloading'
+
+  return (
+    <>
+      <SettingRow
+        label="Version"
+        description={
+          state.status === 'busy' || state.status === 'error'
+            ? (state as { detail: string }).detail
+            : state.status === 'current'
+              ? 'This is the latest version.'
+              : state.status === 'available'
+                ? `Version ${state.version} is available.`
+                : state.status === 'ready'
+                  ? `Version ${state.version} is ready. It installs when you restart.`
+                  : 'Updates are never downloaded or installed on their own.'
+        }
+      >
+        <div className="flex items-center gap-3">
+          <span className="text-[12px] font-mono tabular-nums text-white/50">
+            {version || '—'}
+          </span>
+          {state.status === 'ready' ? (
+            <button
+              onClick={() => void window.glorycast?.updates?.install()}
+              className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-sm text-emerald-200"
+            >
+              Restart &amp; install
+            </button>
+          ) : state.status === 'available' ? (
+            <button
+              onClick={() => void window.glorycast?.updates?.download()}
+              className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-sm text-white/80"
+            >
+              Download {state.version}
+            </button>
+          ) : (
+            <button
+              disabled={busy}
+              onClick={() => void window.glorycast?.updates?.check()}
+              className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-sm text-white/80 disabled:opacity-40"
+            >
+              {state.status === 'checking' ? 'Checking…' : 'Check for updates'}
+            </button>
+          )}
+        </div>
+      </SettingRow>
+
+      {state.status === 'downloading' && (
+        <div className="py-2 border-b border-white/[0.05]">
+          <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              className="h-full bg-emerald-400/80 transition-[width] duration-300"
+              style={{ width: `${state.percent}%` }}
+            />
+          </div>
+          <p className="text-[10.5px] text-white/45 tabular-nums mt-1">
+            {state.transferredMb.toFixed(0)} of {state.totalMb.toFixed(0)} MB
+          </p>
+        </div>
+      )}
+
+      {state.status === 'available' && state.notes && (
+        <p className="py-2 text-[11.5px] leading-relaxed text-white/50 border-b border-white/[0.05]">
+          {state.notes}
+        </p>
+      )}
+    </>
+  )
+}
+
 function GeneralSettings() {
   const [eventName,    setEventName]    = useState('Untitled Production')
-  const [venueName,    setVenueName]    = useState('Main Sanctuary')
+  const [venueName,    setVenueName]    = useState('Main Room')
   const [autoSave,     setAutoSave]     = useState(true)
   const [startOnBoot,  setStartOnBoot]  = useState(false)
 
@@ -1078,6 +1178,8 @@ function GeneralSettings() {
         <SettingRow label="Start on boot" description="Launch GloryCast when Windows starts">
           <Toggle value={startOnBoot} onChange={setStartOnBoot} />
         </SettingRow>
+
+        <UpdateSettings />
       </div>
 
       {/* CC-BY and CC-BY-SA make visible attribution a condition of use, so

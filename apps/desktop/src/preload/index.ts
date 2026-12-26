@@ -40,6 +40,21 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.invoke('call:drop-guest', room, identity),
   },
 
+  updates: {
+    current: () => ipcRenderer.invoke('update:version'),
+    state: () => ipcRenderer.invoke('update:state'),
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    /** Quits and runs the installer. Refused by main while anything is on air. */
+    install: () => ipcRenderer.invoke('update:install'),
+    /** Returns its own unsubscribe; a listener left attached outlives the panel. */
+    onState: (fn: (s: unknown) => void) => {
+      const handler = (_e: unknown, s: unknown) => fn(s)
+      ipcRenderer.on('update:state', handler)
+      return () => ipcRenderer.removeListener('update:state', handler)
+    },
+  },
+
   whisper: {
     availability: () => ipcRenderer.invoke('whisper:availability'),
     modelsDir: () => ipcRenderer.invoke('whisper:models-dir'),
