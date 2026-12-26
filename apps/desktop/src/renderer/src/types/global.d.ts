@@ -75,6 +75,15 @@ export interface GloryCastAPI {
     >
     dropGuest: (room: string, identity: string) => Promise<{ ok: boolean }>
   }
+  /** Updates. Desktop only, and every step is manual by design. */
+  updates?: {
+    current: () => Promise<string>
+    state: () => Promise<unknown>
+    check: () => Promise<unknown>
+    download: () => Promise<{ ok: true } | { ok: false; error: string }>
+    install: () => Promise<{ ok: true } | { ok: false; error: string }>
+    onState: (fn: (s: unknown) => void) => () => void
+  }
   whisper?: {
     availability: () => Promise<{
       ready: boolean

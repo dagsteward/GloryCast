@@ -17,6 +17,7 @@ import { registerMediaLibrary, registerMediaScheme } from './mediaLibrary'
 import { registerBibleApi } from './bibleApi'
 import { API_BASE_URL } from './config'
 import { registerCalls } from './calls'
+import { registerUpdater } from './updater'
 import { AppStore } from './store'
 
 // The Vite dev server legitimately needs 'unsafe-eval', which always triggers
@@ -276,6 +277,7 @@ async function bootstrap() {
   registerLicensing()
   registerCalls()
   registerNdiReceive(() => mainWindow)
+  registerUpdater(() => mainWindow)
   // Which server this copy talks to. Changing it needs a restart, so the
   // renderer is told that rather than left to wonder why nothing moved.
   ipcMain.handle('app:get-server-url', () => API_BASE_URL)

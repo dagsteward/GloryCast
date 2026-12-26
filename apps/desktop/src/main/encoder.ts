@@ -75,6 +75,11 @@ function resolveFfmpegPath(): string {
 
 class Encoder extends EventEmitter {
   private process: ChildProcess | null = null
+
+  /** Whether FFmpeg is running for this feed right now. */
+  get live(): boolean {
+    return this.process !== null
+  }
   private state: EncoderState = 'idle'
   private ffmpegPath = resolveFfmpegPath()
   private available = false
@@ -320,6 +325,17 @@ const encoders = new Map<string, Encoder>()
 
 /** The feed every installation has. Matches the compositor's PRIMARY_OUTPUT. */
 const PRIMARY_FEED = 'primary'
+
+/**
+ * Is anything going out right now?
+ *
+ * The updater asks before it so much as checks for a new version. Nothing
+ * about updating is worth interrupting a service that is on air.
+ */
+export function anythingEncoding(): boolean {
+  for (const e of encoders.values()) if (e.live) return true
+  return false
+}
 
 function encoderFor(feed: string, wire?: (e: Encoder) => void): Encoder {
   let e = encoders.get(feed)
