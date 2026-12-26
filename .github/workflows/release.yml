@@ -43,26 +43,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 7za.exe was present when a previous run checked for it and gone
-      # by the time electron-builder chmod'd it, one step later. Nothing in
-      # the build removes it, which leaves Defender: 7za is a packer and
-      # gets quarantined on sight. Exclude the workspace before anything
-      # reads it.
-      - name: Keep Defender out of the workspace
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          try {
-            Add-MpPreference -ExclusionPath "${{ github.workspace }}" -ErrorAction Stop
-            Write-Host "Excluded ${{ github.workspace }} from Defender"
-          } catch {
-            Write-Host "Could not add the exclusion: $_"
-            Write-Host "Carrying on — the check below will say if 7za does not survive."
-          }
-
-      # The check sits in the same step as the build, immediately before it.
-      # Run separately it proved nothing: it passed, and the binary was
-      # gone a step later.
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -100,12 +80,11 @@ jobs:
             *)       bin=../../node_modules/7zip-bin/linux/x64/7za ;;
           esac
           if [ ! -f "$bin" ]; then
-            echo "7za is missing at $bin — reinstalling 7zip-bin"
-            ( cd ../.. && npm install --no-save --force 7zip-bin@5.2.0 )
-          fi
-          if [ ! -f "$bin" ]; then
-            echo "::error::7za still missing at $bin. electron-builder cannot pack without it."
-            ls -R ../../node_modules/7zip-bin 2>/dev/null | head -40
+            echo "::error::7za is missing at $bin. electron-builder cannot pack without it."
+            echo "If this appears again, check whether electron-builder logged"
+            echo "'installing production dependencies' — that prunes devDependencies"
+            echo "and takes 7zip-bin with them. npmRebuild: false stops it."
+            ls -R ../../node_modules/7zip-bin 2>/dev/null | head -20
             exit 1
           fi
           echo "7za is there, building now"

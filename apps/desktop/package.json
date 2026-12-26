@@ -138,6 +138,7 @@
         "owner": "dagsteward",
         "repo": "GloryCast"
       }
-    ]
+    ],
+    "npmRebuild": false
   }
 }
