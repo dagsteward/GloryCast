@@ -577,6 +577,41 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
 // ── Sources panel (real, switchable) ───────────────────────────────────────
 
 const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color', 'timer', 'clock', 'ndi', 'network']
+/**
+ * Colour sources.
+ *
+ * The menu used to create one hard-coded slate and nothing else, though the
+ * engine has always taken any colour. Two kinds are wanted and they are not
+ * the same job: a flat background to sit behind a title or fill a gap, and a
+ * chroma backing to key a presenter onto.
+ *
+ * The chroma values are the broadcast standards rather than pure #00FF00 —
+ * digital green is brighter than any real cloth, spills hard onto hair and
+ * shoulders, and keys worse against a camera's own noise. #00B140 is the
+ * green every screen and paint is actually made to.
+ */
+const CHROMA_COLORS: { hex: string; label: string; hint: string }[] = [
+  { hex: '#00B140', label: 'Green screen', hint: 'Broadcast chroma green' },
+  { hex: '#0047BB', label: 'Blue screen',  hint: 'For green costume or foliage' },
+]
+
+const BACKGROUND_COLORS: { hex: string; label: string }[] = [
+  { hex: '#000000', label: 'Black' },
+  { hex: '#FFFFFF', label: 'White' },
+  { hex: '#0F172A', label: 'Midnight' },
+  { hex: '#1E293B', label: 'Slate' },
+  { hex: '#18181B', label: 'Charcoal' },
+  { hex: '#44403C', label: 'Warm grey' },
+  { hex: '#1D4ED8', label: 'Royal blue' },
+  { hex: '#0F766E', label: 'Teal' },
+  { hex: '#047857', label: 'Emerald' },
+  { hex: '#6D28D9', label: 'Purple' },
+  { hex: '#BE185D', label: 'Magenta' },
+  { hex: '#B91C1C', label: 'Crimson' },
+  { hex: '#D97706', label: 'Amber' },
+  { hex: '#FACC15', label: 'Gold' },
+]
+
 const CATEGORIES: { label: string; types: SourceType[] }[] = [
   { label: 'ALL SOURCES',     types: ALL_TYPES },
   { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
@@ -613,7 +648,8 @@ function SourcesPanel() {
 
   // After adding, reveal it: jump to ALL, load it onto Preview, and reset the
   // Add Source menu back to its root so the next open doesn't resume mid-flow.
-  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network'>('root')
+  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network' | 'color'>('root')
+  const [customColor, setCustomColor] = useState('#1e293b')
   const [networkProtocol, setNetworkProtocol] = useState<NetworkProtocol | null>(null)
   const reveal = (id: string | null) => {
     setMenuOpen(false)
@@ -672,7 +708,9 @@ function SourcesPanel() {
     // silent outcome — not an error worth interrupting the operator over.
     if (id) reveal(id)
   }
-  const addColor  = () => reveal(useMediaEngine.getState().addColorSource('#1e293b', 'Color'))
+  const addColor  = () => setMenuView('color')
+  const pickColor = (hex: string, label: string) =>
+    reveal(useMediaEngine.getState().addColorSource(hex, label))
   const addClock  = () => reveal(useMediaEngine.getState().addClockSource())
   const addTimer  = () => reveal(useMediaEngine.getState().addCountdownSource(5, 'Countdown'))
   const addBars   = () => reveal(useMediaEngine.getState().addTestPattern())
@@ -760,6 +798,65 @@ function SourcesPanel() {
                         </button>
                       ))
                     )}
+                  </div>
+                )}
+
+                {menuView === 'color' && (
+                  <div className="p-0.5">
+                    <BackRow onClick={() => setMenuView('root')} />
+
+                    <p className="px-2 pt-1 pb-1 text-[9px] font-bold uppercase tracking-wider text-white/40">
+                      Chroma key
+                    </p>
+                    {CHROMA_COLORS.map(c => (
+                      <button
+                        key={c.hex}
+                        onClick={() => pickColor(c.hex, c.label)}
+                        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                      >
+                        <span
+                          className="w-4 h-4 rounded shrink-0 border border-white/20"
+                          style={{ background: c.hex }}
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-[11px] text-white/85 truncate">{c.label}</span>
+                          <span className="block text-[9px] text-white/40 truncate">{c.hint}</span>
+                        </span>
+                      </button>
+                    ))}
+
+                    <p className="px-2 pt-2 pb-1 text-[9px] font-bold uppercase tracking-wider text-white/40">
+                      Background
+                    </p>
+                    <div className="grid grid-cols-7 gap-1 px-2 pb-1">
+                      {BACKGROUND_COLORS.map(c => (
+                        <button
+                          key={c.hex}
+                          onClick={() => pickColor(c.hex, c.label)}
+                          title={`${c.label} \u00b7 ${c.hex}`}
+                          className="aspect-square rounded border border-white/15 hover:border-white/50 hover:scale-110 transition-all"
+                          style={{ background: c.hex }}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="mt-1 pt-2 px-2 pb-1 border-t border-white/[0.07]">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="color"
+                          value={customColor}
+                          onChange={e => setCustomColor(e.target.value)}
+                          className="w-6 h-6 rounded cursor-pointer bg-transparent border border-white/20 p-0"
+                        />
+                        <span className="text-[10.5px] text-white/70">Custom</span>
+                        <button
+                          onClick={() => pickColor(customColor, `Color ${customColor.toUpperCase()}`)}
+                          className="ml-auto px-2 py-1 rounded-md bg-white/[0.07] hover:bg-white/[0.14] text-[10px] font-medium text-white/85 transition-colors"
+                        >
+                          Add
+                        </button>
+                      </label>
+                    </div>
                   </div>
                 )}
 
