@@ -373,6 +373,48 @@ export class LicensingService {
     await this.record(license.id, 'renewed', `${termDays} day term`)
   }
 
+  /**
+   * Extend a perpetual licence by key.
+   *
+   * A perpetual licence has no subscription to renew against, so renewals
+   * are matched on the key the customer already holds.
+   */
+  async extendByKey(key: string, termDays = 365): Promise<void> {
+    const normalised = key.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const license = await this.prisma.license.findUnique({ where: { key: normalised } })
+    if (!license) {
+      this.logger.warn(`Renewal paid for unknown licence ${normalised}`)
+      return
+    }
+
+    // Extend from whichever is later. Someone who renews a month early has
+    // paid for a year, not for the remainder of this one.
+    const base = license.expiresAt > new Date() ? license.expiresAt : new Date()
+
+    await this.prisma.license.update({
+      where: { id: license.id },
+      data: {
+        expiresAt: new Date(base.getTime() + termDays * DAY_MS),
+        status: LicenseStatus.ACTIVE,
+      },
+    })
+    await this.record(license.id, 'renewed', `${termDays} day term`)
+  }
+
+  /**
+   * True when a payment has already produced a licence.
+   *
+   * Stripe retries a webhook until it gets a 2xx, and it can deliver the
+   * same event more than once in normal operation. Without this check one
+   * payment can mint several licences.
+   */
+  async issuedFor(providerRef: string): Promise<boolean> {
+    const existing = await this.prisma.license.findUnique({
+      where: { providerSubscriptionId: providerRef },
+    })
+    return existing !== null
+  }
+
   async setStatus(providerSubscriptionId: string, status: LicenseStatus): Promise<void> {
     const license = await this.prisma.license.findUnique({
       where: { providerSubscriptionId },

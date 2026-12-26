@@ -16,6 +16,7 @@ import { ChurchesModule }     from './modules/churches/churches.module'
 import { StreamModule }       from './modules/stream/stream.module'
 import { WebinarModule }      from './modules/webinar/webinar.module'
 import { CallModule }         from './modules/call/call.module'
+import { BillingModule }      from './modules/billing/billing.module'
 import { BibleModule }        from './modules/bible/bible.module'
 import { MediaModule }        from './modules/media/media.module'
 import { AIEngineModule }     from './modules/ai-engine/ai-engine.module'
@@ -81,6 +82,7 @@ import { AppController } from './app.controller'
     StreamModule,
     WebinarModule,
     CallModule,
+    BillingModule,
     BibleModule,
     MediaModule,
     AIEngineModule,

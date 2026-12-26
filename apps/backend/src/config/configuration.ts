@@ -73,6 +73,19 @@ export default () => ({
     apiSecret: process.env.LIVEKIT_API_SECRET ?? 'devsecret',
   },
 
+  stripe: {
+    secretKey:     process.env.STRIPE_SECRET_KEY     ?? '',
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
+    // The perpetual licence, and the optional yearly renewal that keeps a
+    // customer eligible for updates. Left empty, checkout refuses rather
+    // than charging for a price nobody configured.
+    pricePerpetual: process.env.STRIPE_PRICE_PERPETUAL ?? '',
+    priceRenewal:   process.env.STRIPE_PRICE_RENEWAL   ?? '',
+    /** Seats a perpetual licence grants, and its term before renewal. */
+    seats:    parseInt(process.env.STRIPE_LICENCE_SEATS ?? '2', 10),
+    termDays: parseInt(process.env.STRIPE_LICENCE_DAYS  ?? '365', 10),
+  },
+
   throttle: {
     ttl:   parseInt(process.env.THROTTLE_TTL   ?? '60',  10),
     limit: parseInt(process.env.THROTTLE_LIMIT ?? '100', 10),
