@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Layers, X } from 'lucide-react'
+import { Layers, X, MoreVertical } from 'lucide-react'
 import { useOverlayStore, type OverlayLayout } from '../../stores/overlayStore'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { cn } from '../../lib/utils'
@@ -60,10 +60,10 @@ export function OverlayBus() {
                 onClick={() => (c.sourceId ? toggle(i) : setEditing(editing === i ? null : i))}
                 onContextMenu={e => { e.preventDefault(); setEditing(editing === i ? null : i) }}
                 title={c.sourceId
-                  ? `${name} · ${LAYOUTS.find(l => l.id === c.layout)?.label} — click to ${c.visible ? 'take off air' : 'put on air'}, right-click to change`
+                  ? `${name} · ${LAYOUTS.find(l => l.id === c.layout)?.label} — click to ${c.visible ? 'take off air' : 'put on air'}`
                   : 'Empty — click to assign a source'}
                 className={cn(
-                  'w-full h-9 px-2 rounded-md border text-left transition-colors overflow-hidden',
+                  'w-full h-9 pl-2 pr-6 rounded-md border text-left transition-colors overflow-hidden',
                   c.visible
                     ? 'bg-red-600/85 border-red-400/60 text-white'
                     : c.sourceId
@@ -82,6 +82,23 @@ export function OverlayBus() {
                     {c.visible ? 'ON AIR' : LAYOUTS.find(l => l.id === c.layout)?.label}
                   </span>
                 )}
+              </button>
+
+              {/* Always visible, not only on hover. Position, size and source
+                  lived on right-click, which nobody finds: every channel read
+                  as a fixed picture-in-picture because the corner inset is the
+                  default and there was nothing on screen suggesting otherwise. */}
+              <button
+                onClick={e => { e.stopPropagation(); setEditing(editing === i ? null : i) }}
+                title={`Overlay ${i + 1} settings — source, position, size`}
+                className={cn(
+                  'absolute top-0 right-0 h-9 w-5 flex items-center justify-center rounded-r-md transition-colors',
+                  c.visible
+                    ? 'text-white/70 hover:text-white hover:bg-black/20'
+                    : 'text-white/30 hover:text-white/80 hover:bg-white/[0.08]',
+                )}
+              >
+                <MoreVertical size={11} />
               </button>
 
               {editing === i && (
