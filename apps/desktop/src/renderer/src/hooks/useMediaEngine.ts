@@ -65,6 +65,8 @@ export interface MediaSourceMeta {
   protocol?: NetworkProtocol
   url?: string
   status?: 'connecting' | 'live' | 'offline'
+  /** Why a source is offline, when we know — shown in the deck. */
+  error?: string
   /** How the source is fitted into the frame. */
   fit?: SourceFit
   /** Position and size within the frame; absent means fills it. */
@@ -91,6 +93,92 @@ const _streams = new Map<string, MediaStream>()
 
 // Hidden video elements for media file playback
 const _mediaVideos = new Map<string, HTMLVideoElement>()
+
+/* ── NDI ──────────────────────────────────────────────────────────────────
+ * The main process pulls RGBA frames off the wire and ships them here. We
+ * paint each one onto an offscreen canvas and capture that canvas as a
+ * MediaStream, so an NDI camera becomes an ordinary source: the compositor,
+ * the mixer, PiP, recording and both output shapes need no special case.
+ */
+const _ndiCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; gotFrame: boolean }>()
+let _ndiUnsubscribe: (() => void) | null = null
+
+/** One listener for every receiver, dispatched by id. */
+function ensureNdiListener(): void {
+  if (_ndiUnsubscribe) return
+  const onFrame = (window as any).glorycast?.ndi?.onFrame
+  if (typeof onFrame !== 'function') return
+
+  _ndiUnsubscribe = onFrame((f: { id: string; width: number; height: number; data: Uint8Array }) => {
+    const entry = _ndiCanvases.get(f.id)
+    if (!entry || !f.width || !f.height) return
+    if (entry.canvas.width !== f.width || entry.canvas.height !== f.height) {
+      entry.canvas.width = f.width
+      entry.canvas.height = f.height
+    }
+    entry.gotFrame = true
+    // The buffer arrives as a copy already, so there is no aliasing risk in
+    // wrapping it rather than copying a second time.
+    const bytes = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data)
+    entry.ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, f.width * f.height * 4), f.width, f.height), 0, 0)
+  })
+}
+
+/**
+ * Open an NDI sender and expose it as a MediaStream.
+ * Resolves false when there is no NDI runtime, so the caller can say so
+ * rather than leaving a source that silently never lights up.
+ */
+async function attachNdi(id: string, name: string, url?: string): Promise<{ ok: boolean; error?: string }> {
+  const ndi = (window as any).glorycast?.ndi
+  if (!ndi?.open) return { ok: false, error: 'NDI is only available in the desktop app.' }
+
+  const probe = await ndi.receiveAvailable?.()
+  if (probe && !probe.available) return { ok: false, error: probe.error ?? 'No NDI runtime installed.' }
+
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d', { willReadFrequently: false })
+  if (!ctx) return { ok: false, error: 'Could not create a canvas for the NDI frames.' }
+  _ndiCanvases.set(id, { canvas, ctx, gotFrame: false })
+  ensureNdiListener()
+
+  const res = await ndi.open({ id, name, url })
+  if (!res?.ok) { _ndiCanvases.delete(id); return { ok: false, error: res?.error ?? 'Could not open the NDI source.' } }
+
+  // Capture only once a frame has sized the canvas. A track takes its
+  // dimensions from the canvas at the moment captureStream is called and
+  // keeps them: start at a guessed 1920x1080 and a 1280x700 sender arrives
+  // as a small image inside a big frame, which the compositor then scales to
+  // fill — the picture reads as heavily zoomed and cropped on every monitor,
+  // worst of all on the vertical one. NDI also takes a second or two to
+  // connect, so there is nothing to size against immediately.
+  const sized = await new Promise<boolean>(resolve => {
+    const started = Date.now()
+    const tick = () => {
+      if (_ndiCanvases.get(id)?.gotFrame) return resolve(true)
+      if (Date.now() - started > 8000) return resolve(false)
+      setTimeout(tick, 100)
+    }
+    tick()
+  })
+  if (!sized) {
+    _ndiCanvases.delete(id)
+    await ndi.close(id)
+    return { ok: false, error: `No video from "${name}" — the sender may be audio-only or unreachable.` }
+  }
+
+  const stream: MediaStream | null = (canvas as any).captureStream?.(60) ?? null
+  if (!stream) { _ndiCanvases.delete(id); await ndi.close(id); return { ok: false, error: 'This browser cannot capture a canvas.' } }
+  _streams.set(id, stream)
+  return { ok: true }
+}
+
+function detachNdi(id: string): void {
+  if (!_ndiCanvases.has(id)) return
+  _ndiCanvases.delete(id)
+  _streams.delete(id)
+  void (window as any).glorycast?.ndi?.close?.(id)
+}
 
 let _uid = 0
 function uid(prefix: string) { return `${prefix}-${++_uid}` }
@@ -826,10 +914,34 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         }],
       }))
 
+      // NDI is received natively: the main process pulls frames off the wire
+      // and we paint them into a canvas-backed stream. Until this existed the
+      // NDI tab could discover a sender and then do nothing with it, which is
+      // the worst of both worlds — it looked supported and was not.
+      if (protocol === 'ndi') {
+        const senderName = (label?.trim() || url || '').trim()
+        if (senderName) {
+          void attachNdi(id, senderName, url).then(res => {
+            set(s => ({
+              sources: s.sources.map(src => src.id === id
+                ? { ...src, active: res.ok, status: res.ok ? 'live' : 'offline', error: res.error }
+                : src),
+            }))
+          })
+        } else {
+          set(s => ({
+            sources: s.sources.map(src => src.id === id
+              ? { ...src, status: 'offline', error: 'Pick an NDI sender from the discovered list.' }
+              : src),
+          }))
+        }
+        return id
+      }
+
       // When a directly-playable URL is supplied (vMix HTTP/MJPEG output, an
       // MP4/WebM relay, or a gateway HLS endpoint), attach a live <video> and
       // capture its frames into a MediaStream. Protocols that need a native
-      // bridge (raw NDI, SRT) stay as a metadata-only slot until the bridge
+      // bridge (raw SRT) stay as a metadata-only slot until the bridge
       // feeds them a playable URL.
       if (url) {
         const video = document.createElement('video')
@@ -870,6 +982,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       }
       const video = _mediaVideos.get(id)
       if (video) { video.pause(); video.src = ''; _mediaVideos.delete(id) }
+      detachNdi(id)
       set(s => ({
         sources:   s.sources.filter(src => src.id !== id),
         previewId: s.previewId === id ? null : s.previewId,

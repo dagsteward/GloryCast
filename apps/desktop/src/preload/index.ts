@@ -52,6 +52,17 @@ contextBridge.exposeInMainWorld('glorycast', {
     discover: (ms?: number) => ipcRenderer.invoke('ndi:discover', ms),
     /** Whether the NDI runtime needed to RECEIVE a sender is installed. */
     runtime: () => ipcRenderer.invoke('ndi:runtime'),
+    /** Whether frames can actually be pulled, not merely whether a sender exists. */
+    receiveAvailable: () => ipcRenderer.invoke('ndi:receive-available'),
+    open:  (payload: { id: string; name: string; url?: string }) => ipcRenderer.invoke('ndi:open', payload),
+    close: (id: string) => ipcRenderer.invoke('ndi:close', id),
+    stats: (id: string) => ipcRenderer.invoke('ndi:stats', id),
+    /** Raw RGBA frames. Returns an unsubscribe. */
+    onFrame: (cb: (f: { id: string; width: number; height: number; data: Uint8Array }) => void) => {
+      const h = (_e: unknown, f: { id: string; width: number; height: number; data: Uint8Array }) => cb(f)
+      ipcRenderer.on('ndi:frame', h)
+      return () => ipcRenderer.removeListener('ndi:frame', h)
+    },
   },
 
   clips: {

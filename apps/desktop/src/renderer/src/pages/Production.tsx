@@ -965,7 +965,7 @@ function NetworkConnectForm({
   const [url, setUrl] = useState('')
   const [found, setFound] = useState<NdiSender[] | null>(null)
   const [scanning, setScanning] = useState(false)
-  const [runtime, setRuntime] = useState<{ installed: boolean } | null>(null)
+  const [runtime, setRuntime] = useState<{ available: boolean; error?: string | null } | null>(null)
 
   // NDI senders advertise over mDNS, so they can be FOUND without the NDI
   // SDK. Receiving the pictures is what needs the runtime, and that is a
@@ -976,7 +976,10 @@ function NetworkConnectForm({
     if (!api) { setFound([]); return }
     setScanning(true)
     try {
-      const [senders, rt] = await Promise.all([api.discover(2500), api.runtime()])
+      // Ask whether frames can actually be pulled, not merely whether a
+      // runtime sits in the default install path. Plenty of machines have one
+      // only because vMix or OBS bundled it, and those work perfectly well.
+      const [senders, rt] = await Promise.all([api.discover(2500), api.receiveAvailable()])
       setFound(senders)
       setRuntime(rt)
     } catch { setFound([]) } finally { setScanning(false) }
@@ -1028,10 +1031,10 @@ function NetworkConnectForm({
             </button>
           ))}
 
-          {runtime && !runtime.installed && (found?.length ?? 0) > 0 && (
+          {runtime && !runtime.available && (found?.length ?? 0) > 0 && (
             <p className="text-[9px] text-amber-300/80 leading-snug border-t border-white/10 pt-1">
-              Found, but the NDI runtime is not installed on this machine, so the
-              pictures cannot be received yet. Install NDI Tools to receive.
+              {runtime.error ?? 'No NDI runtime on this machine'} — the senders above
+              can be seen but not received. Installing NDI Tools fixes it.
             </p>
           )}
         </div>

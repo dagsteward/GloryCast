@@ -222,11 +222,28 @@ const LT_STYLES: { id: LowerThirdStyle; label: string }[] = [
 export function BiblePage() {
   // Only what is genuinely installed — see BUILT_IN_TRANSLATIONS.
   const translations = useAvailableTranslations()
+
+  // The library is read asynchronously, so NIV may not be in the list on the
+  // first render. If it never arrives — an operator without it installed —
+  // fall back to whatever is actually there rather than leaving the page
+  // pointed at a translation it cannot load.
+  useEffect(() => {
+    if (!translations.length) return
+    if (translations.some(t => t.id === primaryTx)) return
+    const fallback = translations.find(t => t.id === 'NIV')
+      ?? translations.find(t => t.id === 'WEB')
+      ?? translations[0]
+    if (fallback) setPrimaryTx(fallback.id)
+  }, [translations, primaryTx])
   const [testament,          setTestament]          = useState<'OT'|'NT'>('NT')
   const [bookFilter,         setBookFilter]         = useState('')
   const [selectedBook,       setSelectedBook]       = useState<Book>(BOOKS[42])   // John
   const [selectedChapter,    setSelectedChapter]    = useState(3)
-  const [primaryTx,          setPrimaryTx]          = useState('WEB')
+  // NIV is the stated default: it is what most congregations read from, and
+  // what the voice detection should assume until a speaker names another
+  // version out loud. Falls back to WEB only if NIV is not installed, since
+  // WEB is public domain and therefore always present.
+  const [primaryTx,          setPrimaryTx]          = useState('NIV')
   const [secondaryTx,        setSecondaryTx]        = useState<string>('AST')
   const [dualMode,           setDualMode]           = useState(false)
   const [selectedVerse,      setSelectedVerse]      = useState<number|null>(16)
