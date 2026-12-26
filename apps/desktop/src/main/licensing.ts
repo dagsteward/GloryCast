@@ -40,7 +40,7 @@ import { API_BASE_URL } from './config'
  * production key.
  */
 const LICENSE_PUBLIC_KEY = process.env.GLORYCAST_LICENSE_PUBKEY ?? `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAuqY1HRveBX+UHdHrkRW/jKQ4lqBFDVFKtK66og+7ONk=
+MCowBQYDK2VwAyEAxVfFfn4L8bYbLZDPH+Qp6lXVilrDYGdoh2vVs9NVolw=
 -----END PUBLIC KEY-----`
 
 /** Where the licence server lives. Configurable for self-hosting. */
