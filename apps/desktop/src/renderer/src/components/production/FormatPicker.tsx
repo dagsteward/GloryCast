@@ -26,6 +26,10 @@ export function FormatPicker({ compact = false }: { compact?: boolean }) {
   const addCustom = useFormatStore(s => s.addCustom)
   const removeCustom = useFormatStore(s => s.removeCustom)
 
+  // 16:9 is what a programme is unless someone deliberately changed it, so
+  // anything else is worth saying out loud.
+  const wide = Math.abs(format.width / format.height - 16 / 9) < 0.01
+
   const [open, setOpen] = useState(false)
   const [w, setW] = useState('')
   const [h, setH] = useState('')
@@ -61,12 +65,23 @@ export function FormatPicker({ compact = false }: { compact?: boolean }) {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(o => !o)}
-        title={`Output format — ${format.width} × ${format.height}`}
-        className={cn('flex items-center gap-1.5 rounded-lg bg-well hover:bg-white/[0.12] text-white/75 transition-colors',
-          compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-[11.5px]')}
+        title={wide
+          ? `Output format — ${format.width} × ${format.height}`
+          : `Programme is ${format.ratio.replace(/ /g, '')} — ${format.width} × ${format.height}. Every output and recording is this shape.`}
+        className={cn('flex items-center gap-1.5 rounded-lg transition-colors',
+          compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-[11.5px]',
+          // A programme that is not 16:9 is stated, not left to be noticed.
+          // This is how a vertical output went unremarked for a whole
+          // session and read as the app changing it by itself: nothing on
+          // screen said the programme had stopped being widescreen.
+          wide
+            ? 'bg-well hover:bg-white/[0.12] text-white/75'
+            : 'bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25',
+        )}
       >
         <Icon size={compact ? 11 : 12} />
         <span className="font-medium">{format.label}</span>
+        {!wide && <span className="font-mono text-[9.5px] opacity-80">{format.ratio.replace(/ /g, '')}</span>}
         {!compact && (
           <span className="text-white/35 font-mono text-[10px]">
             {format.width}×{format.height}
