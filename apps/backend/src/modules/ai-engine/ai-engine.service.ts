@@ -6,6 +6,13 @@ import { ScriptureDetectorService, DetectedScripture } from './scripture-detecto
 import { PrismaService }             from '../prisma/prisma.service'
 
 export interface SermonSummaryResult {
+  /**
+   * False when no model produced this — the service could not reach Ollama.
+   * Callers must not present an ungenerated result as AI output; the only
+   * fields populated in that case are title and scriptures, and scriptures
+   * come from the local detector rather than a model.
+   */
+  generated:   boolean
   title:       string
   summary:     string
   keyPoints:   string[]
@@ -111,14 +118,22 @@ Respond with this exact JSON structure:
       )
 
       const json = JSON.parse(data.response.trim())
-      return json as SermonSummaryResult
+      return { ...(json as SermonSummaryResult), generated: true }
     } catch (err: any) {
       this.logger.error('Ollama generation failed', err.message)
-      // Return graceful fallback
+
+      // No model answered, so nothing here was generated. The previous
+      // fallback put transcript.slice(0, 300) into `summary`, which presents
+      // a truncated transcript as a summary — a claim the data does not
+      // support. The only honest fields are the title, which is a label
+      // rather than a claim, and the scriptures, which the local detector
+      // genuinely found. Everything a model would have written stays empty,
+      // and `generated` tells the caller why.
       const detected = this.detector.detectAll(transcript)
       return {
+        generated:  false,
         title:      `Sermon${speakerName ? ` by ${speakerName}` : ''}`,
-        summary:    transcript.slice(0, 300) + '...',
+        summary:    '',
         keyPoints:  [],
         scriptures: detected.map(s => s.reference),
         devotional: '',
