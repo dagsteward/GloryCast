@@ -77,6 +77,9 @@ class Channel {
   readonly panner: StereoPannerNode
   readonly delay: DelayNode
 
+  /** A microphone in the operator's own room — the only thing that can howl. */
+  isLocalMic = false
+
   // Explicit ArrayBuffer backing: getFloatTimeDomainData rejects a
   // SharedArrayBuffer-backed view, which is what the bare Float32Array type
   // widens to under current lib.dom typings.
@@ -230,6 +233,9 @@ export class AudioMixer {
   private monitorGain: GainNode
   private _monitoring = false
   private _outputDevice = ''
+  private monitorBus: GainNode
+  private monitorLimiter: DynamicsCompressorNode
+  private _monitorSource: 'programme' | 'safe' = 'safe'
   /** Which source is on programme, for channels that follow video. */
   private programSource: string | null = null
 
@@ -284,7 +290,62 @@ export class AudioMixer {
     // ends up confidently mixing something nobody else hears.
     this.monitorGain = this.context.createGain()
     this.monitorGain.gain.value = 0.8
-    this.masterAnalyser.connect(this.monitorGain)
+
+    // A second, quieter path to the same speakers, carrying everything
+    // except the microphones in this room. That is what makes monitoring on
+    // a laptop possible at all: the howl comes from the room's own mic
+    // hearing the speakers, and nothing else in the mix can cause it. A
+    // caller, a clip, a bed — none of them feed back.
+    this.monitorBus = this.context.createGain()
+    this.monitorLimiter = this.context.createDynamicsCompressor()
+    this.monitorLimiter.threshold.value = -2
+    this.monitorLimiter.knee.value = 0
+    this.monitorLimiter.ratio.value = 20
+    this.monitorLimiter.attack.value = 0.003
+    this.monitorLimiter.release.value = 0.12
+    this.monitorBus.connect(this.monitorLimiter)
+
+    this.applyMonitorSource()
+  }
+
+  /**
+   * Point the monitor at the full programme or at the speaker-safe bus.
+   *
+   * 'safe' is pre-master, so the master fader does not move it — the
+   * monitor has its own level for that. It is also not the exact mix going
+   * out, by design: it is missing this room, which is the entire point.
+   */
+  private applyMonitorSource(): void {
+    try { this.masterAnalyser.disconnect(this.monitorGain) } catch { /* not connected */ }
+    try { this.monitorLimiter.disconnect(this.monitorGain) } catch { /* not connected */ }
+    if (this._monitorSource === 'safe') this.monitorLimiter.connect(this.monitorGain)
+    else this.masterAnalyser.connect(this.monitorGain)
+  }
+
+  setMonitorSource(source: 'programme' | 'safe'): void {
+    if (source === this._monitorSource) return
+    this._monitorSource = source
+    this.applyMonitorSource()
+  }
+
+  get monitorSource(): 'programme' | 'safe' {
+    return this._monitorSource
+  }
+
+  /**
+   * Mark a channel as a microphone in the operator's own room.
+   *
+   * Only these are capable of feeding back, so only these are held off the
+   * safe bus. Called again when a channel changes identity rather than
+   * assumed once, since a source can be replaced under the same id.
+   */
+  setChannelIsLocalMic(id: string, isLocalMic: boolean): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    if (channel.isLocalMic === isLocalMic) return
+    channel.isLocalMic = isLocalMic
+    try { channel.gainNode.disconnect(this.monitorBus) } catch { /* not connected */ }
+    if (!isLocalMic) channel.gainNode.connect(this.monitorBus)
   }
 
   /**
@@ -409,6 +470,10 @@ export class AudioMixer {
       delayMs: 0,
     })
     channel.gainNode.connect(this.master)
+    // On the safe bus until told otherwise. A caller arriving mid-service
+    // should be audible immediately; a mic that joins silently and then
+    // turns out to howl is the worse failure of the two.
+    channel.gainNode.connect(this.monitorBus)
     this.channels.set(id, channel)
 
     // Every existing guest should hear this new channel -- except the guest

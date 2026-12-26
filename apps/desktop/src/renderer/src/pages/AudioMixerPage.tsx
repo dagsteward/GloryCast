@@ -39,6 +39,7 @@ export function AudioMixerPage() {
   const [masterGain, setMasterGain] = useState(1)
   const [monitor, setMonitor] = useState(false)
   const [monitorError, setMonitorError] = useState<string | null>(null)
+  const [monSrc, setMonSrc] = useState<'programme' | 'safe'>('safe')
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([])
   const [outputId, setOutputId] = useState(() => {
     try { return localStorage.getItem('gc-monitor-output') ?? '' } catch { return '' }
@@ -366,8 +367,8 @@ export function AudioMixerPage() {
                       : null)
                   }}
                   title={monitor
-                    ? 'Monitoring the programme on this machine — use headphones'
-                    : 'Hear the programme on this machine. Use headphones: speakers near an open microphone will feed back.'}
+                    ? 'Monitoring on this machine'
+                    : 'Hear the mix on this machine, through speakers or headphones'}
                   className={cn(
                     'w-full mt-1 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1',
                     monitor
@@ -381,9 +382,40 @@ export function AudioMixerPage() {
                 {monitorError && (
                   <p className="text-[8px] leading-tight text-rose-300/90 text-center px-0.5">{monitorError}</p>
                 )}
+
+                {/* Speakers or headphones is a real choice, not a warning to
+                    be ignored. Only a mic in this room can feed back, so
+                    leaving the mics out makes laptop speakers safe — and
+                    hearing a caller on a laptop is the ordinary case, not
+                    the exception. */}
+                <div className="w-full grid grid-cols-2 gap-0.5 mt-0.5">
+                  {(['safe', 'programme'] as const).map(k => (
+                    <button
+                      key={k}
+                      onClick={() => {
+                        const m = getAudioMixer()
+                        m?.setMonitorSource(k)
+                        setMonSrc(m?.monitorSource ?? k)
+                      }}
+                      title={k === 'safe'
+                        ? 'Everything except microphones in this room — safe on laptop speakers'
+                        : 'The exact mix going out, microphones included — headphones only'}
+                      className={cn(
+                        'py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
+                        monSrc === k
+                          ? 'bg-[rgb(var(--accent))]/80 text-white'
+                          : 'bg-black/35 text-white/40 hover:text-white/75',
+                      )}
+                    >
+                      {k === 'safe' ? 'Speakers' : 'Phones'}
+                    </button>
+                  ))}
+                </div>
                 {monitor && !monitorError && (
-                  <p className="text-[8px] leading-tight text-amber-200/70 text-center px-0.5">
-                    Headphones. Speakers near an open mic will howl.
+                  <p className="text-[8px] leading-tight text-center px-0.5 text-white/45">
+                    {monSrc === 'safe'
+                      ? 'Mics left out — speakers will not feed back.'
+                      : 'Full mix including mics. Headphones only.'}
                   </p>
                 )}
 
