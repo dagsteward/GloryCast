@@ -1,7 +1,7 @@
 {
   "name": "@glorycast/desktop",
   "version": "1.0.0",
-  "description": "GloryCast AI Desktop Application",
+  "description": "GloryCast Desktop Application",
   "author": "GloryCast",
   "type": "module",
   "main": "dist/main/index.js",
@@ -67,7 +67,7 @@
   },
   "build": {
     "appId": "ai.glorycast.app",
-    "productName": "GloryCast AI",
+    "productName": "GloryCast",
     "electronVersion": "29.4.6",
     "directories": {
       "output": "release"

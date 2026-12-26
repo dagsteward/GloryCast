@@ -22,7 +22,7 @@ export function MinimalTopNav() {
         <div className="w-[26px] h-[26px] rounded-lg bg-gradient-to-br from-[#a855f7] to-[#7c3aed] flex items-center justify-center">
           <Crown size={14} className="text-white" strokeWidth={2.5} />
         </div>
-        <span className="text-[14.5px] font-bold tracking-tight text-white/90">GloryCast OS</span>
+        <span className="text-[14.5px] font-bold tracking-tight text-white/90">GloryCast</span>
       </div>
 
       <nav className="no-drag flex items-center gap-1 flex-1 min-w-0 overflow-x-auto">

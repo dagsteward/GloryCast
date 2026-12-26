@@ -76,7 +76,7 @@ function parseReference(q: string): { book: string; chapter: number; verse: numb
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Production — full-screen cinematic broadcast control room (GloryCast OS)
+// Production — full-screen cinematic broadcast control room (GloryCast)
 // Wired to the real media engine: live video, working switcher, mixer, timer.
 // ═══════════════════════════════════════════════════════════════════════════
 
