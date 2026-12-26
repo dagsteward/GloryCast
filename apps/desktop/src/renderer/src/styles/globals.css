@@ -83,24 +83,36 @@ body,
    Reserving the gutter stops a panel shifting sideways the moment its
    content grows past the fold. */
 ::-webkit-scrollbar {
-  width: 11px;
-  height: 11px;
+  /* 14px with a 3px inset leaves an 8px thumb. At 11px the thumb was 5px —
+     a target you have to aim at, which is the wrong thing to ask of someone
+     running a live show. The bar still reads as slim; only the grabbable
+     part grew. */
+  width: 14px;
+  height: 14px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+/* A faint channel once the pointer is in the region, so the bar can be seen
+   before it is needed. Without it there is nothing to aim for on a dark
+   panel until the thumb is already under the cursor. */
+*:hover::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.26);
+  min-height: 40px;
   border: 3px solid transparent;
   background-clip: padding-box;
   border-radius: 999px;
   transition: background-color 140ms ease;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.30);
+  background: rgba(255, 255, 255, 0.45);
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:active {
@@ -436,7 +448,11 @@ select optgroup {
 .theme-light .border-white\/\[0\.06\] { border-color: rgba(0,0,0,0.10); }
 .theme-light .border-white\/\[0\.07\] { border-color: rgba(0,0,0,0.11); }
 .theme-light .border-white\/\[0\.08\] { border-color: rgba(0,0,0,0.12); }
+.theme-light .border-white\/\[0\.09\] { border-color: rgba(0,0,0,0.13); }
 .theme-light .border-white\/\[0\.1\]  { border-color: rgba(0,0,0,0.14); }
+.theme-light .border-white\/\[0\.10\] { border-color: rgba(0,0,0,0.14); }
+.theme-light .border-white\/\[0\.12\] { border-color: rgba(0,0,0,0.15); }
+.theme-light .border-white\/\[0\.14\] { border-color: rgba(0,0,0,0.16); }
 .theme-light .border-white\/10 { border-color: rgba(0,0,0,0.12); }
 .theme-light .border-white\/12 { border-color: rgba(0,0,0,0.14); }
 .theme-light .border-white\/15 { border-color: rgba(0,0,0,0.16); }
@@ -453,8 +469,14 @@ select optgroup {
 .theme-light .bg-white\/\[0\.05\]  { background-color: rgba(0,0,0,0.06); }
 .theme-light .bg-white\/\[0\.06\]  { background-color: rgba(0,0,0,0.07); }
 .theme-light .bg-white\/\[0\.07\]  { background-color: rgba(0,0,0,0.08); }
+.theme-light .bg-white\/\[0\.08\]  { background-color: rgba(0,0,0,0.09); }
 .theme-light .bg-white\/\[0\.09\]  { background-color: rgba(0,0,0,0.10); }
+.theme-light .bg-white\/\[0\.11\]  { background-color: rgba(0,0,0,0.12); }
+.theme-light .bg-white\/\[0\.12\]  { background-color: rgba(0,0,0,0.13); }
+.theme-light .bg-white\/\[0\.14\]  { background-color: rgba(0,0,0,0.15); }
+.theme-light .bg-white\/\[0\.15\]  { background-color: rgba(0,0,0,0.16); }
 .theme-light .bg-white\/\[0\.1\]   { background-color: rgba(0,0,0,0.11); }
+.theme-light .bg-white\/\[0\.10\]  { background-color: rgba(0,0,0,0.11); }
 .theme-light .bg-white\/10 { background-color: rgba(0,0,0,0.08); }
 .theme-light .bg-white\/12 { background-color: rgba(0,0,0,0.10); }
 .theme-light .bg-white\/15 { background-color: rgba(0,0,0,0.12); }
