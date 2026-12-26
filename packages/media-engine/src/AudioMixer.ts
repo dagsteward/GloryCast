@@ -79,6 +79,8 @@ class Channel {
 
   /** A microphone in the operator's own room — the only thing that can howl. */
   isLocalMic = false
+  /** One send gain per aux bus, by bus id. */
+  readonly sends = new Map<string, GainNode>()
 
   // Explicit ArrayBuffer backing: getFloatTimeDomainData rejects a
   // SharedArrayBuffer-backed view, which is what the bare Float32Array type
@@ -224,6 +226,41 @@ interface MixMinusBus {
   destination: MediaStreamAudioDestinationNode
 }
 
+/**
+ * An aux bus: a second mix, built from the same channels as the programme
+ * but with its own send level per channel.
+ *
+ * Distinct from a mix-minus return, which is generated per guest and whose
+ * contents are decided for you. An aux is the operator's own mix -- stage
+ * monitors, an overflow room, a separate recording, a translator's feed.
+ */
+export interface AuxBusState {
+  id: string
+  label: string
+  /** Bus fader, 0..2. */
+  gain: number
+  muted: boolean
+  /**
+   * Pre-fader takes the channel before its programme fader, so riding the
+   * programme does not move the aux. That is what a stage monitor needs:
+   * pulling a mic down on air should not take it out of the performer's
+   * wedge. Post-fader follows the programme, which is what a recording or
+   * an overflow room wants.
+   */
+  prefader: boolean
+}
+
+interface AuxBus {
+  state: AuxBusState
+  /** Everything sent to this bus sums here, before its own fader. */
+  input: GainNode
+  gain: GainNode
+  limiter: DynamicsCompressorNode
+  analyser: AnalyserNode
+  buffer: Float32Array<ArrayBuffer>
+  destination: MediaStreamAudioDestinationNode
+}
+
 export class AudioMixer {
   private context: AudioContext
   private master: GainNode
@@ -253,6 +290,15 @@ export class AudioMixer {
    * sample-identical, which they are not once a fader or EQ moves.
    */
   private readonly busses = new Map<string, MixMinusBus>()
+  /**
+   * Operator-defined aux busses, keyed by id. Separate from `busses`, which
+   * are the automatic per-guest returns.
+   */
+  private readonly auxes = new Map<string, AuxBus>()
+  /** Send levels: channel id -> bus id -> 0..2. Kept outside the Channel so
+   *  a channel that comes and goes does not lose its place in a mix. */
+  private readonly sends = new Map<string, Map<string, number>>()
+  private auxSeq = 0
   private readonly masterBuffer: Float32Array<ArrayBuffer>
   private masterPeakHold = 0
   private masterClipped = false
@@ -482,6 +528,10 @@ export class AudioMixer {
       if (guestId !== id) channel.gainNode.connect(bus.gain)
     }
 
+    // A channel added mid-service joins every aux at its stored level, so
+    // a source that drops and comes back returns to the mix it was in.
+    for (const bus of this.auxes.values()) this.wireSend(channel, bus)
+
     this.refreshGains()
     return true
   }
@@ -493,6 +543,174 @@ export class AudioMixer {
     channel.disconnect()
     this.channels.delete(id)
     this.refreshGains()
+  }
+
+  // ── Aux busses ───────────────────────────────────────────────────────────
+
+  /** The tap a bus takes from a channel: before or after the programme fader. */
+  private tapFor(channel: Channel, bus: AuxBus): AudioNode {
+    return bus.state.prefader ? channel.delay : channel.gainNode
+  }
+
+  /** Connect one channel to one bus at its stored send level. */
+  private wireSend(channel: Channel, bus: AuxBus): void {
+    const level = this.sends.get(channel.state.id)?.get(bus.state.id) ?? 0
+    let send = channel.sends.get(bus.state.id)
+    if (!send) {
+      send = this.context.createGain()
+      channel.sends.set(bus.state.id, send)
+      send.connect(bus.input)
+    }
+    // Always connected, at zero when unused: creating the node on first use
+    // would click, and a send is nudged up during a service, not armed.
+    send.gain.setTargetAtTime(level, this.context.currentTime, 0.01)
+    try { this.tapFor(channel, bus).connect(send) } catch { /* already */ }
+  }
+
+  /** Re-tap every channel on a bus, after its pre/post choice changes. */
+  private rewireBus(bus: AuxBus): void {
+    for (const channel of this.channels.values()) {
+      const send = channel.sends.get(bus.state.id)
+      if (send) {
+        try { channel.delay.disconnect(send) } catch { /* not connected */ }
+        try { channel.gainNode.disconnect(send) } catch { /* not connected */ }
+      }
+      this.wireSend(channel, bus)
+    }
+  }
+
+  addAuxBus(label?: string): string {
+    const n = ++this.auxSeq
+    const id = 'aux' + n
+    const input = this.context.createGain()
+    const gain = this.context.createGain()
+    const limiter = this.context.createDynamicsCompressor()
+    const analyser = this.context.createAnalyser()
+    analyser.fftSize = 1024
+    analyser.smoothingTimeConstant = 0.3
+    const destination = this.context.createMediaStreamDestination()
+
+    // Same guard as the master: a bus that leaves the building needs a
+    // ceiling, because nobody downstream can turn it down.
+    limiter.threshold.value = -3
+    limiter.knee.value = 0
+    limiter.ratio.value = 20
+    limiter.attack.value = 0.003
+    limiter.release.value = 0.25
+
+    input.connect(gain)
+    gain.connect(limiter)
+    limiter.connect(analyser)
+    analyser.connect(destination)
+
+    const bus: AuxBus = {
+      state: { id, label: label ?? ('AUX ' + n), gain: 1, muted: false, prefader: false },
+      input, gain, limiter, analyser,
+      buffer: new Float32Array(analyser.fftSize),
+      destination,
+    }
+    this.auxes.set(id, bus)
+    for (const channel of this.channels.values()) this.wireSend(channel, bus)
+    return id
+  }
+
+  removeAuxBus(id: string): void {
+    const bus = this.auxes.get(id)
+    if (!bus) return
+    for (const channel of this.channels.values()) {
+      const send = channel.sends.get(id)
+      if (!send) continue
+      try { send.disconnect() } catch { /* already */ }
+      try { channel.delay.disconnect(send) } catch { /* not connected */ }
+      try { channel.gainNode.disconnect(send) } catch { /* not connected */ }
+      channel.sends.delete(id)
+    }
+    try { bus.input.disconnect() } catch { /* already */ }
+    try { bus.gain.disconnect() } catch { /* already */ }
+    try { bus.limiter.disconnect() } catch { /* already */ }
+    try { bus.analyser.disconnect() } catch { /* already */ }
+    this.auxes.delete(id)
+    // The send levels stay: deleting a bus by accident mid-service should
+    // not also throw away the mix that was built on it.
+  }
+
+  getAuxBuses(): AuxBusState[] {
+    return [...this.auxes.values()].map(b => ({ ...b.state }))
+  }
+
+  /** 0..2, where 0 is off. */
+  getSend(channelId: string, busId: string): number {
+    return this.sends.get(channelId)?.get(busId) ?? 0
+  }
+
+  setSend(channelId: string, busId: string, level: number): void {
+    const v = Math.max(0, Math.min(2, level))
+    let row = this.sends.get(channelId)
+    if (!row) { row = new Map(); this.sends.set(channelId, row) }
+    row.set(busId, v)
+    const channel = this.channels.get(channelId)
+    const bus = this.auxes.get(busId)
+    if (!channel || !bus) return
+    const send = channel.sends.get(busId)
+    if (send) send.gain.setTargetAtTime(v, this.context.currentTime, 0.01)
+    else this.wireSend(channel, bus)
+  }
+
+  setAuxGain(id: string, gain: number): void {
+    const bus = this.auxes.get(id)
+    if (!bus) return
+    bus.state.gain = Math.max(0, Math.min(2, gain))
+    this.applyAuxGain(bus)
+  }
+
+  setAuxMuted(id: string, muted: boolean): void {
+    const bus = this.auxes.get(id)
+    if (!bus) return
+    bus.state.muted = muted
+    this.applyAuxGain(bus)
+  }
+
+  setAuxPrefader(id: string, prefader: boolean): void {
+    const bus = this.auxes.get(id)
+    if (!bus || bus.state.prefader === prefader) return
+    bus.state.prefader = prefader
+    this.rewireBus(bus)
+  }
+
+  renameAuxBus(id: string, label: string): void {
+    const bus = this.auxes.get(id)
+    if (bus) bus.state.label = label
+  }
+
+  private applyAuxGain(bus: AuxBus): void {
+    bus.gain.gain.setTargetAtTime(
+      bus.state.muted ? 0 : bus.state.gain, this.context.currentTime, 0.015)
+  }
+
+  /** The bus as a stream, for an encoder, a recorder or a device out. */
+  auxStream(id: string): MediaStream | null {
+    return this.auxes.get(id)?.destination.stream ?? null
+  }
+
+  /**
+   * The bus as a single track, for the encoder or a recording.
+   *
+   * A stream can carry a different mix from the room: a broadcast with the
+   * house PA left out, or a clean feed with no talkback on it.
+   */
+  auxTrack(id: string): MediaStreamTrack | null {
+    return this.auxes.get(id)?.destination.stream.getAudioTracks()[0] ?? null
+  }
+
+  /** dBFS for a bus, floored at -60, so it can be metered like a channel. */
+  readAuxLevel(id: string): number {
+    const bus = this.auxes.get(id)
+    if (!bus) return -60
+    bus.analyser.getFloatTimeDomainData(bus.buffer)
+    let sum = 0
+    for (let i = 0; i < bus.buffer.length; i++) sum += bus.buffer[i] * bus.buffer[i]
+    const rms = Math.sqrt(sum / bus.buffer.length)
+    return rms <= 0.001 ? -60 : Math.max(-60, 20 * Math.log10(rms))
   }
 
   // ── Mix-minus return busses ───────────────────────────────────────────────

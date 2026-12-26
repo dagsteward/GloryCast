@@ -46,6 +46,7 @@ import { FramingPicker } from '../components/production/FramingPicker'
  */
 const MONITOR_MAX_H = '42vh'
 import { Knob } from '../components/audio/Knob'
+import { Fader } from '../components/audio/Fader'
 import { Meter } from '../components/audio/Meter'
 
 // Canonical 66-book names for reference lookup (matches bundled Bible keys).
@@ -1510,16 +1511,18 @@ function AudioMixer() {
 
   return (
     <Panel title="Audio Mixer" className="h-[230px]">
-      {strips.length === 0 ? (
-        <div className="h-full flex flex-col items-center justify-center gap-2 text-white/40 px-4 text-center">
-          <Mic size={22} className="opacity-50" />
-          <p className="text-[11px]">No audio inputs yet</p>
-          <p className="text-[10px] text-white/30 leading-relaxed">
-            Add Source &rarr; Microphone to bring a mic or desk feed into the mix.
-          </p>
-        </div>
-      ) : (
       <div className="flex gap-1.5 p-3 h-full overflow-x-auto">
+        {/* Empty slots, as on the Audio Mixer page: the desk keeps its shape
+            from launch instead of being replaced by a card, so the master is
+            always reachable and the panel never changes layout mid-service. */}
+        {strips.length === 0 && Array.from({ length: 6 }, (_, i) => (
+          <div key={'slot' + i}
+            aria-hidden
+            className="shrink-0 w-[58px] rounded-lg border border-dashed border-white/[0.07] bg-white/[0.012] flex flex-col items-center justify-center gap-1">
+            <Mic size={13} className="text-white/[0.09]" />
+            <span className="text-[7px] uppercase tracking-wider text-white/[0.16]">Empty</span>
+          </div>
+        ))}
         {[...strips, null].map((ch, i) => {
           const isMaster = ch === null
           const id = ch?.id ?? '__master'
@@ -1550,17 +1553,25 @@ function AudioMixer() {
               />
             )}
 
+            {/* Rules off the switching from the level, as on the desk. */}
+            <div className="w-full h-px bg-amber-500/30 mt-0.5" />
+
             <div className="flex items-end gap-1 h-[78px] mt-1">
-              <input
-                type="range" min={0} max={2} step={0.01} value={gain}
-                onChange={e => {
+              {/* The same fader as the Audio Mixer page, so a hand trained on
+                  one works on the other — a range input moved in a straight
+                  line while the desk's throw is in dB, which meant the two
+                  panels disagreed about where unity was. The printed scale is
+                  off at this height: the numbers would collide. */}
+              <Fader
+                gain={gain}
+                height={78}
+                scale={false}
+                tone={isMaster ? 'red' : 'grey'}
+                onChange={v => {
                   ensureRunning()
-                  const v = +e.target.value
                   if (isMaster) { mixer?.setMasterGain(v); setMaster(v) }
                   else { mixer?.setGain(ch!.id, v); sync() }
                 }}
-                className="gc-fader"
-                style={{ writingMode: 'vertical-lr', direction: 'rtl', width: '14px', height: '78px', accentColor: isMaster ? '#a855f7' : '#10b981' } as React.CSSProperties}
               />
               {/* Real signal level, not the fader position — the old meter
                   mirrored the slider, so it moved whether or not audio flowed. */}
@@ -1586,7 +1597,6 @@ function AudioMixer() {
           </div>
         )})}
       </div>
-      )}
     </Panel>
   )
 }

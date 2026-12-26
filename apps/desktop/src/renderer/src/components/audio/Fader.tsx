@@ -36,12 +36,17 @@ function fractionToDb(f: number): number {
 }
 
 export function Fader({
-  gain, onChange, disabled, height = 190,
+  gain, onChange, disabled, height = 190, tone = 'grey', scale = true,
 }: {
   gain: number
   onChange: (gain: number) => void
   disabled?: boolean
   height?: number
+  /** Desks colour the master cap so the hand finds it without looking. */
+  tone?: 'grey' | 'red'
+  /** Off in a short throw, where the printed numbers would collide and be
+   *  unreadable anyway. The travel and the cap are unchanged. */
+  scale?: boolean
 }) {
   const track = useRef<HTMLDivElement>(null)
   const db = gainToDb(gain)
@@ -62,6 +67,7 @@ export function Fader({
   return (
     <div className="flex gap-1 select-none" style={{ height }}>
       {/* Printed scale. */}
+      {scale && (
       <div className="relative w-5 shrink-0">
         {MARKS.map(m => (
           <div
@@ -77,6 +83,7 @@ export function Fader({
           </div>
         ))}
       </div>
+      )}
 
       {/* Throw. */}
       <div
@@ -103,7 +110,9 @@ export function Fader({
           className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 w-[26px] h-[17px] rounded-[3px] pointer-events-none"
           style={{
             top: `${frac * 100}%`,
-            background: 'linear-gradient(180deg,#f2f4f7 0%,#c6cbd4 42%,#8d939e 52%,#d8dce2 62%,#9aa0aa 100%)',
+            background: tone === 'red'
+              ? 'linear-gradient(180deg,#f0868a 0%,#c8363f 42%,#8e1f27 52%,#dc4b55 62%,#a52831 100%)'
+              : 'linear-gradient(180deg,#f2f4f7 0%,#c6cbd4 42%,#8d939e 52%,#d8dce2 62%,#9aa0aa 100%)',
             boxShadow: '0 1px 3px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.35)',
           }}
         >

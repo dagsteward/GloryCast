@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAudioRoutingStore } from '../stores/audioRoutingStore'
 import { Mic, RotateCcw, Volume2, VolumeX, Headphones, AlertTriangle } from 'lucide-react'
 import { getAudioMixer } from '../hooks/useAudioMixer'
+import type { AuxBusState } from '@glorycast/media-engine'
 import { useMediaEngine, getStream } from '../hooks/useMediaEngine'
 import { cn } from '../lib/utils'
 import { Knob } from '../components/audio/Knob'
@@ -31,6 +33,40 @@ interface Strip {
 const dbLabel = (gain: number) =>
   gain <= 0.001 ? '-∞' : `${(20 * Math.log10(gain)).toFixed(1)}`
 
+/**
+ * One hidden player per bus, holding the bus's own stream.
+ *
+ * A bus that cannot leave the machine is only a meter. Routing it to a
+ * device is what makes it a stage wedge, an overflow room or a translator's
+ * feed — and setSinkId on the element is what chooses which socket it
+ * leaves by. Module level, not state: these must survive a re-render, and
+ * attaching a stream to a fresh element each time would gap the audio.
+ */
+const busPlayers = new Map<string, HTMLAudioElement>()
+
+function routeBusToDevice(id: string, stream: MediaStream | null, deviceId: string): void {
+  let el = busPlayers.get(id)
+  if (!el) {
+    el = new Audio()
+    el.autoplay = true
+    busPlayers.set(id, el)
+  }
+  if (el.srcObject !== stream) el.srcObject = stream
+  // Chromium will not start a stream element without a gesture; every caller
+  // here is inside a click, so this resolves.
+  void el.play().catch(() => { /* no gesture yet */ })
+  const withSink = el as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+  if (typeof withSink.setSinkId === 'function') void withSink.setSinkId(deviceId).catch(() => {})
+}
+
+function stopBusRoute(id: string): void {
+  const el = busPlayers.get(id)
+  if (!el) return
+  el.pause()
+  el.srcObject = null
+  busPlayers.delete(id)
+}
+
 export function AudioMixerPage() {
   const sources = useMediaEngine(s => s.sources)
   const programId = useMediaEngine(s => s.programId)
@@ -59,8 +95,22 @@ export function AudioMixerPage() {
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', read)
   }, [])
 
+  const [buses, setBuses] = useState<AuxBusState[]>([])
+  const [showBuses, setShowBuses] = useState(false)
+  /** Which output device each bus is being sent to. '' means nowhere. */
+  const { streamBusId, recordBusId, setStreamBus, setRecordBus } = useAudioRoutingStore()
+  const [busOut, setBusOut] = useState<Record<string, string>>({})
+  const syncBuses = () => setBuses(getAudioMixer()?.getAuxBuses() ?? [])
+  const [levels, setLevels] = useState<Record<string, number>>({})
+  const [running, setRunning] = useState(false)
+  const rafRef = useRef(0)
+
   // Re-apply the saved choice once the desk exists, or the first monitor of
   // a session plays out of whatever Windows last decided.
+  //
+  // Must sit below 'running'. A dependency array is render-time code, so
+  // naming a const declared further down throws before the page can paint
+  // — which is what took this whole screen out, boundary message and all.
   useEffect(() => {
     if (!outputId) return
     void getAudioMixer()?.setOutputDevice(outputId)
@@ -71,9 +121,6 @@ export function AudioMixerPage() {
     try { localStorage.setItem('gc-monitor-output', id) } catch { /* not worth failing over */ }
     void getAudioMixer()?.setOutputDevice(id)
   }
-  const [levels, setLevels] = useState<Record<string, number>>({})
-  const [running, setRunning] = useState(false)
-  const rafRef = useRef(0)
 
   // Register every source that carries audio, then mirror the engine's state.
   useEffect(() => {
@@ -90,6 +137,10 @@ export function AudioMixerPage() {
     setRunning(mixer.running)
   }, [sources])
 
+  // The desk is rebuilt when the context restarts, so the bus list has to be
+  // re-read rather than held from first render.
+  useEffect(() => { syncBuses() }, [running, sources])
+
   // Meter poll. rAF rather than an interval so it pauses when the page is not
   // visible instead of burning cycles behind another view.
   useEffect(() => {
@@ -103,6 +154,9 @@ export function AudioMixerPage() {
         // what made every meter read empty.
         for (const [id, l] of Object.entries(mixer.readLevels())) next[id] = l.peak
         next.__master = mixer.readMasterLevels().peak
+        // Busses meter from their own analyser, after the bus fader, so the
+        // number is what leaves the bus rather than what was sent to it.
+        for (const b of mixer.getAuxBuses()) next['aux:' + b.id] = mixer.readAuxLevel(b.id)
         setLevels(next)
       }
       rafRef.current = requestAnimationFrame(tick)
@@ -144,6 +198,107 @@ export function AudioMixerPage() {
     update(id, { pan: 0, eq: { low: 0, mid: 0, high: 0 } })
   }
 
+  // Monitoring, the output device and the speakers/headphones choice belong
+  // to the desk, not to any one channel. They were nested in the master
+  // strip, which only renders once a source exists — so an operator could
+  // not choose where the monitor plays until something was already on air,
+  // which is exactly when you do not want to be hunting for it. Held as
+  // JSX rather than a nested component so it keeps this closure and does
+  // not remount on every render.
+  const monitorControls = (
+    <>
+            {/* Monitoring. Until this exists the operator hears nothing
+                at all — not the programme, and not a remote caller, who
+                is only ever a channel on this desk. */}
+            <button
+              onClick={() => {
+                ensureRunning()
+                // Read the desk at click time, not the one captured when
+                // this rendered. On the first render after a reload it
+                // does not exist yet, and the optimistic label would have
+                // said Monitoring while nothing had been connected —
+                // indistinguishable, from the operator's chair, from
+                // monitoring that is simply silent.
+                const m = getAudioMixer()
+                if (!m) { setMonitorError('The audio desk has not started — move a fader first'); return }
+                m.setMonitor(!m.monitoring)
+                setMonitor(m.monitoring)
+                setMonitorError(m.monitoring && !m.running
+                  ? 'Monitoring is on but the desk is not running yet'
+                  : null)
+              }}
+              title={monitor
+                ? 'Monitoring on this machine'
+                : 'Hear the mix on this machine, through speakers or headphones'}
+              className={cn(
+                'w-full mt-1 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1',
+                monitor
+                  ? 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
+                  : 'bg-black/40 border border-white/10 text-white/45 hover:text-white/80 hover:border-white/25',
+              )}
+            >
+              <Headphones size={9} />
+              {monitor ? 'Monitoring' : 'Monitor'}
+            </button>
+            {monitorError && (
+              <p className="text-[8px] leading-tight text-rose-300/90 text-center px-0.5">{monitorError}</p>
+            )}
+
+            {/* Speakers or headphones is a real choice, not a warning to
+                be ignored. Only a mic in this room can feed back, so
+                leaving the mics out makes laptop speakers safe — and
+                hearing a caller on a laptop is the ordinary case, not
+                the exception. */}
+            <div className="w-full grid grid-cols-2 gap-0.5 mt-0.5">
+              {(['safe', 'programme'] as const).map(k => (
+                <button
+                  key={k}
+                  onClick={() => {
+                    const m = getAudioMixer()
+                    m?.setMonitorSource(k)
+                    setMonSrc(m?.monitorSource ?? k)
+                  }}
+                  title={k === 'safe'
+                    ? 'Everything except microphones in this room — safe on laptop speakers'
+                    : 'The exact mix going out, microphones included — headphones only'}
+                  className={cn(
+                    'py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
+                    monSrc === k
+                      ? 'bg-[rgb(var(--accent))]/80 text-white'
+                      : 'bg-black/35 text-white/40 hover:text-white/75',
+                  )}
+                >
+                  {k === 'safe' ? 'Speakers' : 'Phones'}
+                </button>
+              ))}
+            </div>
+            {monitor && !monitorError && (
+              <p className="text-[8px] leading-tight text-center px-0.5 text-white/45">
+                {monSrc === 'safe'
+                  ? 'Mics left out — speakers will not feed back.'
+                  : 'Full mix including mics. Headphones only.'}
+              </p>
+            )}
+
+            {/* Which output the monitor uses. Named devices only appear
+                once the browser has been granted a microphone, so the
+                list can legitimately read 'Default' alone. */}
+            <select
+              value={outputId}
+              onChange={e => chooseOutput(e.target.value)}
+              title="Where the monitor plays. Does not affect what is broadcast."
+              className="w-full mt-0.5 h-[20px] rounded bg-black/40 border border-white/10 text-[8.5px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
+            >
+              <option value="">System default</option>
+              {outputs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label || 'Output ' + d.deviceId.slice(0, 6)}
+                </option>
+              ))}
+            </select>
+    </>
+  )
+
   return (
     <div className="w-full h-full overflow-y-auto p-6 text-white/90">
       <div className="max-w-6xl mx-auto space-y-5">
@@ -156,6 +311,17 @@ export function AudioMixerPage() {
               encoder. Changes are live — this is the real audio graph, not a preview.
             </p>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => { ensureRunning(); setShowBuses(o => !o); syncBuses() }}
+              title="Aux sends and bus outputs — a second mix built from the same channels"
+              className={cn('px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors border',
+                showBuses
+                  ? 'bg-[rgb(var(--accent))]/85 border-transparent text-white'
+                  : 'bg-white/[0.05] border-white/10 text-white/55 hover:text-white/85')}
+            >Buses</button>
+          </div>
+
           {!running && (
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 shrink-0">
               <AlertTriangle size={13} className="text-amber-400" />
@@ -166,16 +332,7 @@ export function AudioMixerPage() {
           )}
         </div>
 
-        {strips.length === 0 ? (
-          <div className="rounded-xl bg-chrome border border-white/[0.06] p-10 text-center">
-            <Mic size={26} className="mx-auto mb-3 text-white/20" />
-            <p className="text-[13px] text-white/45">No audio sources yet.</p>
-            <p className="text-[12px] text-white/30 mt-1">
-              Add a camera or microphone on the Production page and its channel appears here.
-            </p>
-          </div>
-        ) : (
-          <>
+        <>
           {/* FX drawer. EQ, pan and solo moved off the strip to keep it
               readable at a glance, but they stay one click away and the
               strip's FX button lights when any of them is doing something. */}
@@ -230,7 +387,224 @@ export function AudioMixerPage() {
             )
           })()}
 
+          {/* Aux sends and bus outputs.
+              A bus is a second mix off the same channels. Pre-fader is what
+              a stage monitor needs — pulling a mic down on air must not take
+              it out of the performer's wedge. Post-fader follows the
+              programme, which is what an overflow room or a separate
+              recording wants. */}
+          {showBuses && (
+            <div className="rounded-xl bg-chrome border border-white/[0.09] p-3 space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/55">
+                  Aux buses
+                </span>
+                <span className="text-[10px] text-white/30">
+                  A second mix off the same channels — monitors, an overflow room, a separate recording
+                </span>
+                <button
+                  onClick={() => { ensureRunning(); getAudioMixer()?.addAuxBus(); syncBuses() }}
+                  className="ml-auto px-2.5 py-1 rounded-md bg-white/[0.07] hover:bg-white/[0.13] text-[10px] font-semibold text-white/75"
+                >+ Add bus</button>
+              </div>
+
+              {buses.length === 0 ? (
+                <p className="text-[11px] text-white/35 py-3 text-center">
+                  No buses yet. Add one, then set how much of each channel it takes.
+                </p>
+              ) : (
+                <>
+                  {/* Bus masters. */}
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {buses.map(b => (
+                      <div key={b.id}
+                        className="shrink-0 w-[104px] rounded-lg bg-well border border-white/[0.08] p-2 flex flex-col items-center gap-1">
+                        <input
+                          value={b.label}
+                          onChange={e => { getAudioMixer()?.renameAuxBus(b.id, e.target.value); syncBuses() }}
+                          title="Name this bus for what it feeds"
+                          className="w-full bg-transparent text-[10px] font-semibold text-white/85 text-center outline-none focus:bg-black/30 rounded"
+                        />
+                        <button
+                          onClick={() => { ensureRunning(); getAudioMixer()?.setAuxPrefader(b.id, !b.prefader); syncBuses() }}
+                          title={b.prefader
+                            ? 'Pre-fader — the programme fader does not move this bus'
+                            : 'Post-fader — this bus follows the programme fader'}
+                          className={cn('w-full py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
+                            b.prefader
+                              ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                              : 'bg-black/35 text-white/45 border border-white/10')}
+                        >{b.prefader ? 'Pre' : 'Post'}</button>
+
+                        <div className="w-full h-px bg-amber-500/30 my-0.5" />
+
+                        <div className="flex items-start gap-1">
+                          <Fader
+                            gain={b.gain}
+                            height={104}
+                            scale={false}
+                            onChange={v => { ensureRunning(); getAudioMixer()?.setAuxGain(b.id, v); syncBuses() }}
+                          />
+                          <Meter db={levels['aux:' + b.id] ?? -60} height={104} width={7} />
+                        </div>
+
+                        <span className="text-[10px] font-mono tabular-nums text-white/70">
+                          {dbLabel(b.gain)}
+                        </span>
+
+                        {/* Where this bus physically goes. The programme is
+                            untouched by this: a bus is a separate mix, so
+                            sending one to a wedge cannot alter what the
+                            audience hears. */}
+                        <select
+                          value={busOut[b.id] ?? ''}
+                          onChange={e => {
+                            ensureRunning()
+                            const device = e.target.value
+                            setBusOut(o => ({ ...o, [b.id]: device }))
+                            if (!device) stopBusRoute(b.id)
+                            else routeBusToDevice(b.id, getAudioMixer()?.auxStream(b.id) ?? null, device)
+                          }}
+                          title="Send this bus to an output — a wedge, an overflow room, an interface"
+                          className="w-full h-[19px] rounded bg-black/40 border border-white/10 text-[8px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
+                        >
+                          <option value="">Not routed</option>
+                          {outputs.filter(d => d.deviceId).map(d => (
+                            <option key={d.deviceId} value={d.deviceId}>
+                              {d.label || 'Output ' + d.deviceId.slice(0, 6)}
+                            </option>
+                          ))}
+                        </select>
+
+                        {/* Feed this bus to the broadcast or the archive
+                            instead of the master. Separate choices: wanting a
+                            clean recording is not wanting a clean stream. */}
+                        <div className="flex w-full gap-1">
+                          <button
+                            onClick={() => setStreamBus(streamBusId === b.id ? null : b.id)}
+                            title={streamBusId === b.id
+                              ? 'The stream carries this bus. Click to go back to the master.'
+                              : 'Send this bus to the stream instead of the master'}
+                            className={cn('flex-1 py-1 rounded text-[8px] font-bold transition-colors',
+                              streamBusId === b.id
+                                ? 'bg-rose-500/80 text-white'
+                                : 'bg-white/[0.05] text-white/35 hover:text-white/65')}
+                          >
+                            STREAM
+                          </button>
+                          <button
+                            onClick={() => setRecordBus(recordBusId === b.id ? null : b.id)}
+                            title={recordBusId === b.id
+                              ? 'The recording carries this bus. Click to go back to the master.'
+                              : 'Send this bus to the recording instead of the master'}
+                            className={cn('flex-1 py-1 rounded text-[8px] font-bold transition-colors',
+                              recordBusId === b.id
+                                ? 'bg-amber-500/80 text-black'
+                                : 'bg-white/[0.05] text-white/35 hover:text-white/65')}
+                          >
+                            REC
+                          </button>
+                        </div>
+
+                        <div className="flex w-full gap-1">
+                          <button
+                            onClick={() => { ensureRunning(); getAudioMixer()?.setAuxMuted(b.id, !b.muted); syncBuses() }}
+                            className={cn('flex-1 py-1 rounded text-[8px] font-bold transition-colors',
+                              b.muted ? 'bg-red-600/80 text-white' : 'bg-emerald-500/15 text-emerald-300')}
+                          >{b.muted ? 'MUTED' : 'ON'}</button>
+                          <button
+                            onClick={() => {
+                              stopBusRoute(b.id)
+                              setBusOut(o => { const n = { ...o }; delete n[b.id]; return n })
+                              getAudioMixer()?.removeAuxBus(b.id)
+                              syncBuses()
+                            }}
+                            title="Remove this bus. Send levels are kept, in case this was a slip."
+                            className="px-1.5 py-1 rounded text-[8px] font-bold bg-white/[0.06] text-white/40 hover:text-rose-300"
+                          >×</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Sends. One row per channel, one knob per bus. */}
+                  {strips.length === 0 ? (
+                    <p className="text-[10.5px] text-white/30 pt-1">
+                      Sends appear here once a channel exists.
+                    </p>
+                  ) : (
+                    <div className="rounded-lg bg-well border border-white/[0.07] overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-white/[0.07]">
+                            <th className="px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-wider text-white/40">
+                              Channel
+                            </th>
+                            {buses.map(b => (
+                              <th key={b.id} className="px-2 py-1.5 text-[9px] font-bold uppercase tracking-wider text-white/40 text-center">
+                                {b.label}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {strips.map(strip => (
+                            <tr key={strip.id} className="border-b border-white/[0.04] last:border-0">
+                              <td className="px-2.5 py-1.5 text-[10.5px] text-white/75 truncate max-w-[150px]">
+                                {strip.label}
+                              </td>
+                              {buses.map(b => (
+                                <td key={b.id} className="px-2 py-1.5 text-center">
+                                  <Knob
+                                    value={mixer?.getSend(strip.id, b.id) ?? 0}
+                                    min={0} max={2} defaultValue={0}
+                                    size={30} color="#38bdf8"
+                                    display={(mixer?.getSend(strip.id, b.id) ?? 0) < 0.001
+                                      ? 'off' : dbLabel(mixer?.getSend(strip.id, b.id) ?? 0)}
+                                    onChange={v => {
+                                      ensureRunning()
+                                      getAudioMixer()?.setSend(strip.id, b.id, v)
+                                      update(strip.id, {})
+                                    }}
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* The rack sits in a panel with rails, the way a hardware desk
+              does. It is not decoration: it bounds the channels against the
+              page so a long rack still reads as one instrument, and it gives
+              the section its name the way the metalwork would. */}
+          <div
+            className="rounded-xl border border-white/[0.07] border-x-[3px] border-x-[#b9ad92]/25 p-3 pb-2"
+            style={{ background: 'linear-gradient(180deg,rgba(14,14,18,.92),rgba(22,22,28,.92))' }}
+          >
           <div className="flex gap-2 overflow-x-auto pb-2">
+            {/* A desk with no inputs is still a desk. Empty slots keep the
+                geometry and the master in place from the moment GloryCast
+                opens, instead of a placeholder card that has to be replaced
+                by a different layout the moment a source arrives. They are
+                plainly inert — no knob, no fader, nothing to click — so the
+                rack is never mistaken for channels that are not responding. */}
+            {strips.length === 0 && Array.from({ length: 8 }, (_, i) => (
+              <div key={'slot' + i}
+                aria-hidden
+                className="shrink-0 w-[118px] rounded-lg bg-chrome/40 border border-dashed border-white/[0.07] flex flex-col items-center justify-center py-6 select-none">
+                <Mic size={18} className="text-white/[0.09]" />
+                <span className="mt-2 text-[9px] uppercase tracking-wider text-white/[0.18]">
+                  Empty
+                </span>
+              </div>
+            ))}
             {strips.map(strip => (
               <div key={strip.id}
                 className="shrink-0 w-[118px] rounded-lg bg-chrome border border-white/[0.09] flex flex-col">
@@ -258,6 +632,10 @@ export function AudioMixerPage() {
                     </span>
                     <span className="text-[7.5px] text-white/35">ms</span>
                   </div>
+
+                  {/* Hardware desks rule off the switching from the
+                      faders, so the eye drops straight to the level. */}
+                  <div className="w-full h-px bg-amber-500/35 mt-0.5" />
 
                   {/* Fader on a printed scale, with the meter beside it —
                       the pair an operator actually reads. */}
@@ -331,6 +709,7 @@ export function AudioMixerPage() {
 
                 <div className="flex items-start gap-1 pt-1">
                   <Fader
+                    tone="red"
                     gain={masterGain}
                     onChange={g => { ensureRunning(); mixer?.setMasterGain(g); setMasterGain(g) }}
                     height={186}
@@ -346,95 +725,7 @@ export function AudioMixerPage() {
                   </span>
                 </div>
 
-                {/* Monitoring. Until this exists the operator hears nothing
-                    at all — not the programme, and not a remote caller, who
-                    is only ever a channel on this desk. */}
-                <button
-                  onClick={() => {
-                    ensureRunning()
-                    // Read the desk at click time, not the one captured when
-                    // this rendered. On the first render after a reload it
-                    // does not exist yet, and the optimistic label would have
-                    // said Monitoring while nothing had been connected —
-                    // indistinguishable, from the operator's chair, from
-                    // monitoring that is simply silent.
-                    const m = getAudioMixer()
-                    if (!m) { setMonitorError('The audio desk has not started — move a fader first'); return }
-                    m.setMonitor(!m.monitoring)
-                    setMonitor(m.monitoring)
-                    setMonitorError(m.monitoring && !m.running
-                      ? 'Monitoring is on but the desk is not running yet'
-                      : null)
-                  }}
-                  title={monitor
-                    ? 'Monitoring on this machine'
-                    : 'Hear the mix on this machine, through speakers or headphones'}
-                  className={cn(
-                    'w-full mt-1 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1',
-                    monitor
-                      ? 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
-                      : 'bg-black/40 border border-white/10 text-white/45 hover:text-white/80 hover:border-white/25',
-                  )}
-                >
-                  <Headphones size={9} />
-                  {monitor ? 'Monitoring' : 'Monitor'}
-                </button>
-                {monitorError && (
-                  <p className="text-[8px] leading-tight text-rose-300/90 text-center px-0.5">{monitorError}</p>
-                )}
-
-                {/* Speakers or headphones is a real choice, not a warning to
-                    be ignored. Only a mic in this room can feed back, so
-                    leaving the mics out makes laptop speakers safe — and
-                    hearing a caller on a laptop is the ordinary case, not
-                    the exception. */}
-                <div className="w-full grid grid-cols-2 gap-0.5 mt-0.5">
-                  {(['safe', 'programme'] as const).map(k => (
-                    <button
-                      key={k}
-                      onClick={() => {
-                        const m = getAudioMixer()
-                        m?.setMonitorSource(k)
-                        setMonSrc(m?.monitorSource ?? k)
-                      }}
-                      title={k === 'safe'
-                        ? 'Everything except microphones in this room — safe on laptop speakers'
-                        : 'The exact mix going out, microphones included — headphones only'}
-                      className={cn(
-                        'py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
-                        monSrc === k
-                          ? 'bg-[rgb(var(--accent))]/80 text-white'
-                          : 'bg-black/35 text-white/40 hover:text-white/75',
-                      )}
-                    >
-                      {k === 'safe' ? 'Speakers' : 'Phones'}
-                    </button>
-                  ))}
-                </div>
-                {monitor && !monitorError && (
-                  <p className="text-[8px] leading-tight text-center px-0.5 text-white/45">
-                    {monSrc === 'safe'
-                      ? 'Mics left out — speakers will not feed back.'
-                      : 'Full mix including mics. Headphones only.'}
-                  </p>
-                )}
-
-                {/* Which output the monitor uses. Named devices only appear
-                    once the browser has been granted a microphone, so the
-                    list can legitimately read 'Default' alone. */}
-                <select
-                  value={outputId}
-                  onChange={e => chooseOutput(e.target.value)}
-                  title="Where the monitor plays. Does not affect what is broadcast."
-                  className="w-full mt-0.5 h-[20px] rounded bg-black/40 border border-white/10 text-[8.5px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
-                >
-                  <option value="">System default</option>
-                  {outputs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || 'Output ' + d.deviceId.slice(0, 6)}
-                    </option>
-                  ))}
-                </select>
+                {monitorControls}
               </div>
 
               <div className="border-t border-purple-500/20 mt-auto">
@@ -444,8 +735,18 @@ export function AudioMixerPage() {
               </div>
             </div>
           </div>
+          <div className="flex items-center gap-3 pt-1.5 mt-1 border-t border-white/[0.05]">
+            <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-white/30">
+              Audio Mixer
+            </span>
+            <span className="text-[9px] text-white/20">
+              {strips.length === 0
+                ? 'No inputs yet — channels appear here as sources are added'
+                : strips.length + (strips.length === 1 ? ' channel' : ' channels') + ' → master → encoder'}
+            </span>
+          </div>
+          </div>
           </>
-        )}
       </div>
     </div>
   )
