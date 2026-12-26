@@ -59,8 +59,16 @@ export function AudioMixerPage() {
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', read)
   }, [])
 
+  const [levels, setLevels] = useState<Record<string, number>>({})
+  const [running, setRunning] = useState(false)
+  const rafRef = useRef(0)
+
   // Re-apply the saved choice once the desk exists, or the first monitor of
   // a session plays out of whatever Windows last decided.
+  //
+  // Must sit below 'running'. A dependency array is render-time code, so
+  // naming a const declared further down throws before the page can paint
+  // — which is what took this whole screen out, boundary message and all.
   useEffect(() => {
     if (!outputId) return
     void getAudioMixer()?.setOutputDevice(outputId)
@@ -71,9 +79,6 @@ export function AudioMixerPage() {
     try { localStorage.setItem('gc-monitor-output', id) } catch { /* not worth failing over */ }
     void getAudioMixer()?.setOutputDevice(id)
   }
-  const [levels, setLevels] = useState<Record<string, number>>({})
-  const [running, setRunning] = useState(false)
-  const rafRef = useRef(0)
 
   // Register every source that carries audio, then mirror the engine's state.
   useEffect(() => {
@@ -144,6 +149,107 @@ export function AudioMixerPage() {
     update(id, { pan: 0, eq: { low: 0, mid: 0, high: 0 } })
   }
 
+  // Monitoring, the output device and the speakers/headphones choice belong
+  // to the desk, not to any one channel. They were nested in the master
+  // strip, which only renders once a source exists — so an operator could
+  // not choose where the monitor plays until something was already on air,
+  // which is exactly when you do not want to be hunting for it. Held as
+  // JSX rather than a nested component so it keeps this closure and does
+  // not remount on every render.
+  const monitorControls = (
+    <>
+            {/* Monitoring. Until this exists the operator hears nothing
+                at all — not the programme, and not a remote caller, who
+                is only ever a channel on this desk. */}
+            <button
+              onClick={() => {
+                ensureRunning()
+                // Read the desk at click time, not the one captured when
+                // this rendered. On the first render after a reload it
+                // does not exist yet, and the optimistic label would have
+                // said Monitoring while nothing had been connected —
+                // indistinguishable, from the operator's chair, from
+                // monitoring that is simply silent.
+                const m = getAudioMixer()
+                if (!m) { setMonitorError('The audio desk has not started — move a fader first'); return }
+                m.setMonitor(!m.monitoring)
+                setMonitor(m.monitoring)
+                setMonitorError(m.monitoring && !m.running
+                  ? 'Monitoring is on but the desk is not running yet'
+                  : null)
+              }}
+              title={monitor
+                ? 'Monitoring on this machine'
+                : 'Hear the mix on this machine, through speakers or headphones'}
+              className={cn(
+                'w-full mt-1 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1',
+                monitor
+                  ? 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
+                  : 'bg-black/40 border border-white/10 text-white/45 hover:text-white/80 hover:border-white/25',
+              )}
+            >
+              <Headphones size={9} />
+              {monitor ? 'Monitoring' : 'Monitor'}
+            </button>
+            {monitorError && (
+              <p className="text-[8px] leading-tight text-rose-300/90 text-center px-0.5">{monitorError}</p>
+            )}
+
+            {/* Speakers or headphones is a real choice, not a warning to
+                be ignored. Only a mic in this room can feed back, so
+                leaving the mics out makes laptop speakers safe — and
+                hearing a caller on a laptop is the ordinary case, not
+                the exception. */}
+            <div className="w-full grid grid-cols-2 gap-0.5 mt-0.5">
+              {(['safe', 'programme'] as const).map(k => (
+                <button
+                  key={k}
+                  onClick={() => {
+                    const m = getAudioMixer()
+                    m?.setMonitorSource(k)
+                    setMonSrc(m?.monitorSource ?? k)
+                  }}
+                  title={k === 'safe'
+                    ? 'Everything except microphones in this room — safe on laptop speakers'
+                    : 'The exact mix going out, microphones included — headphones only'}
+                  className={cn(
+                    'py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
+                    monSrc === k
+                      ? 'bg-[rgb(var(--accent))]/80 text-white'
+                      : 'bg-black/35 text-white/40 hover:text-white/75',
+                  )}
+                >
+                  {k === 'safe' ? 'Speakers' : 'Phones'}
+                </button>
+              ))}
+            </div>
+            {monitor && !monitorError && (
+              <p className="text-[8px] leading-tight text-center px-0.5 text-white/45">
+                {monSrc === 'safe'
+                  ? 'Mics left out — speakers will not feed back.'
+                  : 'Full mix including mics. Headphones only.'}
+              </p>
+            )}
+
+            {/* Which output the monitor uses. Named devices only appear
+                once the browser has been granted a microphone, so the
+                list can legitimately read 'Default' alone. */}
+            <select
+              value={outputId}
+              onChange={e => chooseOutput(e.target.value)}
+              title="Where the monitor plays. Does not affect what is broadcast."
+              className="w-full mt-0.5 h-[20px] rounded bg-black/40 border border-white/10 text-[8.5px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
+            >
+              <option value="">System default</option>
+              {outputs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label || 'Output ' + d.deviceId.slice(0, 6)}
+                </option>
+              ))}
+            </select>
+    </>
+  )
+
   return (
     <div className="w-full h-full overflow-y-auto p-6 text-white/90">
       <div className="max-w-6xl mx-auto space-y-5">
@@ -173,6 +279,13 @@ export function AudioMixerPage() {
             <p className="text-[12px] text-white/30 mt-1">
               Add a camera or microphone on the Production page and its channel appears here.
             </p>
+            {/* Set the monitor up before the service, not during it. */}
+            <div className="mt-6 mx-auto w-[168px] text-left">
+              <p className="text-[9px] font-bold uppercase tracking-wider text-white/35 mb-1 text-center">
+                Monitoring
+              </p>
+              {monitorControls}
+            </div>
           </div>
         ) : (
           <>
@@ -346,95 +459,7 @@ export function AudioMixerPage() {
                   </span>
                 </div>
 
-                {/* Monitoring. Until this exists the operator hears nothing
-                    at all — not the programme, and not a remote caller, who
-                    is only ever a channel on this desk. */}
-                <button
-                  onClick={() => {
-                    ensureRunning()
-                    // Read the desk at click time, not the one captured when
-                    // this rendered. On the first render after a reload it
-                    // does not exist yet, and the optimistic label would have
-                    // said Monitoring while nothing had been connected —
-                    // indistinguishable, from the operator's chair, from
-                    // monitoring that is simply silent.
-                    const m = getAudioMixer()
-                    if (!m) { setMonitorError('The audio desk has not started — move a fader first'); return }
-                    m.setMonitor(!m.monitoring)
-                    setMonitor(m.monitoring)
-                    setMonitorError(m.monitoring && !m.running
-                      ? 'Monitoring is on but the desk is not running yet'
-                      : null)
-                  }}
-                  title={monitor
-                    ? 'Monitoring on this machine'
-                    : 'Hear the mix on this machine, through speakers or headphones'}
-                  className={cn(
-                    'w-full mt-1 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1',
-                    monitor
-                      ? 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
-                      : 'bg-black/40 border border-white/10 text-white/45 hover:text-white/80 hover:border-white/25',
-                  )}
-                >
-                  <Headphones size={9} />
-                  {monitor ? 'Monitoring' : 'Monitor'}
-                </button>
-                {monitorError && (
-                  <p className="text-[8px] leading-tight text-rose-300/90 text-center px-0.5">{monitorError}</p>
-                )}
-
-                {/* Speakers or headphones is a real choice, not a warning to
-                    be ignored. Only a mic in this room can feed back, so
-                    leaving the mics out makes laptop speakers safe — and
-                    hearing a caller on a laptop is the ordinary case, not
-                    the exception. */}
-                <div className="w-full grid grid-cols-2 gap-0.5 mt-0.5">
-                  {(['safe', 'programme'] as const).map(k => (
-                    <button
-                      key={k}
-                      onClick={() => {
-                        const m = getAudioMixer()
-                        m?.setMonitorSource(k)
-                        setMonSrc(m?.monitorSource ?? k)
-                      }}
-                      title={k === 'safe'
-                        ? 'Everything except microphones in this room — safe on laptop speakers'
-                        : 'The exact mix going out, microphones included — headphones only'}
-                      className={cn(
-                        'py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
-                        monSrc === k
-                          ? 'bg-[rgb(var(--accent))]/80 text-white'
-                          : 'bg-black/35 text-white/40 hover:text-white/75',
-                      )}
-                    >
-                      {k === 'safe' ? 'Speakers' : 'Phones'}
-                    </button>
-                  ))}
-                </div>
-                {monitor && !monitorError && (
-                  <p className="text-[8px] leading-tight text-center px-0.5 text-white/45">
-                    {monSrc === 'safe'
-                      ? 'Mics left out — speakers will not feed back.'
-                      : 'Full mix including mics. Headphones only.'}
-                  </p>
-                )}
-
-                {/* Which output the monitor uses. Named devices only appear
-                    once the browser has been granted a microphone, so the
-                    list can legitimately read 'Default' alone. */}
-                <select
-                  value={outputId}
-                  onChange={e => chooseOutput(e.target.value)}
-                  title="Where the monitor plays. Does not affect what is broadcast."
-                  className="w-full mt-0.5 h-[20px] rounded bg-black/40 border border-white/10 text-[8.5px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
-                >
-                  <option value="">System default</option>
-                  {outputs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || 'Output ' + d.deviceId.slice(0, 6)}
-                    </option>
-                  ))}
-                </select>
+                {monitorControls}
               </div>
 
               <div className="border-t border-purple-500/20 mt-auto">
