@@ -149,6 +149,7 @@
         "repo": "GloryCast"
       }
     ],
-    "npmRebuild": false
+    "npmRebuild": false,
+    "beforePack": "scripts/check-whisper.cjs"
   }
 }

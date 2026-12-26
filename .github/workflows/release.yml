@@ -84,15 +84,23 @@ jobs:
       #
       # macOS: upstream ships no CLI, only an xcframework, so it is built from
       # source. Static, so there are no dylibs to place or rpaths to fix.
+      # PowerShell, not bash: the Windows runner's bash has no unzip, which
+      # is what broke the first attempt at this.
       - name: Fetch the whisper binary (Windows)
         if: runner.os == 'Windows'
-        shell: bash
+        shell: pwsh
         run: |
-          mkdir -p whisper
-          curl -fsSL -o /tmp/w.zip \
-            "https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_BUILD}/whisper-bin-x64.zip"
-          unzip -q -j /tmp/w.zip 'Release/*' -d whisper
-          rm -f /tmp/w.zip
+          New-Item -ItemType Directory -Force whisper | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP 'whisper.zip'
+          $out = Join-Path $env:RUNNER_TEMP 'whisper-unzipped'
+          $url = "https://github.com/ggml-org/whisper.cpp/releases/download/$env:WHISPER_BUILD/whisper-bin-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $out -Force
+          # Flat, beside the app — resolveBinary looks in resources/whisper
+          # itself, not in a Release subfolder.
+          Copy-Item (Join-Path $out 'Release\*') whisper/ -Force
+          Remove-Item $zip -Force
+          Remove-Item $out -Recurse -Force
 
       - name: Build the whisper binary (macOS)
         if: runner.os == 'macOS'
