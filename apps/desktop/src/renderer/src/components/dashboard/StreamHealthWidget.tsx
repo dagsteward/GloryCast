@@ -12,23 +12,19 @@ const DESTINATIONS = [
 ]
 
 export function StreamHealthWidget() {
-  const { isStreaming, setIsStreaming, streamHealth, setStreamHealth } = useAppStore()
+  const { isStreaming, setIsStreaming, streamHealth } = useAppStore()
   const [uptime, setUptime] = useState(0)
 
+  // Only the clock stays here: elapsed time is genuinely wall-clock, and
+  // nothing else on this widget is this component's to know. Bitrate, fps and
+  // dropped frames arrive from FFmpeg through useStreamTelemetry. They used to
+  // be invented here — a random bitrate around 6000, fps hardcoded to 60 and
+  // drops hardcoded to 0 — and written into the shared store every second.
   useEffect(() => {
     if (!isStreaming) return
-    const interval = setInterval(() => {
-      setUptime(u => u + 1)
-      setStreamHealth({
-        bitrate: 6000 + Math.floor(Math.random() * 200 - 100),
-        fps: 60,
-        time: formatDuration(uptime + 1),
-        droppedFrames: 0,
-        uptime: uptime + 1,
-      })
-    }, 1000)
+    const interval = setInterval(() => setUptime(u => u + 1), 1000)
     return () => clearInterval(interval)
-  }, [isStreaming, uptime, setStreamHealth])
+  }, [isStreaming])
 
   const formatDuration = (secs: number): string => {
     const h = Math.floor(secs / 3600)
@@ -97,7 +93,7 @@ export function StreamHealthWidget() {
             {dest.status === 'live' && isStreaming ? (
               <>
                 <div className="text-base font-bold text-white/90">
-                  {dest.viewers.toLocaleString()}
+                  {dest.viewers === null ? '—' : dest.viewers.toLocaleString()}
                 </div>
                 <div className="text-[9px] text-white/35 font-mono mt-0.5">
                   {(dest.bitrate / 1000).toFixed(1)} Mbps

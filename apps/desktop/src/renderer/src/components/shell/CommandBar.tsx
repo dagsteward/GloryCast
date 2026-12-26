@@ -50,7 +50,7 @@ export function CommandBar() {
       <div className="no-drag hidden lg:flex items-center gap-5 flex-1 min-w-0">
         <Counter
           icon={<Users size={12} />}
-          value={isStreaming ? viewerCount.toLocaleString() : '0'}
+          value={isStreaming && viewerCount !== null ? viewerCount.toLocaleString() : '—'}
           label="Connected"
         />
         <Counter

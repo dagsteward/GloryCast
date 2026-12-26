@@ -9,6 +9,7 @@ import { StatusBar } from '../components/shell/StatusBar'
 import { MinimalTopNav } from '../components/shell/MinimalTopNav'
 import { CommandBar } from '../components/shell/CommandBar'
 import { AIAssistantPanel } from '../components/ai/AIAssistantPanel'
+import { useStreamTelemetry } from '../hooks/useStreamTelemetry'
 import { LicenceBanner } from '../components/licence/LicenceBanner'
 import { useAppStore } from '../stores/appStore'
 import { useWorkspace } from '../stores/workspaceStore'
@@ -23,6 +24,9 @@ import { primeApiBibleIds } from '../lib/aiDetect'
  * their layout.
  */
 export function MainLayout() {
+  // Real encoder measurements, subscribed once for the whole app.
+  useStreamTelemetry()
+
   const aiPanelOpen = useAppStore(s => s.aiPanelOpen)
   const workspace = useWorkspace()
 
