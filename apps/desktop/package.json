@@ -120,7 +120,17 @@
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.video",
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "extraResources": [
+        {
+          "from": "../../whisper",
+          "to": "whisper",
+          "filter": [
+            "**/*",
+            "!*.bin"
+          ]
+        }
+      ]
     },
     "linux": {
       "target": "AppImage",
