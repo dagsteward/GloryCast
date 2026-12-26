@@ -107,7 +107,7 @@ Two Zustand stores:
 **Preload bridge:** `src/preload/index.ts` exposes `window.glorycast` IPC methods to the renderer (contextIsolation is on, nodeIntegration off).
 
 **Scripture detection → preview → program flow (Bible page):**
-`QueueItem` objects have a `state` field: `prepared` → `preview` → `program`. The "Send to Preview" button puts a verse on the preview monitor; "Take" or "Cut" promotes it to programme output. `ScriptureDetectionPanel` is used inside the Presentation page sidebar; clicking "Display" on a detected item should call `setCurrentDetectedScripture` which triggers `ScriptureAlertBanner` and can auto-queue to the Bible engine preview.
+`QueueItem` objects have a `state` field: `prepared` → `preview` → `program`. The "Send to Preview" button puts a verse on the preview monitor; "Take" or "Cut" promotes it to programme output. `ScriptureDetectionPanel`, `ScriptureAlertBanner` and `StreamHealthWidget` are **not imported anywhere** — they are orphans from an earlier design, and editing them changes nothing the user sees. Detection now reaches Presentation through `serviceStore`, whose preview item carries the translation on `subtitle`. Check a component is actually imported before working on it; this note previously said the opposite and cost an investigation.
 
 ---
 

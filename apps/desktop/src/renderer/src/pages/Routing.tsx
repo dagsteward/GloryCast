@@ -39,7 +39,6 @@ export function RoutingPage() {
   const sources       = useMediaEngine(s => s.sources)
   const programSource = useAppStore(s => s.programSource)
   const previewSource = useAppStore(s => s.previewSource)
-  const setProgram    = useAppStore(s => s.setProgramSource)
   const setPreview    = useAppStore(s => s.setPreviewSource)
   const destinations  = useAppStore(s => s.destinations)
   const isStreaming   = useAppStore(s => s.isStreaming)
@@ -113,7 +112,7 @@ export function RoutingPage() {
               <tbody>
                 {live.map(s => {
                   const onAir = programSource === s.id
-                  const overlaid = channels.some((c, i) => c.sourceId === s.id && c.visible)
+                  const overlaid = channels.some((c) => c.sourceId === s.id && c.visible)
                   return (
                     <tr key={s.id} className="border-b border-white/[0.04] last:border-0 hover:bg-white/[0.02]">
                       <td className="px-3 py-1.5">

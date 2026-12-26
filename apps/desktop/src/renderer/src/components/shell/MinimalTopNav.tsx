@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import { Search, Crown } from 'lucide-react'
 import { IdentityMenu } from './IdentityMenu'
-import { useAppStore } from '../../stores/appStore'
 import { useWorkspace } from '../../stores/workspaceStore'
 import { cn } from '../../lib/utils'
 

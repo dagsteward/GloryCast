@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Wand2, Sparkles, ImageIcon, Ban, Droplets } from 'lucide-react'
 import { removalAvailable } from '../../lib/backgroundRemover'
-import { NO_BACKGROUND, type BackgroundKind } from '../../lib/virtualBackground'
+import { NO_BACKGROUND } from '../../lib/virtualBackground'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { DEFAULT_CHROMA } from '@glorycast/media-engine'
 import { cn } from '../../lib/utils'

@@ -38,6 +38,19 @@ export interface StagePayload {
   notes: string | null
 }
 
+/**
+ * captureStream is a Chrome/Electron API that the DOM lib does not declare.
+ * It is how every media source in this app becomes a MediaStream, so without
+ * this the call sites had to cast to `any` — which switched off checking for
+ * the rest of the expression too. Declaring it keeps the optional call,
+ * because a browser without it returns undefined rather than throwing.
+ */
+declare global {
+  interface HTMLMediaElement {
+    captureStream?: (fps?: number) => MediaStream
+  }
+}
+
 export interface GloryCastAPI {
   store: {
     get: (key: string) => Promise<unknown>
@@ -110,6 +123,14 @@ export interface GloryCastAPI {
       { name: string; host?: string; address?: string; port?: number }[]
     >
     runtime: () => Promise<{ installed: boolean; path?: string }>
+    /**
+     * Whether this build can actually receive frames, not merely discover
+     * senders. `runtime` is the NDI DLL that was found, `error` why loading
+     * it failed — the operator needs both to fix a missing runtime.
+     */
+    receiveAvailable: () => Promise<{
+      available: boolean; runtime?: string | null; error?: string | null
+    }>
   }
 
   clips?: {
@@ -127,6 +148,10 @@ export interface GloryCastAPI {
     /** Omit the feed to stop every one of them. */
     stop: (feed?: string) => Promise<{ ok: true }>
     chunk: (feed: string, data: ArrayBuffer) => void
+    /** FFmpeg's own progress per feed; returns its own unsubscribe. */
+    onStats: (fn: (p: { feed: string; stats: {
+      frames: number; fps: number; bitrate: string; time: string; speed: number; dropped: number
+    } }) => void) => () => void
   }
   /**
    * Translations read from .bib files on disk. Absent in the browser dev
@@ -140,6 +165,9 @@ export interface GloryCastAPI {
     libraryDir: () => Promise<string>
     import: () => Promise<{ ok: boolean; added: string[]; failed?: string[] }>
     remove: (id: string) => Promise<{ ok: boolean }>
+    verse: (payload: {
+      translation: string; book: string; chapter: number; verse?: number; endVerse?: number
+    }) => Promise<{ reference: string; text: string; translation: string } | null>
   }
   /** Online translations via API.Bible, using the operator's own key. */
   bibleApi?: {
@@ -170,6 +198,13 @@ export interface GloryCastAPI {
       results: Array<{ book: string; chapter: number; verse: number; text: string; score: number }>
       total: number
     }>
+  }
+  /** Where recordings go, and what is already there. */
+  recordings?: {
+    path:   (label?: string) => Promise<string>
+    dir:    () => Promise<string>
+    list:   () => Promise<Array<{ name: string; path: string; bytes: number; modified: number }>>
+    reveal: (path?: string) => Promise<{ ok: boolean; reason?: string }>
   }
   media: {
       list(): Promise<MediaAsset[]>

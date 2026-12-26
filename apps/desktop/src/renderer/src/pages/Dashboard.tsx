@@ -169,13 +169,13 @@ export function DashboardPage() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 function LiveDashboard({ elapsed, totalViewers, avgHealth, totalBitrate }: {
-  elapsed: number; totalViewers: number; avgHealth: number; totalBitrate: number
+  elapsed: number; totalViewers: number | null; avgHealth: number; totalBitrate: number
 }) {
   return (
     <>
       {/* Live telemetry strip */}
       <motion.div variants={fadeUp} className="grid grid-cols-4 gap-3">
-        <Stat icon={Eye}    tone="emerald" label="Live viewers" value={totalViewers.toLocaleString()} />
+        <Stat icon={Eye}    tone="emerald" label="Live viewers" value={totalViewers === null ? '—' : totalViewers.toLocaleString()} />
         <Stat icon={Clock}  tone="red"     label="On air"       value={fmtClock(elapsed)} mono />
         <Stat icon={Gauge}  tone="purple"  label="Stream health" value={`${avgHealth}%`} />
         <Stat icon={Cast}   tone="blue"    label="Total bitrate" value={`${(totalBitrate / 1000).toFixed(1)} Mbps`} />
@@ -297,7 +297,7 @@ function IdleDashboard({ now }: { now: number }) {
 
       {/* Destinations */}
       <motion.div variants={fadeUp} className="grid grid-cols-12 gap-4">
-        <div className="col-span-12"><DestinationsCard totalViewers={0} /></div>
+        <div className="col-span-12"><DestinationsCard totalViewers={null} /></div>
       </motion.div>
 
       {/* Quick launch */}
@@ -395,7 +395,7 @@ function ProgramBusCard() {
 
 // ── Destinations card ──────────────────────────────────────────────────────────
 
-function DestinationsCard({ totalViewers }: { totalViewers: number }) {
+function DestinationsCard({ totalViewers }: { totalViewers: number | null }) {
   const destinations = useAppStore(s => s.destinations)
   const serviceActive = useServiceStore(s => s.serviceActive)
 
@@ -405,7 +405,7 @@ function DestinationsCard({ totalViewers }: { totalViewers: number }) {
         <h3 className="text-sm font-semibold text-white/85">Destinations</h3>
         <div className="flex items-center gap-1 text-[11px] text-white/40">
           <Eye size={11} />
-          <span className="font-mono tabular-nums">{totalViewers.toLocaleString()}</span>
+          <span className="font-mono tabular-nums">{totalViewers === null ? '—' : totalViewers.toLocaleString()}</span>
         </div>
       </div>
 

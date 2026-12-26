@@ -1,9 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
-import { motion } from 'framer-motion'
 import {
-  Cpu, Wifi, Key, Palette, Video, Globe, Shield,
+  Cpu, Wifi, Palette, Video, Globe, Shield,
   RefreshCw, Camera, Mic2, CheckCircle2, AlertCircle,
-  Activity, Monitor
 } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { useMediaEngine } from '../hooks/useMediaEngine'

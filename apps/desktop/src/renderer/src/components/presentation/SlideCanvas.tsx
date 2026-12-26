@@ -37,7 +37,6 @@ export function SlideCanvas({ slide, variant = 'preview', label }: SlideCanvasPr
     : {}
 
   const isThumb = variant === 'thumb'
-  const scale   = isThumb ? 0.18 : 1
 
   return (
     <div className="w-full h-full bg-black relative overflow-hidden" style={{ aspectRatio: '16/9' }}>

@@ -1,12 +1,13 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Video, VideoOff, Mic2, MicOff, MonitorUp, Users, MessageSquare,
-  PieChart, Globe, Settings, PhoneOff, Circle, Send, CheckCircle2,
-  LayoutGrid, Maximize2, Minimize2, Wifi, WifiOff, Signal, Heart,
-  Laugh, ThumbsUp, Flame, Hand, Radio, Eye, Clock, Award,
+  Video, VideoOff, Mic2, MicOff, MonitorUp, 
+  Globe, Settings, PhoneOff, Circle, Send, CheckCircle2,
+  LayoutGrid, Maximize2, Signal, 
+  Hand, Radio, Eye, Clock, Award,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { useAppStore } from '../stores/appStore'
 import { cn } from '../lib/utils'
 import { useFormatStore } from '../stores/formatStore'
 import { FormatPicker } from '../components/production/FormatPicker'
@@ -62,9 +63,17 @@ export function WebinarPage() {
   const [viewerCount] = useState<number | null>(null)
   const [duration,     setDuration]     = useState(0)     // seconds
   // No name until there is somebody to name.
-  const [lowerThird,   setLowerThird]   = useState<string | null>(null)
   const [showLowerThird, setShowLowerThird] = useState(true)
-  const [streamHealth, setStreamHealth] = useState<'excellent' | 'good' | 'poor'>('excellent')
+  // Derived from the encoder's real figures, not pinned. This was
+  // useState('excellent') with no setter anywhere, so the badge told the
+  // operator the stream was excellent at all times — including while it was
+  // dropping frames or not running at all.
+  const liveHealth = useAppStore(s => s.streamHealth)
+  const streamHealth: 'excellent' | 'good' | 'poor' | null =
+    liveHealth === null            ? null
+    : liveHealth.droppedFrames === 0 ? 'excellent'
+    : liveHealth.droppedFrames < 30  ? 'good'
+    : 'poor'
 
   const hostVideoRef    = useRef<HTMLVideoElement>(null)
   const hostStreamRef   = useRef<MediaStream | null>(null)
@@ -204,7 +213,12 @@ export function WebinarPage() {
     )
   }
 
-  const spotlightParticipant = participants.find(p => p.id === spotlight) ?? participants[0]
+  // May be undefined: the list is empty until people actually join, and
+  // participants[0] on an empty array is undefined. TypeScript types it as
+  // present unless noUncheckedIndexedAccess is on, so reading .id off it
+  // threw on every render of the spotlight layout and took the page down.
+  const spotlightParticipant: Participant | undefined =
+    participants.find(p => p.id === spotlight) ?? participants[0]
   const sideParticipants     = layout === 'spotlight'
     ? participants.filter(p => p.id !== spotlight).slice(0, 5)
     : []
@@ -278,10 +292,11 @@ export function WebinarPage() {
           {/* Stream health */}
           <div className="flex items-center gap-1.5 mr-2">
             <Signal size={12} className={
+              streamHealth === null         ? 'text-white/30' :
               streamHealth === 'excellent' ? 'text-emerald-400' :
               streamHealth === 'good'      ? 'text-yellow-400' : 'text-red-400'
             } />
-            <span className="text-[10px] text-white/40 capitalize">{streamHealth}</span>
+            <span className="text-[10px] text-white/40 capitalize">{streamHealth ?? 'no stream'}</span>
           </div>
 
           {/* Platform badges */}
@@ -342,7 +357,16 @@ export function WebinarPage() {
           <div className="flex-1 p-3 overflow-hidden relative">
 
             {/* SPOTLIGHT layout */}
-            {layout === 'spotlight' && (
+            {layout === 'spotlight' && !spotlightParticipant && (
+              <div className="h-full grid place-items-center">
+                <p className="text-[11px] text-white/30 text-center leading-relaxed px-6">
+                  Nobody has joined yet.<br />
+                  Participants appear here once they connect.
+                </p>
+              </div>
+            )}
+
+            {layout === 'spotlight' && spotlightParticipant && (
               <div className="h-full flex gap-2">
                 {/* Main spotlight tile */}
                 <div className="flex-1 relative">
@@ -804,14 +828,13 @@ function ParticipantList({ participants, onLowerHand, onSpotlight }: {
 
 interface ChatMessage { id: number; name: string; text: string; time: string; reaction?: string }
 
-function ChatPanel({ onReaction }: { onReaction: (emoji: string) => void }) {
+function ChatPanel({ onReaction: _onReaction }: { onReaction: (emoji: string) => void }) {
   const [input,    setInput]    = useState('')
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: 1, name: 'Online Guest 1', text: 'Amen! So powerful 🙏',                             time: '10:32' },
-    { id: 2, name: 'Online Guest 2', text: 'This is exactly what I needed today!',              time: '10:33' },
-    { id: 3, name: 'Online Guest 3', text: 'Can someone share the scripture reference please?', time: '10:34' },
-    { id: 4, name: 'Online Guest 4', text: '🔥🔥🔥 The spirit is moving!',                    time: '10:35' },
-  ])
+  // Empty, and honestly so. This shipped with four invented audience
+  // messages that read as a live congregation talking. Nothing here is
+  // connected to the webinar back end yet, so anything shown would be made
+  // up — and a host could not tell which messages were real.
+  const [messages, setMessages] = useState<ChatMessage[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const send = () => {
@@ -827,6 +850,13 @@ function ChatPanel({ onReaction }: { onReaction: (emoji: string) => void }) {
   return (
     <div className="flex flex-col h-full gap-2">
       <div className="flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+        {messages.length === 0 && (
+          <p className="text-[11px] text-white/30 leading-relaxed py-6 text-center">
+            No messages.<br />
+            Audience chat is not connected to this window yet, so nothing
+            arrives here. What you send stays local to this machine.
+          </p>
+        )}
         <AnimatePresence initial={false}>
           {messages.map(msg => (
             <motion.div
@@ -875,11 +905,10 @@ function ChatPanel({ onReaction }: { onReaction: (emoji: string) => void }) {
 interface QAQuestion { id: number; name: string; question: string; votes: number; answered: boolean }
 
 function QAPanel() {
-  const [questions, setQuestions] = useState<QAQuestion[]>([
-    { id: 1, name: 'Anonymous',     question: 'How do I apply Romans 8:28 when everything seems lost?', votes: 12, answered: false },
-    { id: 2, name: 'Online Guest 1', question: 'Is there a study guide available for this message?',    votes: 8,  answered: false },
-    { id: 3, name: 'Online Guest 3', question: 'What translation of the Bible are you using today?',    votes: 5,  answered: true  },
-  ])
+  // Same reason as the chat above: three invented questions, each with an
+  // invented vote count, which is the number a host would decide what to
+  // answer by. Empty until real questions arrive.
+  const [questions, setQuestions] = useState<QAQuestion[]>([])
 
   const markAnswered = (id: number) =>
     setQuestions(prev => prev.map(q => q.id === id ? { ...q, answered: true } : q))
@@ -891,6 +920,13 @@ function QAPanel() {
 
   return (
     <div className="space-y-2">
+      {sorted.length === 0 && (
+        <p className="text-[11px] text-white/30 leading-relaxed py-6 text-center">
+          No questions yet.<br />
+          Audience Q&amp;A is not connected to this window yet, so questions
+          asked elsewhere will not appear here.
+        </p>
+      )}
       <AnimatePresence>
         {sorted.map(q => (
           <motion.div

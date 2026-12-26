@@ -88,7 +88,7 @@ function persist(presets: GraphicPreset[]) {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(presets)) } catch { /* quota or private mode */ }
 }
 
-export const useGraphicsStore = create<GraphicsState>((set, get) => ({
+export const useGraphicsStore = create<GraphicsState>((set) => ({
   live: null,
   presets: loadPresets(),
 

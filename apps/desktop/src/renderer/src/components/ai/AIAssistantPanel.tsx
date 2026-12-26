@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Send, Bot, Sparkles, BookOpen, FileText, Mic2, Zap, RotateCcw } from 'lucide-react'
+import { X, Send, Bot, Sparkles, BookOpen, FileText, Zap } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { cn } from '../../lib/utils'
 

@@ -306,7 +306,7 @@ export function useStreamController(): StreamController {
       if (_recorders.size === 0) {
         setError(failures.join('; ') || 'No programme feed could be started.')
         setState('error')
-        await api.stop()
+        await (_transport ?? getStreamTransport()).stop()
         cleanupCapture()
         return
       }

@@ -1,8 +1,8 @@
-import { Play, Square, Settings } from 'lucide-react'
+import { Play, Square } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { cn } from '../../lib/utils'
 
-export function StreamControls({ compact }: { compact?: boolean }) {
+export function StreamControls({ compact: _compact }: { compact?: boolean }) {
   const { isStreaming, setIsStreaming, streamHealth } = useAppStore()
 
   return (

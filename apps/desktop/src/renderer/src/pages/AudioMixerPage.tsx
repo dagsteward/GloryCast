@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAudioRoutingStore } from '../stores/audioRoutingStore'
-import { Mic, RotateCcw, Volume2, VolumeX, Headphones, AlertTriangle } from 'lucide-react'
+import { Mic, RotateCcw, Headphones, AlertTriangle } from 'lucide-react'
 import { getAudioMixer } from '../hooks/useAudioMixer'
 import type { AuxBusState } from '@glorycast/media-engine'
 import { useMediaEngine, getStream } from '../hooks/useMediaEngine'
@@ -28,6 +28,15 @@ interface Strip {
   soloed: boolean
   pan: number
   eq: { low: number; mid: number; high: number }
+  /**
+   * Per-channel delay, in milliseconds. A camera arriving over NDI or SDI
+   * lands later than the desk feed, so the voice runs ahead of the mouth.
+   * The engine has always had this (AudioMixer state); only this local
+   * interface omitted it, which type-checking has now caught.
+   */
+  delayMs: number
+  /** AUTO: unmute only while this channel's source is on programme. */
+  followVideo: boolean
 }
 
 const dbLabel = (gain: number) =>

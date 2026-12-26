@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Scissors, Blend, Zap, ChevronDown } from 'lucide-react'
+import { Scissors, Blend } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { cn } from '../../lib/utils'
 
@@ -21,7 +21,6 @@ export function VideoSwitcher() {
   const { programSource, previewSource, setProgramSource, setPreviewSource } = useAppStore()
   const [transition, setTransition] = useState<Transition>('cut')
   const [transitionDuration, setTransitionDuration] = useState(500)
-  const [autoTransition, setAutoTransition] = useState(false)
 
   const handleCut = () => {
     if (previewSource) {

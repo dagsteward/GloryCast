@@ -10,7 +10,7 @@ import { create } from 'zustand'
 import { DEFAULT_CHROMA, type ChromaKey } from '@glorycast/media-engine'
 import {
   setVirtualBackground, clearVirtualBackground,
-  NO_BACKGROUND, type VirtualBackground,
+  type VirtualBackground,
 } from '../lib/virtualBackground'
 
 /**
@@ -131,7 +131,7 @@ function ensureNdiListener(): void {
     // The buffer arrives as a copy already, so there is no aliasing risk in
     // wrapping it rather than copying a second time.
     const bytes = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data)
-    entry.ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, f.width * f.height * 4), f.width, f.height), 0, 0)
+    entry.ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, f.width * f.height * 4), f.width, f.height), 0, 0)
   })
 }
 
@@ -747,7 +747,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       _fits.set(id, get().defaultFit)
       primePosterFrame(video)
 
-      const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
+      const stream: MediaStream | null = video.captureStream?.(30) ?? null
       if (stream) _streams.set(id, stream)
 
       set(s => ({
@@ -794,7 +794,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       _fits.set(id, get().defaultFit)
       primePosterFrame(video)
 
-      const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
+      const stream: MediaStream | null = video.captureStream?.(30) ?? null
       if (stream) _streams.set(id, stream)
 
       set(s => ({
@@ -1058,7 +1058,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         video.playsInline = true
 
         const markLive = () => {
-          const stream: MediaStream | null = (video as any).captureStream?.(30) ?? null
+          const stream: MediaStream | null = video.captureStream?.(30) ?? null
           if (stream) _streams.set(id, stream)
           set(s => ({
             sources: s.sources.map(src =>

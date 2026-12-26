@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   TrendingUp, Users, Globe, Clock, Eye, Heart,
-  MessageSquare, Download, Calendar, BarChart3,
+  MessageSquare, Download, 
   Activity, ChevronDown,
 } from 'lucide-react'
 import { useAppStore } from '../stores/appStore'

@@ -33,7 +33,10 @@ interface Runner {
 }
 
 function blobUrl(bytes: Uint8Array, type: string): string {
-  return URL.createObjectURL(new Blob([bytes], { type }))
+  // The cast is the narrowing TypeScript cannot do for us: since 5.7 a plain
+  // Uint8Array may be backed by a SharedArrayBuffer, which is not a BlobPart.
+  // These bytes are read from the packaged wasm files, never shared memory.
+  return URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }))
 }
 
 /**

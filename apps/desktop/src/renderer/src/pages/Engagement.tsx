@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Trophy, Users, MessageSquare, Zap, Plus, Play, BarChart3, Check, X, Send } from 'lucide-react'
+import { Trophy, Users, Zap, Play, BarChart3, Check } from 'lucide-react'
 import { cn } from '../lib/utils'
 
 interface PollData {
@@ -19,28 +19,15 @@ interface QuestionData {
   answered: boolean
 }
 
-const DEMO_POLLS: PollData[] = [
-  {
-    id: 'p1',
-    question: 'What topic should we study next month?',
-    options: ['Prayer & Fasting', 'Spiritual Gifts', 'The Psalms', 'Book of Revelation'],
-    responses: [0, 0, 0, 0],
-    active: false,
-  },
-  {
-    id: 'p2',
-    question: 'How did you hear about today\'s service?',
-    options: ['Church Website', 'Social Media', 'Friend/Family', 'YouTube/Facebook'],
-    responses: [0, 0, 0, 0],
-    active: false,
-  },
-]
-
-const DEMO_QUESTIONS: QuestionData[] = [
-  { id: 'qa1', author: 'Viewer',     text: 'Can you explain Romans 8:28 more?',               upvotes: 12, answered: false },
-  { id: 'qa2', author: 'Anonymous',  text: 'Is there a prayer group for new members?',          upvotes: 8,  answered: false },
-  { id: 'qa3', author: 'Viewer',     text: 'Where can I find the sermon notes?',                upvotes: 5,  answered: true  },
-]
+// Empty, deliberately.
+//
+// These held a sample poll and three invented audience questions carrying
+// invented upvote counts (12, 8, 5) — the very numbers a host decides what
+// to answer by. Nothing on this page is wired to the engagement back end,
+// and there is no way to create a poll or a question here, so anything
+// shown would be fabricated and could never become real.
+const DEMO_POLLS: PollData[] = []
+const DEMO_QUESTIONS: QuestionData[] = []
 
 const QUIZ_QUESTIONS = [
   {
@@ -67,11 +54,9 @@ const QUIZ_QUESTIONS = [
 ]
 
 // Leaderboard — anonymized participant names
-const INITIAL_LEADERBOARD = [
-  { rank: 1, name: 'Participant #1', score: 0, avatar: '#' },
-  { rank: 2, name: 'Participant #2', score: 0, avatar: '#' },
-  { rank: 3, name: 'Participant #3', score: 0, avatar: '#' },
-]
+// Empty: these were three placeholder entries implying participants who are
+// not there. Scores were honestly zero, but the rows were not.
+const INITIAL_LEADERBOARD: { rank: number; name: string; score: number; avatar: string }[] = []
 
 export function EngagementPage() {
   const [activeTab, setActiveTab]         = useState<'quiz' | 'polls' | 'qa'>('quiz')
@@ -80,7 +65,8 @@ export function EngagementPage() {
   const [responses, setResponses]         = useState<number[]>([0, 0, 0, 0])
   const [polls, setPolls]                 = useState<PollData[]>(DEMO_POLLS)
   const [questions, setQuestions]         = useState<QuestionData[]>(DEMO_QUESTIONS)
-  const [leaderboard, setLeaderboard]     = useState(INITIAL_LEADERBOARD)
+  // No setter: nothing on this page can change the standings yet.
+  const [leaderboard]     = useState(INITIAL_LEADERBOARD)
   const [participantCount, setParticipantCount] = useState(0)
 
   // Responses arrive from the congregation, or they do not arrive.
@@ -208,6 +194,14 @@ export function EngagementPage() {
           {/* ── Polls tab ─────────────────────────────────────────────────── */}
           {activeTab === 'polls' && (
             <>
+              {polls.length === 0 && (
+                <p className="text-[11px] text-white/30 leading-relaxed py-8 text-center">
+                  No polls.<br />
+                  This panel is not connected to the engagement service yet,
+                  so nothing arrives here and nothing can be created from
+                  this window.
+                </p>
+              )}
               {polls.map(poll => (
                 <div key={poll.id} className={cn(
                   'p-3 rounded-xl border transition-all',
@@ -257,6 +251,14 @@ export function EngagementPage() {
           {/* ── Q&A tab ────────────────────────────────────────────────────── */}
           {activeTab === 'qa' && (
             <div className="space-y-2">
+              {questions.length === 0 && (
+                <p className="text-[11px] text-white/30 leading-relaxed py-8 text-center">
+                  No questions.<br />
+                  This panel is not connected to the engagement service yet,
+                  so nothing arrives here and nothing can be created from
+                  this window.
+                </p>
+              )}
               {questions.map(q => (
                 <div key={q.id} className={cn(
                   'p-3 rounded-xl border transition-all',

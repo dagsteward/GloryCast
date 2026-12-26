@@ -3,10 +3,10 @@ import { useState, useRef, useMemo, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Search, BookOpen, Star, Send, ChevronRight,
-  ChevronLeft, Copy, ArrowUpRight, Layers, Hash, Tag,
-  Calendar, Bookmark, SlidersHorizontal, Tv2, Tv,
-  Languages, MonitorPlay, CheckCircle2, Circle, X, Plus,
-  ChevronDown, ChevronUp, Radio, Eye, Mic
+  ChevronLeft, Copy, ArrowUpRight, Hash, Tag,
+  Calendar, Bookmark, Tv2, 
+  Languages, MonitorPlay, X, Plus,
+  ChevronDown, ChevronUp, Radio, Eye
 } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { LowerThird } from '../components/bible/LowerThird'
@@ -163,26 +163,6 @@ function Highlighted({ text, query, mode }: { text: string; query: string; mode:
 
 // ─── Cross-references & topics ────────────────────────────────────────────────
 
-const CROSS_REFS: Record<string, { ref: string; text: string }[]> = {
-  'Romans:8:28': [
-    { ref: 'Gen 50:20',  text: 'You intended to harm me, but God intended it for good...' },
-    { ref: 'Jer 29:11',  text: 'For I know the plans I have for you, declares the Lord...' },
-    { ref: 'Phil 4:13',  text: 'I can do all this through him who gives me strength.' },
-    { ref: 'Ps 37:23',   text: 'The LORD makes firm the steps of the one who delights in him.' },
-  ],
-  'John:3:16': [
-    { ref: '1 John 4:9',  text: 'This is how God showed his love among us...' },
-    { ref: 'Rom 5:8',     text: 'But God demonstrates his own love for us in this...' },
-    { ref: 'John 3:17',   text: 'For God did not send his Son to condemn the world...' },
-    { ref: 'Eph 2:8',     text: 'For it is by grace you have been saved, through faith...' },
-  ],
-  'Psalms:23:1': [
-    { ref: 'Ezek 34:11', text: 'I myself will search for my sheep and look after them.' },
-    { ref: 'John 10:11', text: 'I am the good shepherd. The good shepherd lays down his life.' },
-    { ref: 'Ps 28:9',    text: 'Save your people and bless your inheritance; be their shepherd.' },
-  ],
-}
-
 const TOPIC_DOT: Record<string, string> = {
   purple:  'bg-purple-400', blue:    'bg-blue-400',
   emerald: 'bg-emerald-400', pink:   'bg-pink-400',
@@ -251,7 +231,6 @@ export function BiblePage() {
   const [previewItem,        setPreviewItem]        = useState<QueueItem|null>(null)
   const [programItem,        setProgramItem]        = useState<QueueItem|null>(null)
   const [producerOpen,       setProducerOpen]       = useState(true)
-  const [showSecondaryDropdown, setShowSecondaryDropdown] = useState(false)
   const verseRefs = useRef<Map<number, HTMLDivElement>>(new Map())
 
   // Below the state it reads, not above it. A dependency array is evaluated
