@@ -140,9 +140,20 @@ const seedIfEmpty = () => {
   log(seeded.status === 0 ? 'seed complete' : 'seed failed — the API is still up')
 }
 
+// ── Platform owner ────────────────────────────────────────────────────────
+// Runs every boot, not just the first: an existing database may predate this
+// and still have no SUPER_ADMIN, which leaves the business console
+// unreachable. Does nothing unless SUPER_ADMIN_EMAIL is set.
+const provisionOwner = () => {
+  spawnSync('node', ['scripts/provision-admin.mjs'], {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  })
+}
+
 // Off the critical path: the API is already accepting requests, and nothing
 // here can stop it serving.
-setTimeout(seedIfEmpty, 0)
+setTimeout(() => { seedIfEmpty(); provisionOwner() }, 0)
 
 // Forward termination so the platform's stop signal reaches the app rather
 // than being swallowed by this wrapper.
