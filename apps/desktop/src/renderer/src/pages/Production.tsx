@@ -13,8 +13,7 @@ import {
   SlidersHorizontal, Play, Radio, MonitorSmartphone, Settings, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, Send,
   RotateCw, Pause, Circle, Link2, ChevronRight, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2
-} from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall } from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
@@ -584,7 +583,13 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
 
 // ── Sources panel (real, switchable) ───────────────────────────────────────
 
-const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color', 'timer', 'clock', 'ndi', 'network']
+// Every type, which has to mean every type: a source missing from this list
+// is filtered out of ALL SOURCES as well, so it exists, meters, and appears
+// in the multiview while being impossible to put on air. That is what
+// happened to callers — 'guest' was absent, so a caller could be seen and
+// heard and never taken to programme.
+const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color',
+  'timer', 'clock', 'ndi', 'network', 'guest', 'microphone']
 /**
  * Colour sources.
  *
@@ -625,13 +630,14 @@ const CATEGORIES: { label: string; types: SourceType[] }[] = [
   { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
   { label: 'MEDIA',           types: ['media', 'image', 'color'] },
   { label: 'NDI / NETWORK',   types: ['ndi', 'network'] },
+  { label: 'CALLS',           types: ['guest'] },
   { label: 'VIRTUAL',         types: ['color', 'timer', 'clock', 'pattern', 'image'] },
 ]
 
 const SOURCE_ICON: Record<string, typeof Camera> = {
   camera: Camera, screen: Monitor, media: Film, image: ImageIcon,
   color: Palette, timer: TimerIcon, clock: Clock, pattern: Cpu, ndi: Link2, network: Wifi,
-  microphone: Mic,
+  microphone: Mic, guest: PhoneCall,
 }
 
 function SourcesPanel() {
@@ -1040,7 +1046,8 @@ function SourcesPanel() {
                     source gets it; a colour or a clock has no background to
                     remove. */}
                 {s.hasVideo && (s.type === 'camera' || s.type === 'ndi' ||
-                                s.type === 'network' || s.type === 'media' || s.type === 'screen') && (
+                                s.type === 'network' || s.type === 'media' ||
+                                s.type === 'screen' || s.type === 'guest') && (
                   <button
                     onClick={e => { e.stopPropagation(); setKeyFor(keyFor === s.id ? null : s.id) }}
                     title="Remove the background — a green screen, or no screen at all"
