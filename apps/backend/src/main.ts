@@ -10,7 +10,8 @@ import { join } from 'path'
 import { AppModule } from './app.module'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
-import { resolveDownload, noBuildPage, type Build } from './downloads'
+import { resolveDownload, noBuildPage, releasesArePrivate, releaseToken, type Build } from './downloads'
+import { Readable } from 'node:stream'
 
 async function bootstrap() {
   const logger = new Logger('GloryCast API')
@@ -84,7 +85,45 @@ async function bootstrap() {
         build === 'windows' ? 'windows' : 'macos-arm64',
       ))
     }
-    return reply.redirect(302, found.url)
+
+    // A public repository is served by redirect: GitHub's CDN is faster
+    // than this server and costs it nothing.
+    if (!releasesArePrivate()) return reply.redirect(302, found.url)
+
+    // A private one cannot be. The customer has no access to the asset, so
+    // the bytes come through here, streamed rather than buffered — a
+    // 127 MB installer held in memory per concurrent download would take
+    // the API down long before the bandwidth bill arrived.
+    const token = releaseToken()
+    if (!token) {
+      logger.error('RELEASES_PRIVATE is set but GITHUB_TOKEN is not — downloads cannot be served.')
+      return reply.code(503).type('text/html; charset=utf-8').send(noBuildPage(
+        build === 'windows' ? 'windows' : 'macos-arm64',
+      ))
+    }
+
+    const upstream = await fetch(found.apiUrl, {
+      headers: {
+        accept: 'application/octet-stream',
+        authorization: `Bearer ${token}`,
+        'user-agent': 'GloryCast-Site',
+      },
+      redirect: 'follow',
+    })
+    if (!upstream.ok || !upstream.body) {
+      logger.error(`Could not fetch ${found.filename}: GitHub returned ${upstream.status}`)
+      return reply.code(502).type('text/html; charset=utf-8').send(noBuildPage(
+        build === 'windows' ? 'windows' : 'macos-arm64',
+      ))
+    }
+
+    const length = upstream.headers.get('content-length')
+    reply
+      .header('content-type', 'application/octet-stream')
+      // Quoted, because the filename has spaces in it.
+      .header('content-disposition', `attachment; filename="${found.filename}"`)
+    if (length) reply.header('content-length', length)
+    return reply.send(Readable.fromWeb(upstream.body as any))
   }
   http.get('/download/windows', (_req: unknown, reply: any) => serveDownload('windows', reply))
   // Apple Silicon is the default because every Mac sold since 2020 is one.

@@ -7,7 +7,7 @@
  * so publishing a release is the only step needed to ship a new build.
  */
 
-interface Asset { name: string; browser_download_url: string; size: number }
+interface Asset { id: number; name: string; browser_download_url: string; size: number }
 
 const REPO = process.env.RELEASES_REPO ?? 'dagsteward/GloryCast'
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`
@@ -57,7 +57,33 @@ function pick(list: Asset[], build: Build): Asset | undefined {
   }
 }
 
-export interface Resolved { url: string; filename: string; sizeMb: number }
+export interface Resolved {
+  url: string
+  filename: string
+  sizeMb: number
+  /**
+   * The API URL for the asset's bytes. On a private repository
+   * browser_download_url is not reachable without a session, so the only
+   * way to serve a customer is to fetch this with the server's token and
+   * pass the bytes on.
+   */
+  apiUrl: string
+}
+
+/**
+ * Whether release assets need the server's credentials.
+ *
+ * A public repository is served by redirect, which is free and fast and
+ * costs this server no bandwidth at all. A private one cannot be: the
+ * customer has no access, so the bytes have to come through here.
+ */
+export function releasesArePrivate(): boolean {
+  return process.env.RELEASES_PRIVATE === 'true'
+}
+
+export function releaseToken(): string | undefined {
+  return process.env.GITHUB_TOKEN || undefined
+}
 
 /**
  * Resolves to null when there is no build yet, rather than throwing: a
@@ -70,6 +96,7 @@ export async function resolveDownload(build: Build): Promise<Resolved | null> {
     if (!asset) return null
     return {
       url: asset.browser_download_url,
+      apiUrl: `https://api.github.com/repos/${REPO}/releases/assets/${asset.id}`,
       filename: asset.name,
       sizeMb: Math.round(asset.size / 1048576),
     }
