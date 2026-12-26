@@ -16,6 +16,7 @@ export {
 export {
   AudioMixer,
   MIN_DB,
+  type AuxBusState,
   type ChannelLevels,
   type ChannelState,
 } from './AudioMixer.js'

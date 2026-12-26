@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, RotateCcw, Volume2, VolumeX, Headphones, AlertTriangle } from 'lucide-react'
 import { getAudioMixer } from '../hooks/useAudioMixer'
+import type { AuxBusState } from '@glorycast/media-engine'
 import { useMediaEngine, getStream } from '../hooks/useMediaEngine'
 import { cn } from '../lib/utils'
 import { Knob } from '../components/audio/Knob'
@@ -31,6 +32,40 @@ interface Strip {
 const dbLabel = (gain: number) =>
   gain <= 0.001 ? '-∞' : `${(20 * Math.log10(gain)).toFixed(1)}`
 
+/**
+ * One hidden player per bus, holding the bus's own stream.
+ *
+ * A bus that cannot leave the machine is only a meter. Routing it to a
+ * device is what makes it a stage wedge, an overflow room or a translator's
+ * feed — and setSinkId on the element is what chooses which socket it
+ * leaves by. Module level, not state: these must survive a re-render, and
+ * attaching a stream to a fresh element each time would gap the audio.
+ */
+const busPlayers = new Map<string, HTMLAudioElement>()
+
+function routeBusToDevice(id: string, stream: MediaStream | null, deviceId: string): void {
+  let el = busPlayers.get(id)
+  if (!el) {
+    el = new Audio()
+    el.autoplay = true
+    busPlayers.set(id, el)
+  }
+  if (el.srcObject !== stream) el.srcObject = stream
+  // Chromium will not start a stream element without a gesture; every caller
+  // here is inside a click, so this resolves.
+  void el.play().catch(() => { /* no gesture yet */ })
+  const withSink = el as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+  if (typeof withSink.setSinkId === 'function') void withSink.setSinkId(deviceId).catch(() => {})
+}
+
+function stopBusRoute(id: string): void {
+  const el = busPlayers.get(id)
+  if (!el) return
+  el.pause()
+  el.srcObject = null
+  busPlayers.delete(id)
+}
+
 export function AudioMixerPage() {
   const sources = useMediaEngine(s => s.sources)
   const programId = useMediaEngine(s => s.programId)
@@ -59,6 +94,11 @@ export function AudioMixerPage() {
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', read)
   }, [])
 
+  const [buses, setBuses] = useState<AuxBusState[]>([])
+  const [showBuses, setShowBuses] = useState(false)
+  /** Which output device each bus is being sent to. '' means nowhere. */
+  const [busOut, setBusOut] = useState<Record<string, string>>({})
+  const syncBuses = () => setBuses(getAudioMixer()?.getAuxBuses() ?? [])
   const [levels, setLevels] = useState<Record<string, number>>({})
   const [running, setRunning] = useState(false)
   const rafRef = useRef(0)
@@ -95,6 +135,10 @@ export function AudioMixerPage() {
     setRunning(mixer.running)
   }, [sources])
 
+  // The desk is rebuilt when the context restarts, so the bus list has to be
+  // re-read rather than held from first render.
+  useEffect(() => { syncBuses() }, [running, sources])
+
   // Meter poll. rAF rather than an interval so it pauses when the page is not
   // visible instead of burning cycles behind another view.
   useEffect(() => {
@@ -108,6 +152,9 @@ export function AudioMixerPage() {
         // what made every meter read empty.
         for (const [id, l] of Object.entries(mixer.readLevels())) next[id] = l.peak
         next.__master = mixer.readMasterLevels().peak
+        // Busses meter from their own analyser, after the bus fader, so the
+        // number is what leaves the bus rather than what was sent to it.
+        for (const b of mixer.getAuxBuses()) next['aux:' + b.id] = mixer.readAuxLevel(b.id)
         setLevels(next)
       }
       rafRef.current = requestAnimationFrame(tick)
@@ -262,6 +309,17 @@ export function AudioMixerPage() {
               encoder. Changes are live — this is the real audio graph, not a preview.
             </p>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => { ensureRunning(); setShowBuses(o => !o); syncBuses() }}
+              title="Aux sends and bus outputs — a second mix built from the same channels"
+              className={cn('px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors border',
+                showBuses
+                  ? 'bg-[rgb(var(--accent))]/85 border-transparent text-white'
+                  : 'bg-white/[0.05] border-white/10 text-white/55 hover:text-white/85')}
+            >Buses</button>
+          </div>
+
           {!running && (
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 shrink-0">
               <AlertTriangle size={13} className="text-amber-400" />
@@ -326,6 +384,169 @@ export function AudioMixerPage() {
               </div>
             )
           })()}
+
+          {/* Aux sends and bus outputs.
+              A bus is a second mix off the same channels. Pre-fader is what
+              a stage monitor needs — pulling a mic down on air must not take
+              it out of the performer's wedge. Post-fader follows the
+              programme, which is what an overflow room or a separate
+              recording wants. */}
+          {showBuses && (
+            <div className="rounded-xl bg-chrome border border-white/[0.09] p-3 space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/55">
+                  Aux buses
+                </span>
+                <span className="text-[10px] text-white/30">
+                  A second mix off the same channels — monitors, an overflow room, a separate recording
+                </span>
+                <button
+                  onClick={() => { ensureRunning(); getAudioMixer()?.addAuxBus(); syncBuses() }}
+                  className="ml-auto px-2.5 py-1 rounded-md bg-white/[0.07] hover:bg-white/[0.13] text-[10px] font-semibold text-white/75"
+                >+ Add bus</button>
+              </div>
+
+              {buses.length === 0 ? (
+                <p className="text-[11px] text-white/35 py-3 text-center">
+                  No buses yet. Add one, then set how much of each channel it takes.
+                </p>
+              ) : (
+                <>
+                  {/* Bus masters. */}
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {buses.map(b => (
+                      <div key={b.id}
+                        className="shrink-0 w-[104px] rounded-lg bg-well border border-white/[0.08] p-2 flex flex-col items-center gap-1">
+                        <input
+                          value={b.label}
+                          onChange={e => { getAudioMixer()?.renameAuxBus(b.id, e.target.value); syncBuses() }}
+                          title="Name this bus for what it feeds"
+                          className="w-full bg-transparent text-[10px] font-semibold text-white/85 text-center outline-none focus:bg-black/30 rounded"
+                        />
+                        <button
+                          onClick={() => { ensureRunning(); getAudioMixer()?.setAuxPrefader(b.id, !b.prefader); syncBuses() }}
+                          title={b.prefader
+                            ? 'Pre-fader — the programme fader does not move this bus'
+                            : 'Post-fader — this bus follows the programme fader'}
+                          className={cn('w-full py-0.5 rounded text-[8px] font-bold uppercase tracking-wide transition-colors',
+                            b.prefader
+                              ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                              : 'bg-black/35 text-white/45 border border-white/10')}
+                        >{b.prefader ? 'Pre' : 'Post'}</button>
+
+                        <div className="w-full h-px bg-amber-500/30 my-0.5" />
+
+                        <div className="flex items-start gap-1">
+                          <Fader
+                            gain={b.gain}
+                            height={104}
+                            scale={false}
+                            onChange={v => { ensureRunning(); getAudioMixer()?.setAuxGain(b.id, v); syncBuses() }}
+                          />
+                          <Meter db={levels['aux:' + b.id] ?? -60} height={104} width={7} />
+                        </div>
+
+                        <span className="text-[10px] font-mono tabular-nums text-white/70">
+                          {dbLabel(b.gain)}
+                        </span>
+
+                        {/* Where this bus physically goes. The programme is
+                            untouched by this: a bus is a separate mix, so
+                            sending one to a wedge cannot alter what the
+                            audience hears. */}
+                        <select
+                          value={busOut[b.id] ?? ''}
+                          onChange={e => {
+                            ensureRunning()
+                            const device = e.target.value
+                            setBusOut(o => ({ ...o, [b.id]: device }))
+                            if (!device) stopBusRoute(b.id)
+                            else routeBusToDevice(b.id, getAudioMixer()?.auxStream(b.id) ?? null, device)
+                          }}
+                          title="Send this bus to an output — a wedge, an overflow room, an interface"
+                          className="w-full h-[19px] rounded bg-black/40 border border-white/10 text-[8px] text-white/70 px-1 outline-none focus:border-[rgb(var(--accent))]"
+                        >
+                          <option value="">Not routed</option>
+                          {outputs.filter(d => d.deviceId).map(d => (
+                            <option key={d.deviceId} value={d.deviceId}>
+                              {d.label || 'Output ' + d.deviceId.slice(0, 6)}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div className="flex w-full gap-1">
+                          <button
+                            onClick={() => { ensureRunning(); getAudioMixer()?.setAuxMuted(b.id, !b.muted); syncBuses() }}
+                            className={cn('flex-1 py-1 rounded text-[8px] font-bold transition-colors',
+                              b.muted ? 'bg-red-600/80 text-white' : 'bg-emerald-500/15 text-emerald-300')}
+                          >{b.muted ? 'MUTED' : 'ON'}</button>
+                          <button
+                            onClick={() => {
+                              stopBusRoute(b.id)
+                              setBusOut(o => { const n = { ...o }; delete n[b.id]; return n })
+                              getAudioMixer()?.removeAuxBus(b.id)
+                              syncBuses()
+                            }}
+                            title="Remove this bus. Send levels are kept, in case this was a slip."
+                            className="px-1.5 py-1 rounded text-[8px] font-bold bg-white/[0.06] text-white/40 hover:text-rose-300"
+                          >×</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Sends. One row per channel, one knob per bus. */}
+                  {strips.length === 0 ? (
+                    <p className="text-[10.5px] text-white/30 pt-1">
+                      Sends appear here once a channel exists.
+                    </p>
+                  ) : (
+                    <div className="rounded-lg bg-well border border-white/[0.07] overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-white/[0.07]">
+                            <th className="px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-wider text-white/40">
+                              Channel
+                            </th>
+                            {buses.map(b => (
+                              <th key={b.id} className="px-2 py-1.5 text-[9px] font-bold uppercase tracking-wider text-white/40 text-center">
+                                {b.label}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {strips.map(strip => (
+                            <tr key={strip.id} className="border-b border-white/[0.04] last:border-0">
+                              <td className="px-2.5 py-1.5 text-[10.5px] text-white/75 truncate max-w-[150px]">
+                                {strip.label}
+                              </td>
+                              {buses.map(b => (
+                                <td key={b.id} className="px-2 py-1.5 text-center">
+                                  <Knob
+                                    value={mixer?.getSend(strip.id, b.id) ?? 0}
+                                    min={0} max={2} defaultValue={0}
+                                    size={30} color="#38bdf8"
+                                    display={(mixer?.getSend(strip.id, b.id) ?? 0) < 0.001
+                                      ? 'off' : dbLabel(mixer?.getSend(strip.id, b.id) ?? 0)}
+                                    onChange={v => {
+                                      ensureRunning()
+                                      getAudioMixer()?.setSend(strip.id, b.id, v)
+                                      update(strip.id, {})
+                                    }}
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           {/* The rack sits in a panel with rails, the way a hardware desk
               does. It is not decoration: it bounds the channels against the
