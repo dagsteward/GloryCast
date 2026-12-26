@@ -223,18 +223,6 @@ export function BiblePage() {
   // Only what is genuinely installed — see BUILT_IN_TRANSLATIONS.
   const translations = useAvailableTranslations()
 
-  // The library is read asynchronously, so NIV may not be in the list on the
-  // first render. If it never arrives — an operator without it installed —
-  // fall back to whatever is actually there rather than leaving the page
-  // pointed at a translation it cannot load.
-  useEffect(() => {
-    if (!translations.length) return
-    if (translations.some(t => t.id === primaryTx)) return
-    const fallback = translations.find(t => t.id === 'NIV')
-      ?? translations.find(t => t.id === 'WEB')
-      ?? translations[0]
-    if (fallback) setPrimaryTx(fallback.id)
-  }, [translations, primaryTx])
   const [testament,          setTestament]          = useState<'OT'|'NT'>('NT')
   const [bookFilter,         setBookFilter]         = useState('')
   const [selectedBook,       setSelectedBook]       = useState<Book>(BOOKS[42])   // John
@@ -265,6 +253,26 @@ export function BiblePage() {
   const [producerOpen,       setProducerOpen]       = useState(true)
   const [showSecondaryDropdown, setShowSecondaryDropdown] = useState(false)
   const verseRefs = useRef<Map<number, HTMLDivElement>>(new Map())
+
+  // Below the state it reads, not above it. A dependency array is evaluated
+  // during render, at the point the useEffect call is reached — so naming
+  // primaryTx here while it was still declared further down threw
+  // 'Cannot access primaryTx before initialization' on every mount. The
+  // effect body runs after render, which is what made the placement look
+  // harmless; the array does not wait.
+  //
+  // The library is read asynchronously, so NIV may not be in the list on the
+  // first render. If it never arrives — an operator without it installed —
+  // fall back to whatever is actually there rather than leaving the page
+  // pointed at a translation it cannot load.
+  useEffect(() => {
+    if (!translations.length) return
+    if (translations.some(t => t.id === primaryTx)) return
+    const fallback = translations.find(t => t.id === 'NIV')
+      ?? translations.find(t => t.id === 'WEB')
+      ?? translations[0]
+    if (fallback) setPrimaryTx(fallback.id)
+  }, [translations, primaryTx])
 
   // Shared production bus — queueing/taking a verse here drives the same
   // Preview → Program bus that the Production switch deck and monitors use.

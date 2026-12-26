@@ -12,7 +12,6 @@ import { StageDisplayPage } from './pages/StageDisplay'
 import { BibleDisplayPage } from './pages/BibleDisplay'
 import { BiblePage } from './pages/Bible'
 import { AnalyticsPage } from './pages/Analytics'
-import { ModulePlaceholder } from './pages/ModulePlaceholder'
 import { MinimalHomePage } from './pages/MinimalHome'
 import { CommandCenterPage } from './pages/CommandCenter'
 import { ErrorBoundary } from './components/shell/ErrorBoundary'
@@ -20,6 +19,8 @@ import { StageControlPage } from './pages/StageControl'
 import { AudioMixerPage } from './pages/AudioMixerPage'
 import { GraphicsPage } from './pages/Graphics'
 import { PlaybackPage } from './pages/Playback'
+import { RoutingPage } from './pages/Routing'
+import { EventsPage } from './pages/Events'
 import { MediaLibraryPage } from './pages/MediaLibrary'
 
 export function App() {
@@ -57,18 +58,8 @@ export function App() {
             {/* Workspace home screens. */}
             <Route path="/home" element={<MinimalHomePage />} />
             <Route path="/command" element={<CommandCenterPage />} />
-            <Route path="/routing" element={
-              <ModulePlaceholder
-                title="Advanced Routing"
-                description="Matrix routing of sources to program, aux and stream destinations across multiple simultaneous events."
-              />
-            } />
-            <Route path="/events" element={
-              <ModulePlaceholder
-                title="Multi-Event Control"
-                description="Run several services or venues at once, each with its own program output and destinations."
-              />
-            } />
+            <Route path="/routing" element={<RoutingPage />} />
+            <Route path="/events"  element={<EventsPage />} />
 
             {/* Advertised in the sidebar, not yet built. */}
             <Route path="/media" element={<MediaLibraryPage />} />

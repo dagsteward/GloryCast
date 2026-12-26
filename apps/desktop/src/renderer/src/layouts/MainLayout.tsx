@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { useKeyboardScroll } from '../hooks/useKeyboardScroll'
+import { ShortcutHelp } from '../components/shell/ShortcutHelp'
 import { ErrorBoundary } from '../components/shell/ErrorBoundary'
 import { Sidebar } from '../components/shell/Sidebar'
 import { TopBar } from '../components/shell/TopBar'
@@ -45,6 +47,11 @@ export function MainLayout() {
   // resolve against online translations without a per-verse lookup round trip.
   useEffect(() => { void primeApiBibleIds() }, [])
 
+  // Page Down, Home, End and the arrows did nothing anywhere in the app,
+  // because the document is pinned at overflow: hidden and the element that
+  // scrolls belongs to the page, not the shell.
+  useKeyboardScroll()
+
   const content = (
     <main className="flex-1 overflow-hidden relative">
       {/* Per-page boundary, INSIDE the shell: a page that throws leaves the
@@ -55,6 +62,9 @@ export function MainLayout() {
       <ErrorBoundary key={pathname} label={pageLabel}>
         <Outlet />
       </ErrorBoundary>
+      {/* Owns the shortcuts that must work from anywhere — navigation and the
+          overlay bus — and the sheet that lists them. Press ? to see it. */}
+      <ShortcutHelp />
     </main>
   )
 

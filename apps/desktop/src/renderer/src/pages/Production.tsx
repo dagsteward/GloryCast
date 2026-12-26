@@ -13,8 +13,7 @@ import {
   SlidersHorizontal, Play, Radio, MonitorSmartphone, Settings, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, Send,
   RotateCw, Pause, Circle, Link2, ChevronRight, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2,
-} from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall } from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
@@ -29,6 +28,9 @@ import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS 
 import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
+import { OverlayBus } from '../components/production/OverlayBus'
+import { ChromaControl } from '../components/production/ChromaControl'
+import { useRecorder } from '../hooks/useRecorder'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { useFormatStore } from '../stores/formatStore'
@@ -261,6 +263,10 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
         {/* Between the monitors and the sources: a graphic is fired against
             what is on air, so it belongs beside the thing being watched. */}
         <GfxRow />
+        {/* Directly under the graphics row, because both are fired against
+            what is already on air, and a producer scanning for "what is
+            over the shot right now" should find them in one place. */}
+        <Panel className="bg-chrome"><OverlayBus /></Panel>
         <SourcesPanel />
       </div>
       <div className="col-span-2"><AiAssistant onLive={setLiveGraphic} onStage={setStageGraphic} liveRef={liveGraphic?.ref} stageRef={stageGraphic?.ref} /></div>
@@ -577,7 +583,13 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
 
 // ── Sources panel (real, switchable) ───────────────────────────────────────
 
-const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color', 'timer', 'clock', 'ndi', 'network']
+// Every type, which has to mean every type: a source missing from this list
+// is filtered out of ALL SOURCES as well, so it exists, meters, and appears
+// in the multiview while being impossible to put on air. That is what
+// happened to callers — 'guest' was absent, so a caller could be seen and
+// heard and never taken to programme.
+const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color',
+  'timer', 'clock', 'ndi', 'network', 'guest', 'microphone']
 /**
  * Colour sources.
  *
@@ -618,13 +630,14 @@ const CATEGORIES: { label: string; types: SourceType[] }[] = [
   { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
   { label: 'MEDIA',           types: ['media', 'image', 'color'] },
   { label: 'NDI / NETWORK',   types: ['ndi', 'network'] },
+  { label: 'CALLS',           types: ['guest'] },
   { label: 'VIRTUAL',         types: ['color', 'timer', 'clock', 'pattern', 'image'] },
 ]
 
 const SOURCE_ICON: Record<string, typeof Camera> = {
   camera: Camera, screen: Monitor, media: Film, image: ImageIcon,
   color: Palette, timer: TimerIcon, clock: Clock, pattern: Cpu, ndi: Link2, network: Wifi,
-  microphone: Mic,
+  microphone: Mic, guest: PhoneCall,
 }
 
 function SourcesPanel() {
@@ -635,6 +648,7 @@ function SourcesPanel() {
   const assignToProgram = useMediaEngine(s => s.assignToProgram)
   const removeSource    = useMediaEngine(s => s.removeSource)
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
+  const [keyFor, setKeyFor] = useState<string | null>(null)
   const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
   const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
   const setMediaMuted   = useMediaEngine(s => s.setMediaMuted)
@@ -845,6 +859,22 @@ function SourcesPanel() {
                     </div>
 
                     <div className="mt-1 pt-2 px-2 pb-1 border-t border-white/[0.07]">
+                      {/* A flat colour is rarely what someone wants behind a
+                          keyed presenter. The picture they have in mind is a
+                          file on disk, so offer it in the same place rather
+                          than sending them back to the root menu. */}
+                      <button
+                        onClick={() => imageRef.current?.click()}
+                        className="w-full flex items-center gap-2 px-1 py-1.5 mb-1 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                      >
+                        <ImageIcon size={12} className="text-purple-300 shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block text-[11px] text-white/85">Background image</span>
+                          <span className="block text-[9px] text-white/40">
+                            A still to sit behind a keyed shot
+                          </span>
+                        </span>
+                      </button>
                       <label className="flex items-center gap-2 cursor-pointer">
                         <input
                           type="color"
@@ -1010,6 +1040,42 @@ function SourcesPanel() {
                     <Maximize2 size={8} className="text-white/70" />
                     <span className="text-[7px] font-bold uppercase text-white/70">{s.fit ?? 'contain'}</span>
                   </button>
+                )}
+                {/* Key, beside Fit, because both answer "how does this shot
+                    meet the frame" and both are reached mid-setup. A camera
+                    source gets it; a colour or a clock has no background to
+                    remove. */}
+                {s.hasVideo && (s.type === 'camera' || s.type === 'ndi' ||
+                                s.type === 'network' || s.type === 'media' ||
+                                s.type === 'screen' || s.type === 'guest') && (
+                  <button
+                    onClick={e => { e.stopPropagation(); setKeyFor(keyFor === s.id ? null : s.id) }}
+                    title="Remove the background — a green screen, or no screen at all"
+                    className={cn(
+                      'absolute top-1 right-1 h-4 px-1 rounded flex items-center gap-0.5 transition-opacity',
+                      // Always visible. A control that only appears once
+                      // the pointer is already over the tile is one nobody
+                      // finds by looking, and this is the whole entrance to
+                      // keying and virtual backgrounds.
+                      s.chroma?.enabled || s.removeBackground
+                        ? 'bg-emerald-600/80 opacity-100'
+                        : 'bg-black/60 opacity-80 hover:opacity-100',
+                    )}
+                  >
+                    <Wand2 size={8} className="text-white/80" />
+                    <span className="text-[7px] font-bold uppercase text-white/80">KEY</span>
+                  </button>
+                )}
+                {keyFor === s.id && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={e => { e.stopPropagation(); setKeyFor(null) }} />
+                    <div
+                      className="absolute z-40 left-0 top-full mt-1 w-56 rounded-lg bg-chrome border border-white/10 shadow-2xl p-2"
+                      onClick={e => e.stopPropagation()}
+                    >
+                      <ChromaControl sourceId={s.id} />
+                    </div>
+                  </>
                 )}
                 <div className="px-1.5 py-1 bg-chrome flex items-center gap-1">
                   <Icon size={9} className="text-white/40 shrink-0" />
@@ -1551,6 +1617,7 @@ function StreamingPanel({ streaming, setStreaming }: { streaming: boolean; setSt
     destinations.map(d => d.id === id ? { ...d, enabled: !d.enabled } : d),
   )
 
+  const rec = useRecorder()
   const goLive = () => { void (live ? stream.stop() : stream.start()) }
 
   const blocked = stream.encoderAvailable === false
@@ -1620,6 +1687,34 @@ function StreamingPanel({ streaming, setStreaming }: { streaming: boolean; setSt
             : live ? <><Circle size={9} className="fill-white" /> Stop Stream</>
             : <><Radio size={13} /> Go Live{enabled > 0 ? ` · ${enabled}` : ''}</>}
         </button>
+
+        {/* Recording is not a mode of streaming. Most recordings are made
+            with nothing going out at all, and the decision to keep a copy is
+            usually taken after the thing has started — so this is a separate
+            button on its own encoder feed, and pressing it can never disturb
+            a broadcast in progress. */}
+        <button
+          onClick={() => void (rec.isRecording ? rec.stop() : rec.start())}
+          className={cn('w-full py-1.5 rounded-lg text-[11px] font-semibold tracking-wide transition-colors flex items-center justify-center gap-2',
+            rec.isRecording
+              ? 'bg-red-600/20 border border-red-500/50 text-red-200 hover:bg-red-600/30'
+              : 'bg-white/[0.05] border border-white/10 text-white/60 hover:bg-white/[0.09] hover:text-white/85')}
+        >
+          <Circle size={8} className={rec.isRecording ? 'fill-red-400 text-red-400 live-dot' : 'fill-white/40 text-white/40'} />
+          {rec.isRecording
+            ? <>Recording · {Math.floor(rec.elapsed / 60)}:{String(Math.floor(rec.elapsed % 60)).padStart(2, '0')}</>
+            : 'Record'}
+        </button>
+
+        {rec.error && (
+          <p className="text-[9.5px] text-red-300/80 leading-snug">{rec.error}</p>
+        )}
+        {!rec.isRecording && rec.path && !rec.error && (
+          <button onClick={rec.reveal}
+            className="w-full text-[9.5px] text-white/35 hover:text-white/70 transition-colors text-center">
+            Saved · show in folder
+          </button>
+        )}
       </div>
     </Panel>
   )

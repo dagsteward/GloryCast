@@ -77,6 +77,9 @@ class Channel {
   readonly panner: StereoPannerNode
   readonly delay: DelayNode
 
+  /** A microphone in the operator's own room — the only thing that can howl. */
+  isLocalMic = false
+
   // Explicit ArrayBuffer backing: getFloatTimeDomainData rejects a
   // SharedArrayBuffer-backed view, which is what the bare Float32Array type
   // widens to under current lib.dom typings.
@@ -227,6 +230,12 @@ export class AudioMixer {
   private limiter: DynamicsCompressorNode
   private masterAnalyser: AnalyserNode
   private destination: MediaStreamAudioDestinationNode
+  private monitorGain: GainNode
+  private _monitoring = false
+  private _outputDevice = ''
+  private monitorBus: GainNode
+  private monitorLimiter: DynamicsCompressorNode
+  private _monitorSource: 'programme' | 'safe' = 'safe'
   /** Which source is on programme, for channels that follow video. */
   private programSource: string | null = null
 
@@ -274,6 +283,144 @@ export class AudioMixer {
     this.master.connect(this.limiter)
     this.limiter.connect(this.masterAnalyser)
     this.masterAnalyser.connect(this.destination)
+
+    // Built now, connected to the speakers only when asked. Fed from the
+    // analyser so what is heard is what is going out, after the limiter —
+    // monitoring a different point than the programme is how an operator
+    // ends up confidently mixing something nobody else hears.
+    this.monitorGain = this.context.createGain()
+    this.monitorGain.gain.value = 0.8
+
+    // A second, quieter path to the same speakers, carrying everything
+    // except the microphones in this room. That is what makes monitoring on
+    // a laptop possible at all: the howl comes from the room's own mic
+    // hearing the speakers, and nothing else in the mix can cause it. A
+    // caller, a clip, a bed — none of them feed back.
+    this.monitorBus = this.context.createGain()
+    this.monitorLimiter = this.context.createDynamicsCompressor()
+    this.monitorLimiter.threshold.value = -2
+    this.monitorLimiter.knee.value = 0
+    this.monitorLimiter.ratio.value = 20
+    this.monitorLimiter.attack.value = 0.003
+    this.monitorLimiter.release.value = 0.12
+    this.monitorBus.connect(this.monitorLimiter)
+
+    this.applyMonitorSource()
+  }
+
+  /**
+   * Point the monitor at the full programme or at the speaker-safe bus.
+   *
+   * 'safe' is pre-master, so the master fader does not move it — the
+   * monitor has its own level for that. It is also not the exact mix going
+   * out, by design: it is missing this room, which is the entire point.
+   */
+  private applyMonitorSource(): void {
+    try { this.masterAnalyser.disconnect(this.monitorGain) } catch { /* not connected */ }
+    try { this.monitorLimiter.disconnect(this.monitorGain) } catch { /* not connected */ }
+    if (this._monitorSource === 'safe') this.monitorLimiter.connect(this.monitorGain)
+    else this.masterAnalyser.connect(this.monitorGain)
+  }
+
+  setMonitorSource(source: 'programme' | 'safe'): void {
+    if (source === this._monitorSource) return
+    this._monitorSource = source
+    this.applyMonitorSource()
+  }
+
+  get monitorSource(): 'programme' | 'safe' {
+    return this._monitorSource
+  }
+
+  /**
+   * Mark a channel as a microphone in the operator's own room.
+   *
+   * Only these are capable of feeding back, so only these are held off the
+   * safe bus. Called again when a channel changes identity rather than
+   * assumed once, since a source can be replaced under the same id.
+   */
+  setChannelIsLocalMic(id: string, isLocalMic: boolean): void {
+    const channel = this.channels.get(id)
+    if (!channel) return
+    if (channel.isLocalMic === isLocalMic) return
+    channel.isLocalMic = isLocalMic
+    try { channel.gainNode.disconnect(this.monitorBus) } catch { /* not connected */ }
+    if (!isLocalMic) channel.gainNode.connect(this.monitorBus)
+  }
+
+  /**
+   * Hear the programme mix on this machine.
+   *
+   * Off until asked, and it stays that way, because in a room with an open
+   * microphone this is a feedback loop: the speakers feed the mic, the mic
+   * feeds the mix, the mix feeds the speakers. Headphones make it safe;
+   * nothing in software can.
+   *
+   * Without it the operator hears nothing at all — not the programme, and
+   * not a remote caller, who exists only as a channel on this desk.
+   */
+  setMonitor(on: boolean): void {
+    if (on === this._monitoring) return
+    try {
+      if (on) this.monitorGain.connect(this.context.destination)
+      else this.monitorGain.disconnect(this.context.destination)
+      this._monitoring = on
+    } catch {
+      // Disconnecting something already disconnected throws; the state it
+      // was trying to reach is the state we are in, so record it.
+      this._monitoring = on
+    }
+  }
+
+  get monitoring(): boolean {
+    return this._monitoring
+  }
+
+  /** Monitor loudness, which must not touch what is broadcast. */
+  setMonitorLevel(value: number): void {
+    const v = Math.max(0, Math.min(1.5, value))
+    this.monitorGain.gain.setTargetAtTime(v, this.context.currentTime, 0.02)
+  }
+
+  get monitorLevel(): number {
+    return this.monitorGain.gain.value
+  }
+
+  /**
+   * Which physical output the monitor plays out of.
+   *
+   * Worth having separately from the system default, because the default
+   * is whatever Windows last decided — frequently an HDMI monitor with no
+   * speakers, or a headset that is no longer plugged in. Monitoring that
+   * sounds like monitoring that is broken, and the operator has no way to
+   * tell the two apart.
+   *
+   * Only the monitor moves. Everything that is broadcast leaves through
+   * MediaStreamDestination nodes, which no output device touches, so a
+   * wrong choice here can make the room silent but can never affect what
+   * the audience hears.
+   */
+  async setOutputDevice(deviceId: string): Promise<boolean> {
+    const ctx = this.context as AudioContext & { setSinkId?: (id: string) => Promise<void> }
+    if (typeof ctx.setSinkId !== 'function') return false
+    try {
+      // '' is the documented way to ask for the default again, and is not
+      // the same as a device whose id happens to be empty.
+      await ctx.setSinkId(deviceId)
+      this._outputDevice = deviceId
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  get outputDevice(): string {
+    return this._outputDevice
+  }
+
+  /** Whether this build can choose an output at all. */
+  get canChooseOutput(): boolean {
+    return typeof (this.context as AudioContext & { setSinkId?: unknown }).setSinkId === 'function'
   }
 
   /**
@@ -323,6 +470,10 @@ export class AudioMixer {
       delayMs: 0,
     })
     channel.gainNode.connect(this.master)
+    // On the safe bus until told otherwise. A caller arriving mid-service
+    // should be audible immediately; a mic that joins silently and then
+    // turns out to howl is the worse failure of the two.
+    channel.gainNode.connect(this.monitorBus)
     this.channels.set(id, channel)
 
     // Every existing guest should hear this new channel -- except the guest

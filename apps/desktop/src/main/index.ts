@@ -6,6 +6,8 @@ import { createWindowManager } from './window-manager'
 import { registerSystemStats } from './system-stats'
 import { registerEncoder, shutdownEncoder } from './encoder'
 import { registerClips } from './clips'
+import { registerRecordings } from './recordings'
+import { registerAssets } from './assets'
 import { registerNdi } from './ndi'
 import { registerNdiReceive, stopAllNdiReceivers } from './ndiReceive'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
@@ -267,6 +269,8 @@ async function bootstrap() {
   registerSystemStats()
   registerEncoder(() => mainWindow)
   registerClips(() => mainWindow)
+  registerRecordings()
+  registerAssets()
   registerNdi()
   registerWhisper()
   registerLicensing()

@@ -9,12 +9,16 @@ import {
   type TransitionKind,
   type FitMode,
   type Layer,
+  type ChromaKey,
 } from '@glorycast/media-engine'
 import { useMediaEngine, getStream, NO_TRANSFORM, type SourceTransform } from './useMediaEngine'
 import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
 import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
+import { useOverlayStore, rectForLayout } from '../stores/overlayStore'
 import { useVerticalStore, VERTICAL_FEED, type VerticalFit } from '../stores/verticalStore'
+import { backgroundId, type VirtualBackground } from '../lib/virtualBackground'
+import { segmentedId, startRemoval, stopRemoval, isRemoving } from '../lib/backgroundRemover'
 import { useGraphicsStore } from '../stores/graphicsStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -191,6 +195,15 @@ function releaseVideo(id: string): void {
 interface PipSpec { sourceId: string; rect: PipRect; radius: number }
 
 /**
+ * One live overlay channel, already resolved to a rectangle.
+ *
+ * Carried as an ordered list so the compositor never has to know what the
+ * numbers mean: position in the array IS the stacking order, 1 first and
+ * therefore furthest back.
+ */
+interface OverlaySpec { sourceId: string; rect: PipRect; radius: number }
+
+/**
  * The layers for one source: the picture, plus a blurred backdrop when it
  * is asked for, placed and sized by the source's own transform.
  *
@@ -200,7 +213,12 @@ interface PipSpec { sourceId: string; rect: PipRect; radius: number }
  */
 function baseLayers(
   id: string, sourceId: string, fit: FitMode | 'blur', transform?: SourceTransform,
+  chroma?: ChromaKey, background?: VirtualBackground, removed?: boolean,
 ): Layer[] {
+  // The cut-out is a texture of its own, so switching the effect off is a
+  // change of which one this layer samples rather than a teardown of the
+  // camera behind it.
+  const pictureId = removed ? segmentedId(sourceId) : sourceId
   const t = transform ?? NO_TRANSFORM
   const moved = t.scale !== 1 || t.x !== 0 || t.y !== 0
   // Scaling happens about the centre, so a source grows and shrinks where
@@ -210,35 +228,61 @@ function baseLayers(
     : undefined
 
   const out: Layer[] = []
-  if (fit === 'blur') {
+
+  // A virtual background goes underneath everything, and only where the
+  // key is actually removing something. Drawing it behind an unkeyed shot
+  // would cost a layer to render a picture the camera completely covers.
+  // Either route ends with a subject on transparency, so a virtual
+  // background belongs behind both.
+  const keyed = Boolean(chroma?.enabled) || Boolean(removed)
+  if (keyed && background && background.kind !== 'none' && background.kind !== 'blur') {
+    out.push(createLayer(`${id}-vbg`, backgroundId(sourceId), { fit: 'cover' }))
+  }
+
+  // 'blur' as a background means a blurred copy of the shot itself, which
+  // is the same layer the blur fit already builds — so a keyed presenter
+  // asking for it gets one even when the fit is something else.
+  if (fit === 'blur' || (keyed && background?.kind === 'blur')) {
     // Deliberately NOT given the transform. The backdrop's whole job is to
     // fill the frame, so shrinking it with the picture would reintroduce
     // the black edges it exists to remove, and moving it would drag the
     // fill away from the side that needs it most.
     out.push(createLayer(`${id}-bg`, sourceId, {
       fit: 'cover',
-      blur: 0.03,
-      color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },
+      // Blurred harder and pushed further down than a backdrop behind a
+      // face would need. A wide graphic in a tall frame fills only a third
+      // of the height, so most of what a phone shows is backdrop, and at
+      // the old settings a slide's own background sat almost as bright as
+      // the slide — the eye had nothing to land on and the text read as
+      // part of a busy field. Dropped well back, the picture reads as the
+      // subject and the rest as surround.
+      blur: 0.05,
+      color: { brightness: -0.34, contrast: 0.86, saturation: 0.55 },
     }))
   }
-  out.push(createLayer(id, sourceId, {
+  out.push(createLayer(id, pictureId, {
     ...(rect ? { rect } : {}),
     fit: fit === 'blur' ? 'contain' : fit,
   }))
+  // Only the picture is keyed. A blur-fill backdrop is a copy of the same
+  // shot: keying it too would punch the same hole through both and leave
+  // nothing but the blurred edge.
+  if (chroma?.enabled && out.length) out[out.length - 1].chroma = chroma
   return out
 }
 
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
   fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
-  transform?: SourceTransform,
+  transform?: SourceTransform, overlays: OverlaySpec[] = [], chroma?: ChromaKey,
+  background?: VirtualBackground, removed?: boolean,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
   // anything that is not 16:9, which silently cut the top and bottom off a
   // portrait clip with no way to see the whole frame. The compositor has
   // always supported contain/stretch; nothing passed the value through.
-  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform))
+  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform, chroma, background, removed))
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
   // PiP sits above the base shot and below every graphic: a name strap or a
@@ -249,6 +293,15 @@ function buildScene(
       rect: pip.rect, fit: 'cover', cornerRadius: pip.radius,
     }))
   }
+  // The overlay bus sits above the inset and below every graphic, in channel
+  // order: 1 is laid down first and so ends up furthest back, 4 on top. A
+  // name strap still has to read over all of them, which is why graphics
+  // come after.
+  overlays.forEach((o, i) => {
+    layers.push(createLayer(`${id}-ov${i + 1}`, o.sourceId, {
+      rect: o.rect, fit: 'cover', cornerRadius: o.radius,
+    }))
+  })
   if (withGraphic) layers.push(createLayer(`${id}-gfx`, GRAPHIC_SOURCE_ID))
   // Broadcast graphics sit above scripture: a name strap or ticker should
   // read over a verse, not under it. Also never refitted — authored at frame
@@ -269,11 +322,21 @@ function buildScene(
  */
 export function buildVerticalScene(
   sourceId: string, label: string, fit: VerticalFit, withGraphics: boolean,
-  transform?: SourceTransform,
+  transform?: SourceTransform, chroma?: ChromaKey,
+  background?: VirtualBackground, removed?: boolean,
 ): Scene {
   const layers: Layer[] = []
 
-  layers.push(...baseLayers('vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform))
+  // The same keying and the same background as programme. Without these the
+  // vertical feed showed the raw source: a presenter who is standing in
+  // front of a virtual background on the wide output is still standing in
+  // front of a green screen on the phone one, and a graphic whose
+  // background was keyed out comes back. Two outputs of one shot have to be
+  // the same shot.
+  layers.push(...baseLayers(
+    'vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform,
+    chroma, background, removed,
+  ))
 
   // Graphics are authored at frame size, so they are never refitted.
   if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_VERT_ID))
@@ -355,6 +418,7 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
   const pipCorner = usePipStore(s => s.corner)
   const pipSize   = usePipStore(s => s.size)
   const pipRadius = usePipStore(s => s.radius)
+  const overlayChannels = useOverlayStore(s => s.channels)
 
   const graphicRef = useRef(liveGraphic)
   graphicRef.current = liveGraphic
@@ -376,6 +440,21 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
       if (video) {
         liveIds.add(source.id)
         compositor.registerSource(source.id, video)
+      }
+    }
+
+    // Segmentation follows the flag, and only for sources that have one. It
+    // is started here rather than from the control that sets the flag
+    // because this is where a source's video element lives, and because a
+    // reload has to bring a cut-out back without anyone pressing anything.
+    for (const source of sources) {
+      const want = Boolean(source.removeBackground) && source.hasVideo !== false
+      const have = isRemoving(source.id)
+      if (want && !have) {
+        const video = _videos.get(source.id)
+        if (video) void startRemoval(source.id, video)
+      } else if (!want && have) {
+        stopRemoval(source.id)
       }
     }
 
@@ -433,28 +512,57 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
       ? { sourceId: pipSource, rect: rectFor(pipCorner, pipSize), radius: pipRadius }
       : null
 
+    // Channel order is stacking order, so the array is walked as-is. A
+    // channel showing the same source as the programme is dropped: it would
+    // paint a copy of the shot over itself and look like a stuck frame.
+    const overlays: OverlaySpec[] = overlayChannels
+      .filter(c => c.visible && c.sourceId && c.sourceId !== programId)
+      .map(c => ({
+        sourceId: c.sourceId as string,
+        rect: rectForLayout(c.layout, c.size),
+        // A full-frame overlay has no corners to round, and rounding one
+        // would show the shot beneath through the notches.
+        radius: c.layout === 'full' ? 0 : c.radius,
+      }))
+
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform),
+          programSrc?.transform, overlays, programSrc?.chroma, programSrc?.background, programSrc?.removeBackground),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
-                 previewSrc?.transform),
+                 previewSrc?.transform, overlays, previewSrc?.chroma, previewSrc?.background, previewSrc?.removeBackground),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and
-    // becomes a second shot. Null puts it back on programme, where the
-    // compositor's own fit and reframe apply instead.
-    const vertLabel = sources.find(s => s.id === vertSource)?.label ?? 'Vertical'
+    // becomes a second shot. With none chosen it follows programme — but it
+    // still has to be composed for a 9:16 frame, which is what this used to
+    // skip: handing the output a null scene let it render the programme's
+    // own scene instead, and that scene's layers are laid out for a wide
+    // frame. Every vertical fit then did nothing, because none of them was
+    // ever consulted; the picture was simply cropped to the middle sliver.
+    //
+    // A centred face survives that and the bug stayed hidden. A full-width
+    // graphic does not: a 1280x700 NDI slide lost both ends of every line,
+    // which is what finally made it visible.
+    const vertFrom = vertSource ?? programId
+    const vertSrc = sources.find(s => s.id === vertFrom)
+    const vertLabel = vertSrc?.label ?? 'Vertical'
     compositor.setOutputScene(
       VERTICAL_FEED,
-      vertSource ? buildVerticalScene(vertSource, vertLabel, vertFit, graphicsOn) : null,
+      vertFrom
+        ? buildVerticalScene(
+            vertFrom, vertLabel, vertFit, graphicsOn, undefined,
+            vertSrc?.chroma, vertSrc?.background, vertSrc?.removeBackground,
+          )
+        : null,
     )
   }, [programId, previewId, sources, liveGraphic, liveGraphics,
-      pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit])
+      pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit,
+      overlayChannels])
 
   return {
     take: (kind, durationMs) => {

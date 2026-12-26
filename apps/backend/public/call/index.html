@@ -34,9 +34,15 @@
   /* Mirrored for the front lens only: a self view should behave like a
      mirror, but the rear camera is pointed at the world, and flipping that
      makes any writing in shot read backwards. */
-  .stage video { width: 100%; height: 100%; object-fit: cover; display: block;
-                 transform: scaleX(-1); }
-  .stage.rear video { transform: none; }
+  .stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* Scoped to the self-view, never to the programme. As '.stage video' this
+     also mirrored the producer's return the moment it arrived and became
+     the stage, so the guest watched the show back to front and every lower
+     third read backwards -- while their own picture, which is the one thing
+     that should be mirrored, looked perfectly normal and gave nothing
+     away. */
+  .stage #self { transform: scaleX(-1); }
+  .stage.rear #self { transform: none; }
 
   .flip {
     position: absolute; top: 14px; right: 14px; z-index: 4;
@@ -48,7 +54,9 @@
   .flip.show { display: grid; }
   .flip:active { transform: scale(.93); }
   .flip svg { width: 20px; height: 20px; }
-  .stage.off video { opacity: 0; }
+  /* The guest's own camera only. A bare 'video' here also caught the
+     programme return, so turning the camera off blanked the show. */
+  .stage.off #self { opacity: 0; }
   /* The programme return. Behind the self-view until it arrives, so the
      guest sees their own camera from the moment the page opens. */
   #prog {

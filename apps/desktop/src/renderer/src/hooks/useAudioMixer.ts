@@ -55,6 +55,15 @@ export function useAudioMixer() {
       if (!mixer.hasChannel(source.id)) {
         mixer.addChannel(source.id, source.label, stream)
       }
+      // A microphone or a camera's built-in mic is in the same room as the
+      // speakers; a caller, a clip or an NDI feed is not. Only the former
+      // can feed back, so only the former comes off the safe monitor bus.
+      // Set every pass, not only on create, because a source can be swapped
+      // for another kind under the same id.
+      mixer.setChannelIsLocalMic(
+        source.id,
+        source.type === 'microphone' || source.type === 'camera',
+      )
     }
 
     for (const channel of mixer.getChannels()) {
@@ -111,6 +120,14 @@ export function useAudioMixer() {
       if (mixer) setChannels(mixer.getChannels())
     },
     setMasterGain: (gain: number) => mixer?.setMasterGain(gain),
+    setMonitor: (on: boolean) => mixer?.setMonitor(on),
+    setMonitorLevel: (v: number) => mixer?.setMonitorLevel(v),
+    monitoring: mixer?.monitoring ?? false,
+    setOutputDevice: (id: string) => mixer?.setOutputDevice(id) ?? Promise.resolve(false),
+    outputDevice: mixer?.outputDevice ?? '',
+    canChooseOutput: mixer?.canChooseOutput ?? false,
+    setMonitorSource: (src: 'programme' | 'safe') => mixer?.setMonitorSource(src),
+    monitorSource: mixer?.monitorSource ?? 'safe',
     masterGain: mixer?.masterGain ?? 1,
     resetClips: () => mixer?.resetClipIndicators(),
   }

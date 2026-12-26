@@ -84,7 +84,7 @@ const VERTICAL_FEEDS: Record<string, { width: number; height: number }> = {
 export const CLIP_BUFFER_SECONDS = 180
 
 /** Pick the best container the runtime will actually give us. */
-function chooseMimeType(): string | null {
+export function chooseMimeType(): string | null {
   const candidates = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',

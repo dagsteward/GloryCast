@@ -570,6 +570,16 @@ export class Compositor {
     // air, and a caller passing pixels by mistake hits it immediately.
     p.setFloat('u_cornerRadius', Math.max(0, Math.min(0.5, layer.cornerRadius)))
     p.setFloat('u_blur', Math.max(0, Math.min(0.1, layer.blur ?? 0)))
+
+    // Chroma key. Off is the common case and costs one uniform.
+    const ck = layer.chroma
+    p.setBool('u_keyOn', Boolean(ck?.enabled))
+    if (ck?.enabled) {
+      p.setVec3('u_keyColor', ck.color.r, ck.color.g, ck.color.b)
+      p.setFloat('u_keySimilarity', Math.max(0.01, Math.min(1, ck.similarity)))
+      p.setFloat('u_keySmooth', Math.max(0.001, Math.min(0.5, ck.smoothness)))
+      p.setFloat('u_keySpill', Math.max(0, Math.min(1, ck.spill)))
+    }
     p.setVec2('u_rectAspect', rect.width * target.width, rect.height * target.height)
     p.setTexture('u_tex', texture.texture, 0)
 
