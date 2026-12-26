@@ -229,8 +229,15 @@ function baseLayers(
     // fill away from the side that needs it most.
     out.push(createLayer(`${id}-bg`, sourceId, {
       fit: 'cover',
-      blur: 0.03,
-      color: { brightness: -0.18, contrast: 0.92, saturation: 0.75 },
+      // Blurred harder and pushed further down than a backdrop behind a
+      // face would need. A wide graphic in a tall frame fills only a third
+      // of the height, so most of what a phone shows is backdrop, and at
+      // the old settings a slide's own background sat almost as bright as
+      // the slide — the eye had nothing to land on and the text read as
+      // part of a busy field. Dropped well back, the picture reads as the
+      // subject and the rest as surround.
+      blur: 0.05,
+      color: { brightness: -0.34, contrast: 0.86, saturation: 0.55 },
     }))
   }
   out.push(createLayer(id, sourceId, {
@@ -485,12 +492,21 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     )
 
     // A vertical feed on its own camera stops being a crop of programme and
-    // becomes a second shot. Null puts it back on programme, where the
-    // compositor's own fit and reframe apply instead.
-    const vertLabel = sources.find(s => s.id === vertSource)?.label ?? 'Vertical'
+    // becomes a second shot. With none chosen it follows programme — but it
+    // still has to be composed for a 9:16 frame, which is what this used to
+    // skip: handing the output a null scene let it render the programme's
+    // own scene instead, and that scene's layers are laid out for a wide
+    // frame. Every vertical fit then did nothing, because none of them was
+    // ever consulted; the picture was simply cropped to the middle sliver.
+    //
+    // A centred face survives that and the bug stayed hidden. A full-width
+    // graphic does not: a 1280x700 NDI slide lost both ends of every line,
+    // which is what finally made it visible.
+    const vertFrom = vertSource ?? programId
+    const vertLabel = sources.find(s => s.id === vertFrom)?.label ?? 'Vertical'
     compositor.setOutputScene(
       VERTICAL_FEED,
-      vertSource ? buildVerticalScene(vertSource, vertLabel, vertFit, graphicsOn) : null,
+      vertFrom ? buildVerticalScene(vertFrom, vertLabel, vertFit, graphicsOn) : null,
     )
   }, [programId, previewId, sources, liveGraphic, liveGraphics,
       pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit,
