@@ -33,6 +33,7 @@ import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { useFormatStore } from '../stores/formatStore'
 import { FormatPicker } from '../components/production/FormatPicker'
+import { FramingPicker } from '../components/production/FramingPicker'
 
 /**
  * Ceiling on monitor height. The switcher's lower half — sources, the mixer,
@@ -719,6 +720,9 @@ function SourcesPanel() {
           {/* Beside Add Source because both answer "what am I making?", and
               because the shape has to be settled before sources are framed. */}
           <FormatPicker compact />
+          {/* Framing sits next to shape because they are the same decision
+              taken twice: what the frame is, then how a source meets it. */}
+          <FramingPicker compact />
           <button onClick={() => setMenuOpen(o => !o)} className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-600/80 hover:bg-purple-600 text-[11px] font-medium text-white">
             <Plus size={12} /> Add Source
           </button>
@@ -888,9 +892,12 @@ function SourcesPanel() {
                     />
                   </div>
                 )}
-                {/* Fit control — anything whose native aspect may not be 16:9.
-                    Camera, screen and generated sources are already frame-shaped. */}
-                {(s.type === 'image' || s.type === 'media') && (
+                {/* Fit control — on every source that carries a picture. It
+                    was limited to images and media on the assumption that
+                    cameras and network sources are already frame-shaped, which
+                    is wrong: an NDI sender at 1280x700 is not 16:9, and neither
+                    is every webcam. */}
+                {s.hasVideo && (
                   <button
                     onClick={e => {
                       e.stopPropagation()
