@@ -98,6 +98,17 @@ function writeJson(path: string, value: unknown): void {
 }
 
 /** Verify the server's signature over a licence payload. */
+/**
+ * The API wraps every success as { success, data }. A self-hosted licence
+ * server need not, so accept either rather than tying the app to one shape.
+ * Reading the envelope as the licence leaves payload and signature undefined,
+ * which fails verification and reports a bad key when the key was fine.
+ */
+function unwrap(body: unknown): SignedLicense {
+  const b = body as { success?: boolean; data?: unknown }
+  return (b && typeof b === 'object' && 'data' in b ? b.data : body) as SignedLicense
+}
+
 function isSignatureValid(license: SignedLicense): boolean {
   try {
     const key = createPublicKey(LICENSE_PUBLIC_KEY)
@@ -218,7 +229,7 @@ async function activate(key: string): Promise<{ ok: true } | { ok: false; error:
       return { ok: false, error: detail || `Activation failed (${response.status}).` }
     }
 
-    const signed = (await response.json()) as SignedLicense
+    const signed = unwrap(await response.json())
 
     // Never trust the server blindly: a licence that does not verify against
     // our embedded key is worthless, and storing it would produce a confusing
@@ -259,7 +270,7 @@ async function refresh(): Promise<void> {
     })
     if (!response.ok) return
 
-    const signed = (await response.json()) as SignedLicense
+    const signed = unwrap(await response.json())
     if (!isSignatureValid(signed)) return
 
     writeJson(licenseFile(), { ...signed, lastValidatedAt: new Date().toISOString() })
