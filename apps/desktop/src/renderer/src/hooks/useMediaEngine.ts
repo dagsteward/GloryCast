@@ -8,6 +8,10 @@
  */
 import { create } from 'zustand'
 import { DEFAULT_CHROMA, type ChromaKey } from '@glorycast/media-engine'
+import {
+  setVirtualBackground, clearVirtualBackground,
+  NO_BACKGROUND, type VirtualBackground,
+} from '../lib/virtualBackground'
 
 /**
  * Chromium exposes the SAME physical microphone/camera as multiple
@@ -74,6 +78,10 @@ export interface MediaSourceMeta {
   transform?: SourceTransform
   /** Chroma key, for a presenter shot against a screen. */
   chroma?: ChromaKey
+  /** What shows through once the real background is removed. */
+  background?: VirtualBackground
+  /** Cut the subject out with the segmentation model, no screen needed. */
+  removeBackground?: boolean
   /** Media clips only — transport and per-clip audio. */
   playing?: boolean
   loop?: boolean
@@ -514,6 +522,8 @@ interface MediaEngineState {
   setSourceFit:      (id: string, fit: SourceFit) => void
   /** Move and resize a source within the frame. */
   setSourceChroma:   (id: string, patch: Partial<ChromaKey>) => void
+  setSourceBackground: (id: string, bg: VirtualBackground) => void
+  setSourceRemoval:  (id: string, on: boolean) => void
   setSourceTransform: (id: string, t: Partial<SourceTransform>) => void
   resetSourceTransform: (id: string) => void
   toggleMediaPlayback: (id: string) => void
@@ -884,6 +894,25 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     setSourceFit: (id, fit) => {
       _fits.set(id, fit)
       set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, fit } : x) }))
+    },
+
+    setSourceRemoval: (id, on) => {
+      set(s => ({
+        sources: s.sources.map(x => x.id === id ? { ...x, removeBackground: on } : x),
+      }))
+    },
+
+    setSourceBackground: (id, bg) => {
+      // Drawn and registered before the state lands, so the first frame
+      // the compositor renders with a background already has one.
+      void (bg.kind === 'none'
+        ? Promise.resolve(clearVirtualBackground(id))
+        : setVirtualBackground(id, bg)
+      ).then(() => {
+        set(s => ({
+          sources: s.sources.map(x => x.id === id ? { ...x, background: bg } : x),
+        }))
+      })
     },
 
     setSourceChroma: (id, patch) => {

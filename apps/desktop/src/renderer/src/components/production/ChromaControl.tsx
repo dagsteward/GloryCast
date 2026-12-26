@@ -1,4 +1,7 @@
-import { Wand2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Wand2, Sparkles, ImageIcon, Ban, Droplets } from 'lucide-react'
+import { removalAvailable } from '../../lib/backgroundRemover'
+import { NO_BACKGROUND, type BackgroundKind } from '../../lib/virtualBackground'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { DEFAULT_CHROMA } from '@glorycast/media-engine'
 import { cn } from '../../lib/utils'
@@ -31,10 +34,18 @@ const hex = (c: { r: number; g: number; b: number }) =>
 export function ChromaControl({ sourceId }: { sourceId: string }) {
   const source = useMediaEngine(s => s.sources.find(x => x.id === sourceId))
   const setChroma = useMediaEngine(s => s.setSourceChroma)
+  const setRemoval = useMediaEngine(s => s.setSourceRemoval)
+  const setBackground = useMediaEngine(s => s.setSourceBackground)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [canRemove, setCanRemove] = useState<boolean | null>(null)
+  useEffect(() => { void removalAvailable().then(setCanRemove) }, [])
   if (!source) return null
 
   const ck = { ...DEFAULT_CHROMA, ...source.chroma }
   const current = hex(ck.color)
+  const bg = source.background ?? NO_BACKGROUND
+  const removing = Boolean(source.removeBackground)
+  const anyKey = ck.enabled || removing
 
   /** Average the top-left corner of the live picture and key on that. */
   function sample() {
@@ -60,15 +71,34 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
 
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={ck.enabled}
-          onChange={e => setChroma(sourceId, { enabled: e.target.checked })}
-          className="accent-purple-500"
+      {/* Two ways to the same place, named by what the room looks like
+          rather than by the technique, because that is what the operator
+          knows: there is a screen behind them, or there is not. */}
+      <div className="grid grid-cols-3 gap-1">
+        <MethodButton
+          label="Off" icon={Ban} active={!anyKey}
+          onClick={() => { setChroma(sourceId, { enabled: false }); setRemoval(sourceId, false) }}
         />
-        <span className="text-[11px] font-medium text-white/85">Remove background</span>
-      </label>
+        <MethodButton
+          label="Screen" icon={Wand2} active={ck.enabled}
+          title="Chroma key — a green or blue screen behind the subject"
+          onClick={() => { setRemoval(sourceId, false); setChroma(sourceId, { enabled: true }) }}
+        />
+        <MethodButton
+          label="Auto" icon={Sparkles} active={removing} disabled={canRemove === false}
+          title={canRemove === false
+            ? 'The segmentation model could not be loaded'
+            : 'No screen needed — a model decides what is the subject'}
+          onClick={() => { setChroma(sourceId, { enabled: false }); setRemoval(sourceId, true) }}
+        />
+      </div>
+
+      {removing && (
+        <p className="text-[9px] leading-snug text-white/35">
+          No screen needed. Edges are softer than a keyed screen and it costs
+          some GPU, so prefer Screen when you have one.
+        </p>
+      )}
 
       {ck.enabled && (
         <>
@@ -114,7 +144,91 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
           </p>
         </>
       )}
+
+      {anyKey && (
+        <div className="pt-2 border-t border-white/[0.07] space-y-1.5">
+          <p className="text-[9px] font-bold uppercase tracking-wider text-white/40">
+            Behind the subject
+          </p>
+          <div className="grid grid-cols-4 gap-1">
+            <BgButton label="None"  icon={Ban}      active={bg.kind === 'none'}
+              onClick={() => setBackground(sourceId, NO_BACKGROUND)} />
+            <BgButton label="Blur"  icon={Droplets} active={bg.kind === 'blur'}
+              title="A blurred copy of the real room"
+              onClick={() => setBackground(sourceId, { kind: 'blur' })} />
+            <BgButton label="Colour" icon={Wand2}   active={bg.kind === 'colour'}
+              onClick={() => setBackground(sourceId, { kind: 'colour', colour: bg.colour ?? '#101014' })} />
+            <BgButton label="Image" icon={ImageIcon} active={bg.kind === 'image'}
+              onClick={() => fileRef.current?.click()} />
+          </div>
+
+          {bg.kind === 'colour' && (
+            <input
+              type="color" value={bg.colour ?? '#101014'}
+              onChange={e => setBackground(sourceId, { kind: 'colour', colour: e.target.value })}
+              className="w-full h-6 bg-transparent cursor-pointer"
+            />
+          )}
+
+          <input
+            ref={fileRef} type="file" accept="image/*" className="hidden"
+            onChange={e => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (!f) return
+              // Held as a data URL rather than a path, so the background
+              // survives a reload and a packaged build where the file may
+              // sit outside anything the renderer is allowed to read.
+              const reader = new FileReader()
+              reader.onload = () => setBackground(sourceId, { kind: 'image', dataUrl: String(reader.result) })
+              reader.readAsDataURL(f)
+            }}
+          />
+
+          {bg.kind === 'image' && bg.dataUrl && (
+            <img src={bg.dataUrl} alt="" className="w-full h-12 object-cover rounded border border-white/10" />
+          )}
+        </div>
+      )}
     </div>
+  )
+}
+
+function MethodButton({ label, icon: Icon, active, onClick, title, disabled }: {
+  label: string; icon: typeof Wand2; active: boolean; onClick: () => void
+  title?: string; disabled?: boolean
+}) {
+  return (
+    <button
+      onClick={onClick} disabled={disabled} title={title}
+      className={cn(
+        'flex flex-col items-center gap-0.5 py-1.5 rounded border transition-colors',
+        disabled ? 'border-white/[0.06] text-white/20 cursor-not-allowed'
+          : active ? 'border-purple-400/70 bg-purple-600/20 text-white/90'
+          : 'border-white/12 text-white/55 hover:border-white/25 hover:text-white/80',
+      )}
+    >
+      <Icon size={11} />
+      <span className="text-[9px] font-medium">{label}</span>
+    </button>
+  )
+}
+
+function BgButton({ label, icon: Icon, active, onClick, title }: {
+  label: string; icon: typeof Wand2; active: boolean; onClick: () => void; title?: string
+}) {
+  return (
+    <button
+      onClick={onClick} title={title}
+      className={cn(
+        'flex flex-col items-center gap-0.5 py-1 rounded border transition-colors',
+        active ? 'border-purple-400/70 bg-purple-600/15 text-white/90'
+               : 'border-white/10 text-white/50 hover:border-white/25 hover:text-white/80',
+      )}
+    >
+      <Icon size={10} />
+      <span className="text-[8.5px]">{label}</span>
+    </button>
   )
 }
 

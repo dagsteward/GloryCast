@@ -84,6 +84,10 @@ contextBridge.exposeInMainWorld('glorycast', {
     start: (feed: string, config: unknown) => ipcRenderer.invoke('encoder:start', feed, config),
   },
 
+  assets: {
+    read: (rel: string) => ipcRenderer.invoke('assets:read', rel),
+  },
+
   recordings: {
     path:   (label?: string) => ipcRenderer.invoke('recordings:path', label),
     dir:    () => ipcRenderer.invoke('recordings:dir'),

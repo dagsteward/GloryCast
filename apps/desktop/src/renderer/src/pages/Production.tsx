@@ -1043,12 +1043,16 @@ function SourcesPanel() {
                                 s.type === 'network' || s.type === 'media' || s.type === 'screen') && (
                   <button
                     onClick={e => { e.stopPropagation(); setKeyFor(keyFor === s.id ? null : s.id) }}
-                    title="Chroma key — remove a green or blue background"
+                    title="Remove the background — a green screen, or no screen at all"
                     className={cn(
                       'absolute top-1 right-1 h-4 px-1 rounded flex items-center gap-0.5 transition-opacity',
-                      s.chroma?.enabled
+                      // Always visible. A control that only appears once
+                      // the pointer is already over the tile is one nobody
+                      // finds by looking, and this is the whole entrance to
+                      // keying and virtual backgrounds.
+                      s.chroma?.enabled || s.removeBackground
                         ? 'bg-emerald-600/80 opacity-100'
-                        : 'bg-black/60 opacity-0 group-hover:opacity-100',
+                        : 'bg-black/60 opacity-80 hover:opacity-100',
                     )}
                   >
                     <Wand2 size={8} className="text-white/80" />

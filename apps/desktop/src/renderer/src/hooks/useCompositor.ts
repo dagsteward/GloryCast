@@ -17,6 +17,8 @@ import { useEngineStore } from '../stores/engineStore'
 import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
 import { useOverlayStore, rectForLayout } from '../stores/overlayStore'
 import { useVerticalStore, VERTICAL_FEED, type VerticalFit } from '../stores/verticalStore'
+import { backgroundId, type VirtualBackground } from '../lib/virtualBackground'
+import { segmentedId, startRemoval, stopRemoval, isRemoving } from '../lib/backgroundRemover'
 import { useGraphicsStore } from '../stores/graphicsStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -211,8 +213,12 @@ interface OverlaySpec { sourceId: string; rect: PipRect; radius: number }
  */
 function baseLayers(
   id: string, sourceId: string, fit: FitMode | 'blur', transform?: SourceTransform,
-  chroma?: ChromaKey,
+  chroma?: ChromaKey, background?: VirtualBackground, removed?: boolean,
 ): Layer[] {
+  // The cut-out is a texture of its own, so switching the effect off is a
+  // change of which one this layer samples rather than a teardown of the
+  // camera behind it.
+  const pictureId = removed ? segmentedId(sourceId) : sourceId
   const t = transform ?? NO_TRANSFORM
   const moved = t.scale !== 1 || t.x !== 0 || t.y !== 0
   // Scaling happens about the centre, so a source grows and shrinks where
@@ -222,7 +228,21 @@ function baseLayers(
     : undefined
 
   const out: Layer[] = []
-  if (fit === 'blur') {
+
+  // A virtual background goes underneath everything, and only where the
+  // key is actually removing something. Drawing it behind an unkeyed shot
+  // would cost a layer to render a picture the camera completely covers.
+  // Either route ends with a subject on transparency, so a virtual
+  // background belongs behind both.
+  const keyed = Boolean(chroma?.enabled) || Boolean(removed)
+  if (keyed && background && background.kind !== 'none' && background.kind !== 'blur') {
+    out.push(createLayer(`${id}-vbg`, backgroundId(sourceId), { fit: 'cover' }))
+  }
+
+  // 'blur' as a background means a blurred copy of the shot itself, which
+  // is the same layer the blur fit already builds — so a keyed presenter
+  // asking for it gets one even when the fit is something else.
+  if (fit === 'blur' || (keyed && background?.kind === 'blur')) {
     // Deliberately NOT given the transform. The backdrop's whole job is to
     // fill the frame, so shrinking it with the picture would reintroduce
     // the black edges it exists to remove, and moving it would drag the
@@ -240,7 +260,7 @@ function baseLayers(
       color: { brightness: -0.34, contrast: 0.86, saturation: 0.55 },
     }))
   }
-  out.push(createLayer(id, sourceId, {
+  out.push(createLayer(id, pictureId, {
     ...(rect ? { rect } : {}),
     fit: fit === 'blur' ? 'contain' : fit,
   }))
@@ -255,13 +275,14 @@ function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
   fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
   transform?: SourceTransform, overlays: OverlaySpec[] = [], chroma?: ChromaKey,
+  background?: VirtualBackground, removed?: boolean,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
   // anything that is not 16:9, which silently cut the top and bottom off a
   // portrait clip with no way to see the whole frame. The compositor has
   // always supported contain/stretch; nothing passed the value through.
-  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform, chroma))
+  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform, chroma, background, removed))
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
   // PiP sits above the base shot and below every graphic: a name strap or a
@@ -412,6 +433,21 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
       }
     }
 
+    // Segmentation follows the flag, and only for sources that have one. It
+    // is started here rather than from the control that sets the flag
+    // because this is where a source's video element lives, and because a
+    // reload has to bring a cut-out back without anyone pressing anything.
+    for (const source of sources) {
+      const want = Boolean(source.removeBackground) && source.hasVideo !== false
+      const have = isRemoving(source.id)
+      if (want && !have) {
+        const video = _videos.get(source.id)
+        if (video) void startRemoval(source.id, video)
+      } else if (!want && have) {
+        stopRemoval(source.id)
+      }
+    }
+
     // Drop textures for sources that have gone away, so the GPU isn't holding
     // frames from a camera that was unplugged mid-service.
     for (const id of [..._videos.keys()]) {
@@ -482,13 +518,13 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform, overlays, programSrc?.chroma),
+          programSrc?.transform, overlays, programSrc?.chroma, programSrc?.background, programSrc?.removeBackground),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
-                 previewSrc?.transform, overlays, previewSrc?.chroma),
+                 previewSrc?.transform, overlays, previewSrc?.chroma, previewSrc?.background, previewSrc?.removeBackground),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and
