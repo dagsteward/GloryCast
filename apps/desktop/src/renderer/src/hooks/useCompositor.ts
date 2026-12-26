@@ -9,6 +9,7 @@ import {
   type TransitionKind,
   type FitMode,
   type Layer,
+  type ChromaKey,
 } from '@glorycast/media-engine'
 import { useMediaEngine, getStream, NO_TRANSFORM, type SourceTransform } from './useMediaEngine'
 import { useFormatStore } from '../stores/formatStore'
@@ -210,6 +211,7 @@ interface OverlaySpec { sourceId: string; rect: PipRect; radius: number }
  */
 function baseLayers(
   id: string, sourceId: string, fit: FitMode | 'blur', transform?: SourceTransform,
+  chroma?: ChromaKey,
 ): Layer[] {
   const t = transform ?? NO_TRANSFORM
   const moved = t.scale !== 1 || t.x !== 0 || t.y !== 0
@@ -235,20 +237,24 @@ function baseLayers(
     ...(rect ? { rect } : {}),
     fit: fit === 'blur' ? 'contain' : fit,
   }))
+  // Only the picture is keyed. A blur-fill backdrop is a copy of the same
+  // shot: keying it too would punch the same hole through both and leave
+  // nothing but the blurred edge.
+  if (chroma?.enabled && out.length) out[out.length - 1].chroma = chroma
   return out
 }
 
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
   fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
-  transform?: SourceTransform, overlays: OverlaySpec[] = [],
+  transform?: SourceTransform, overlays: OverlaySpec[] = [], chroma?: ChromaKey,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
   // anything that is not 16:9, which silently cut the top and bottom off a
   // portrait clip with no way to see the whole frame. The compositor has
   // always supported contain/stretch; nothing passed the value through.
-  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform))
+  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform, chroma))
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
   // PiP sits above the base shot and below every graphic: a name strap or a
@@ -469,13 +475,13 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform, overlays),
+          programSrc?.transform, overlays, programSrc?.chroma),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
-                 previewSrc?.transform, overlays),
+                 previewSrc?.transform, overlays, previewSrc?.chroma),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and

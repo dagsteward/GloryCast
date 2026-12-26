@@ -42,6 +42,8 @@ export {
   type CompositorConfig,
   type CompositorStats,
   type FitMode,
+  DEFAULT_CHROMA,
+  type ChromaKey,
   type Layer,
   type Rect,
   type Scene,

@@ -78,6 +78,39 @@ export interface Layer {
   blur: number
   /** Horizontal mirror — essential for presenter-facing camera confidence feeds. */
   flipH: boolean
+  /** Chroma key, when this layer is a presenter in front of a screen. */
+  chroma?: ChromaKey
+}
+
+/**
+ * Removing a background colour from a layer.
+ *
+ * Measured in Cb/Cr, not RGB, so a crease or a hotspot in the cloth stays
+ * the same colour to the keyer. See the shader for why that matters.
+ */
+export interface ChromaKey {
+  enabled: boolean
+  /** The colour being removed, 0-1 per channel. */
+  color: { r: number; g: number; b: number }
+  /** How far from the key colour still counts as background. */
+  similarity: number
+  /** Width of the soft edge past that, which is what saves hair. */
+  smoothness: number
+  /** How hard to pull the key colour back out of what survives. */
+  spill: number
+}
+
+/**
+ * Sensible from the first click on a decently lit screen, which matters
+ * more than being optimal: a keyer that starts at zero looks broken, and
+ * one that starts too aggressive eats the subject.
+ */
+export const DEFAULT_CHROMA: ChromaKey = {
+  enabled: false,
+  color: { r: 0, g: 0.694, b: 0.251 },   // #00B140, broadcast chroma green
+  similarity: 0.18,
+  smoothness: 0.09,
+  spill: 0.5,
 }
 
 export function createLayer(id: string, sourceId: string, patch: Partial<Layer> = {}): Layer {

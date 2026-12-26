@@ -7,6 +7,7 @@
  * in the Zustand store so components re-render when it changes.
  */
 import { create } from 'zustand'
+import { DEFAULT_CHROMA, type ChromaKey } from '@glorycast/media-engine'
 
 /**
  * Chromium exposes the SAME physical microphone/camera as multiple
@@ -71,6 +72,8 @@ export interface MediaSourceMeta {
   fit?: SourceFit
   /** Position and size within the frame; absent means fills it. */
   transform?: SourceTransform
+  /** Chroma key, for a presenter shot against a screen. */
+  chroma?: ChromaKey
   /** Media clips only — transport and per-clip audio. */
   playing?: boolean
   loop?: boolean
@@ -510,6 +513,7 @@ interface MediaEngineState {
   resetAllFraming:   () => void
   setSourceFit:      (id: string, fit: SourceFit) => void
   /** Move and resize a source within the frame. */
+  setSourceChroma:   (id: string, patch: Partial<ChromaKey>) => void
   setSourceTransform: (id: string, t: Partial<SourceTransform>) => void
   resetSourceTransform: (id: string) => void
   toggleMediaPlayback: (id: string) => void
@@ -880,6 +884,14 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     setSourceFit: (id, fit) => {
       _fits.set(id, fit)
       set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, fit } : x) }))
+    },
+
+    setSourceChroma: (id, patch) => {
+      set(s => ({
+        sources: s.sources.map(x => x.id === id
+          ? { ...x, chroma: { ...DEFAULT_CHROMA, ...x.chroma, ...patch } }
+          : x),
+      }))
     },
 
     setSourceTransform: (id, t) => {

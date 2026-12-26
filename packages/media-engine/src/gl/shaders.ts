@@ -56,6 +56,13 @@ uniform float u_cornerRadius;   // normalised to rect height
 uniform float u_blur;           // radius in UV units; 0 = off
 uniform vec2  u_rectAspect;     // rect size in pixels, for correct corner rounding
 
+// Chroma key. u_keyOn off means every uniform below is ignored.
+uniform bool  u_keyOn;
+uniform vec3  u_keyColor;       // the colour being removed, linear 0-1
+uniform float u_keySimilarity;  // how far from the key colour still counts as key
+uniform float u_keySmooth;      // width of the soft edge beyond that
+uniform float u_keySpill;       // how hard to pull the key colour out of what remains
+
 out vec4 outColor;
 
 // Rec.709 luma — the broadcast standard weighting.
@@ -83,6 +90,23 @@ vec4 blurred(sampler2D t, vec2 uv, float r) {
   return sum;
 }
 
+/**
+ * Chroma distance, measured in Cb/Cr rather than RGB.
+ *
+ * RGB distance keys on brightness as much as colour, so a shadow in the
+ * cloth reads as a different colour and tears a hole in the subject, while
+ * a brightly lit blond head reads as close to green. Cb/Cr throws luma away
+ * and compares hue and saturation alone, which is why every broadcast
+ * keyer works this way: a green screen stays one colour from its hotspot
+ * to its creases.
+ */
+vec2 chroma(vec3 c) {
+  return vec2(
+    -0.168736 * c.r - 0.331264 * c.g + 0.5      * c.b,
+     0.5      * c.r - 0.418688 * c.g - 0.081312 * c.b
+  );
+}
+
 /** Signed distance to a rounded box centred at the origin. */
 float roundedBoxSDF(vec2 p, vec2 halfSize, float r) {
   vec2 q = abs(p) - halfSize + r;
@@ -107,6 +131,28 @@ void main() {
   c = clamp(c, 0.0, 1.0);
 
   float alpha = texel.a * u_opacity;
+
+  if (u_keyOn) {
+    // Keyed on the original texel, before the colour pipeline: grading the
+    // picture first would move it away from the key colour and the key
+    // would drift every time someone touched brightness.
+    float d = distance(chroma(texel.rgb), chroma(u_keyColor));
+    float k = smoothstep(u_keySimilarity, u_keySimilarity + max(u_keySmooth, 0.001), d);
+    alpha *= k;
+
+    // Spill: the key colour bounces off the screen onto hair and shoulders
+    // and survives the key, leaving a green rim. Where a channel runs above
+    // the mean of the other two it is pulled back towards them, which kills
+    // the rim without touching skin, since skin is not green-dominant.
+    if (u_keySpill > 0.0 && alpha > 0.0) {
+      float g = c.g;
+      float rb = (c.r + c.b) * 0.5;
+      if (g > rb) c.g = mix(g, rb, u_keySpill);
+      float b = c.b;
+      float rg = (c.r + c.g) * 0.5;
+      if (b > rg) c.b = mix(b, rg, u_keySpill * 0.6);
+    }
+  }
 
   // Rounded corners, antialiased against the rect's pixel dimensions.
   if (u_cornerRadius > 0.0) {

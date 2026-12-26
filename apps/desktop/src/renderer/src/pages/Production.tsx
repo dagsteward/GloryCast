@@ -13,7 +13,7 @@ import {
   SlidersHorizontal, Play, Radio, MonitorSmartphone, Settings, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, Send,
   RotateCw, Pause, Circle, Link2, ChevronRight, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2,
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2
 } from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
@@ -30,6 +30,7 @@ import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
+import { ChromaControl } from '../components/production/ChromaControl'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { useFormatStore } from '../stores/formatStore'
@@ -640,6 +641,7 @@ function SourcesPanel() {
   const assignToProgram = useMediaEngine(s => s.assignToProgram)
   const removeSource    = useMediaEngine(s => s.removeSource)
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
+  const [keyFor, setKeyFor] = useState<string | null>(null)
   const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
   const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
   const setMediaMuted   = useMediaEngine(s => s.setMediaMuted)
@@ -850,6 +852,22 @@ function SourcesPanel() {
                     </div>
 
                     <div className="mt-1 pt-2 px-2 pb-1 border-t border-white/[0.07]">
+                      {/* A flat colour is rarely what someone wants behind a
+                          keyed presenter. The picture they have in mind is a
+                          file on disk, so offer it in the same place rather
+                          than sending them back to the root menu. */}
+                      <button
+                        onClick={() => imageRef.current?.click()}
+                        className="w-full flex items-center gap-2 px-1 py-1.5 mb-1 rounded-md hover:bg-white/[0.06] text-left transition-colors"
+                      >
+                        <ImageIcon size={12} className="text-purple-300 shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block text-[11px] text-white/85">Background image</span>
+                          <span className="block text-[9px] text-white/40">
+                            A still to sit behind a keyed shot
+                          </span>
+                        </span>
+                      </button>
                       <label className="flex items-center gap-2 cursor-pointer">
                         <input
                           type="color"
@@ -1015,6 +1033,37 @@ function SourcesPanel() {
                     <Maximize2 size={8} className="text-white/70" />
                     <span className="text-[7px] font-bold uppercase text-white/70">{s.fit ?? 'contain'}</span>
                   </button>
+                )}
+                {/* Key, beside Fit, because both answer "how does this shot
+                    meet the frame" and both are reached mid-setup. A camera
+                    source gets it; a colour or a clock has no background to
+                    remove. */}
+                {s.hasVideo && (s.type === 'camera' || s.type === 'ndi' ||
+                                s.type === 'network' || s.type === 'media' || s.type === 'screen') && (
+                  <button
+                    onClick={e => { e.stopPropagation(); setKeyFor(keyFor === s.id ? null : s.id) }}
+                    title="Chroma key — remove a green or blue background"
+                    className={cn(
+                      'absolute top-1 right-1 h-4 px-1 rounded flex items-center gap-0.5 transition-opacity',
+                      s.chroma?.enabled
+                        ? 'bg-emerald-600/80 opacity-100'
+                        : 'bg-black/60 opacity-0 group-hover:opacity-100',
+                    )}
+                  >
+                    <Wand2 size={8} className="text-white/80" />
+                    <span className="text-[7px] font-bold uppercase text-white/80">KEY</span>
+                  </button>
+                )}
+                {keyFor === s.id && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={e => { e.stopPropagation(); setKeyFor(null) }} />
+                    <div
+                      className="absolute z-40 left-0 top-full mt-1 w-56 rounded-lg bg-chrome border border-white/10 shadow-2xl p-2"
+                      onClick={e => e.stopPropagation()}
+                    >
+                      <ChromaControl sourceId={s.id} />
+                    </div>
+                  </>
                 )}
                 <div className="px-1.5 py-1 bg-chrome flex items-center gap-1">
                   <Icon size={9} className="text-white/40 shrink-0" />
