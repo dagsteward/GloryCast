@@ -7,6 +7,7 @@ import { registerSystemStats } from './system-stats'
 import { registerEncoder, shutdownEncoder } from './encoder'
 import { registerClips } from './clips'
 import { registerNdi } from './ndi'
+import { registerNdiReceive, stopAllNdiReceivers } from './ndiReceive'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
 import { registerBible } from './bible'
@@ -270,6 +271,7 @@ async function bootstrap() {
   registerWhisper()
   registerLicensing()
   registerCalls()
+  registerNdiReceive(() => mainWindow)
   // Which server this copy talks to. Changing it needs a restart, so the
   // renderer is told that rather than left to wonder why nothing moved.
   ipcMain.handle('app:get-server-url', () => API_BASE_URL)
@@ -430,6 +432,8 @@ function buildAppMenu(): Menu {
 
   return Menu.buildFromTemplate(template)
 }
+
+app.on('before-quit', () => { stopAllNdiReceivers() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
