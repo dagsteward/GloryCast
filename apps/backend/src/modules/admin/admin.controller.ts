@@ -128,6 +128,9 @@ export class AdminController {
       series,
       seatsSold,
       seatsInUse: devices,
+      // Without this the console cannot tell an operator that every key it
+      // issues is being written to a log instead of reaching a customer.
+      emailConfigured: Boolean(process.env.RESEND_API_KEY),
       // Guarded: no licences sold is 0% used, not a division by zero.
       utilisation: seatsSold > 0 ? Math.round((devices / seatsSold) * 100) : 0,
     }

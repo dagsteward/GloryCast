@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import Stripe from 'stripe'
 import { LicensingService } from '../licensing/licensing.service'
+import { MailService } from '../mail/mail.service'
 
 /**
  * Taking money, and turning a payment into a licence.
@@ -23,6 +24,7 @@ export class BillingService {
   constructor(
     private readonly config: ConfigService,
     private readonly licensing: LicensingService,
+    private readonly mail: MailService,
   ) {
     const key = this.config.get<string>('stripe.secretKey') ?? ''
     // A deployment without Stripe configured must still boot. Checkout then
@@ -161,5 +163,26 @@ export class BillingService {
       providerSubscriptionId: session.id,
     })
     this.logger.log(`Issued ${result.key} to ${organisation} from session ${session.id}`)
+
+    // A key that exists only in our database is worthless to someone who
+    // has just paid. sendLicenseKey never throws and returns false on
+    // failure, so a mail outage cannot make Stripe retry a payment we have
+    // already fulfilled — which would be far worse than a late email.
+    const sent = await this.mail.sendLicenseKey({
+      to: email,
+      organisation,
+      key: result.key,
+      expiresAt: result.expiresAt,
+      seats: result.seats,
+      perpetual: true,
+    })
+    if (!sent) {
+      // Loud, because someone is now waiting for an email that is not
+      // coming, and the console is where you go to resend it.
+      this.logger.error(
+        `PAID BUT NOT EMAILED: ${result.key} for ${email}. ` +
+        'Resend it from the business console.',
+      )
+    }
   }
 }
