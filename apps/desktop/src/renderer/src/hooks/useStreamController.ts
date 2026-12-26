@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { programAudioTrack } from '../lib/programAudio'
 import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
 import { useFormatStore } from '../stores/formatStore'
 import { getCompositor } from './useCompositor'
@@ -215,7 +216,9 @@ export function useStreamController(): StreamController {
       const mixer = getAudioMixer()
       await mixer?.resume()
 
-      const audioTrack = mixer?.outputTrack
+      // Whatever mix the operator pointed at the stream — an aux bus for a
+      // clean feed, or the master by default.
+      const audioTrack = programAudioTrack('stream')
 
       // Destinations are grouped by the feed they carry, so one production
       // serves a wide platform and a phone-shaped one at once. Anything

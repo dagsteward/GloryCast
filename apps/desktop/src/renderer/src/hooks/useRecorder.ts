@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { programAudioTrack } from '../lib/programAudio'
 import { getCompositor } from './useCompositor'
 import { getAudioMixer } from './useAudioMixer'
 import { getStreamTransport } from '../lib/streamTransport'
@@ -82,7 +83,9 @@ export function useRecorder(): RecorderController {
 
       const capture = compositor.captureOutputStream(FEED)
       if (!capture) { setError('Could not capture the recording feed.'); return }
-      const audioTrack = mixer?.outputTrack
+      // The archive can carry a different mix from the broadcast: an aux
+      // bus chosen on the mixer, or the master when nothing is chosen.
+      const audioTrack = programAudioTrack('record')
       if (audioTrack) capture.addTrack(audioTrack)
       _capture = capture
 

@@ -692,6 +692,16 @@ export class AudioMixer {
     return this.auxes.get(id)?.destination.stream ?? null
   }
 
+  /**
+   * The bus as a single track, for the encoder or a recording.
+   *
+   * A stream can carry a different mix from the room: a broadcast with the
+   * house PA left out, or a clean feed with no talkback on it.
+   */
+  auxTrack(id: string): MediaStreamTrack | null {
+    return this.auxes.get(id)?.destination.stream.getAudioTracks()[0] ?? null
+  }
+
   /** dBFS for a bus, floored at -60, so it can be metered like a channel. */
   readAuxLevel(id: string): number {
     const bus = this.auxes.get(id)

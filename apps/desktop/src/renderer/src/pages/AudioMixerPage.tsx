@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAudioRoutingStore } from '../stores/audioRoutingStore'
 import { Mic, RotateCcw, Volume2, VolumeX, Headphones, AlertTriangle } from 'lucide-react'
 import { getAudioMixer } from '../hooks/useAudioMixer'
 import type { AuxBusState } from '@glorycast/media-engine'
@@ -97,6 +98,7 @@ export function AudioMixerPage() {
   const [buses, setBuses] = useState<AuxBusState[]>([])
   const [showBuses, setShowBuses] = useState(false)
   /** Which output device each bus is being sent to. '' means nowhere. */
+  const { streamBusId, recordBusId, setStreamBus, setRecordBus } = useAudioRoutingStore()
   const [busOut, setBusOut] = useState<Record<string, string>>({})
   const syncBuses = () => setBuses(getAudioMixer()?.getAuxBuses() ?? [])
   const [levels, setLevels] = useState<Record<string, number>>({})
@@ -473,6 +475,36 @@ export function AudioMixerPage() {
                             </option>
                           ))}
                         </select>
+
+                        {/* Feed this bus to the broadcast or the archive
+                            instead of the master. Separate choices: wanting a
+                            clean recording is not wanting a clean stream. */}
+                        <div className="flex w-full gap-1">
+                          <button
+                            onClick={() => setStreamBus(streamBusId === b.id ? null : b.id)}
+                            title={streamBusId === b.id
+                              ? 'The stream carries this bus. Click to go back to the master.'
+                              : 'Send this bus to the stream instead of the master'}
+                            className={cn('flex-1 py-1 rounded text-[8px] font-bold transition-colors',
+                              streamBusId === b.id
+                                ? 'bg-rose-500/80 text-white'
+                                : 'bg-white/[0.05] text-white/35 hover:text-white/65')}
+                          >
+                            STREAM
+                          </button>
+                          <button
+                            onClick={() => setRecordBus(recordBusId === b.id ? null : b.id)}
+                            title={recordBusId === b.id
+                              ? 'The recording carries this bus. Click to go back to the master.'
+                              : 'Send this bus to the recording instead of the master'}
+                            className={cn('flex-1 py-1 rounded text-[8px] font-bold transition-colors',
+                              recordBusId === b.id
+                                ? 'bg-amber-500/80 text-black'
+                                : 'bg-white/[0.05] text-white/35 hover:text-white/65')}
+                          >
+                            REC
+                          </button>
+                        </div>
 
                         <div className="flex w-full gap-1">
                           <button
