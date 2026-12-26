@@ -100,7 +100,7 @@ const _mediaVideos = new Map<string, HTMLVideoElement>()
  * MediaStream, so an NDI camera becomes an ordinary source: the compositor,
  * the mixer, PiP, recording and both output shapes need no special case.
  */
-const _ndiCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }>()
+const _ndiCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; gotFrame: boolean }>()
 let _ndiUnsubscribe: (() => void) | null = null
 
 /** One listener for every receiver, dispatched by id. */
@@ -116,6 +116,7 @@ function ensureNdiListener(): void {
       entry.canvas.width = f.width
       entry.canvas.height = f.height
     }
+    entry.gotFrame = true
     // The buffer arrives as a copy already, so there is no aliasing risk in
     // wrapping it rather than copying a second time.
     const bytes = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data)
@@ -136,14 +137,35 @@ async function attachNdi(id: string, name: string, url?: string): Promise<{ ok: 
   if (probe && !probe.available) return { ok: false, error: probe.error ?? 'No NDI runtime installed.' }
 
   const canvas = document.createElement('canvas')
-  canvas.width = 1920; canvas.height = 1080
   const ctx = canvas.getContext('2d', { willReadFrequently: false })
   if (!ctx) return { ok: false, error: 'Could not create a canvas for the NDI frames.' }
-  _ndiCanvases.set(id, { canvas, ctx })
+  _ndiCanvases.set(id, { canvas, ctx, gotFrame: false })
   ensureNdiListener()
 
   const res = await ndi.open({ id, name, url })
   if (!res?.ok) { _ndiCanvases.delete(id); return { ok: false, error: res?.error ?? 'Could not open the NDI source.' } }
+
+  // Capture only once a frame has sized the canvas. A track takes its
+  // dimensions from the canvas at the moment captureStream is called and
+  // keeps them: start at a guessed 1920x1080 and a 1280x700 sender arrives
+  // as a small image inside a big frame, which the compositor then scales to
+  // fill — the picture reads as heavily zoomed and cropped on every monitor,
+  // worst of all on the vertical one. NDI also takes a second or two to
+  // connect, so there is nothing to size against immediately.
+  const sized = await new Promise<boolean>(resolve => {
+    const started = Date.now()
+    const tick = () => {
+      if (_ndiCanvases.get(id)?.gotFrame) return resolve(true)
+      if (Date.now() - started > 8000) return resolve(false)
+      setTimeout(tick, 100)
+    }
+    tick()
+  })
+  if (!sized) {
+    _ndiCanvases.delete(id)
+    await ndi.close(id)
+    return { ok: false, error: `No video from "${name}" — the sender may be audio-only or unreachable.` }
+  }
 
   const stream: MediaStream | null = (canvas as any).captureStream?.(60) ?? null
   if (!stream) { _ndiCanvases.delete(id); await ndi.close(id); return { ok: false, error: 'This browser cannot capture a canvas.' } }
