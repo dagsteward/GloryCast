@@ -10,6 +10,7 @@ import { join } from 'path'
 import { AppModule } from './app.module'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
+import { resolveDownload, noBuildPage, type Build } from './downloads'
 
 async function bootstrap() {
   const logger = new Logger('GloryCast API')
@@ -71,6 +72,26 @@ async function bootstrap() {
   // the room out of the path, so no route is added per call.
   app.getHttpAdapter().getInstance().get('/call/*', (_req: unknown, reply: any) =>
     reply.sendFile('index.html', join(__dirname, '..', 'public', 'call')))
+
+  // The download buttons on the site. Outside setGlobalPrefix() because the
+  // site links to /download/..., and a redirect rather than a proxy so the
+  // bytes come from GitHub's CDN and never through this server.
+  const http = app.getHttpAdapter().getInstance()
+  const serveDownload = async (build: Build, reply: any) => {
+    const found = await resolveDownload(build)
+    if (!found) {
+      return reply.code(503).type('text/html; charset=utf-8').send(noBuildPage(
+        build === 'windows' ? 'windows' : 'macos-arm64',
+      ))
+    }
+    return reply.redirect(302, found.url)
+  }
+  http.get('/download/windows', (_req: unknown, reply: any) => serveDownload('windows', reply))
+  // Apple Silicon is the default because every Mac sold since 2020 is one.
+  // Intel is a query rather than a second button: asking most buyers which
+  // processor they have is a question they should not have to answer.
+  http.get('/download/macos', (req: any, reply: any) =>
+    serveDownload(req.query?.arch === 'intel' ? 'macos-x64' : 'macos-arm64', reply))
 
   // Marketing site at the root. Registered after /admin so the more specific
   // prefix wins, and outside setGlobalPrefix() so it is reachable at / rather
