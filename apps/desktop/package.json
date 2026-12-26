@@ -11,14 +11,15 @@
     "dev:renderer": "vite --config vite.config.ts",
     "dev:electron": "wait-on tcp:5173 dist/main/index.js && cross-env NODE_ENV=development electron .",
     "build": "npm run build:main && npm run build:renderer",
-    "build:main": "npm run build --workspace=@glorycast/licensing && tsc -p tsconfig.main.json && node scripts/electron-cjs.mjs",
+    "build:main": "npm run build:deps && tsc -p tsconfig.main.json && node scripts/electron-cjs.mjs",
     "build:renderer": "vite build",
     "electron": "electron .",
     "pack": "electron-builder --dir",
     "dist": "npm run icons && electron-builder",
     "type-check": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "verify:stream": "node scripts/verify-stream.mjs",
-    "icons": "node scripts/build-icons.cjs"
+    "icons": "node scripts/build-icons.cjs",
+    "build:deps": "npm run build --workspace=@glorycast/licensing --workspace=@glorycast/encoder --workspace=@glorycast/media-engine --workspace=@glorycast/ai-core"
   },
   "dependencies": {
     "@glorycast/encoder": "*",
