@@ -37,6 +37,7 @@ export function AudioMixerPage() {
   const [fxFor, setFxFor] = useState<string | null>(null)
   const [strips, setStrips] = useState<Strip[]>([])
   const [masterGain, setMasterGain] = useState(1)
+  const [monitor, setMonitor] = useState(false)
   const [levels, setLevels] = useState<Record<string, number>>({})
   const [running, setRunning] = useState(false)
   const rafRef = useRef(0)
@@ -311,6 +312,30 @@ export function AudioMixerPage() {
                     {dbLabel(masterGain)}
                   </span>
                 </div>
+
+                {/* Monitoring. Until this exists the operator hears nothing
+                    at all — not the programme, and not a remote caller, who
+                    is only ever a channel on this desk. */}
+                <button
+                  onClick={() => { ensureRunning(); const on = !monitor; mixer?.setMonitor(on); setMonitor(on) }}
+                  title={monitor
+                    ? 'Monitoring the programme on this machine — use headphones'
+                    : 'Hear the programme on this machine. Use headphones: speakers near an open microphone will feed back.'}
+                  className={cn(
+                    'w-full mt-1 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1',
+                    monitor
+                      ? 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
+                      : 'bg-black/40 border border-white/10 text-white/45 hover:text-white/80 hover:border-white/25',
+                  )}
+                >
+                  <Headphones size={9} />
+                  {monitor ? 'Monitoring' : 'Monitor'}
+                </button>
+                {monitor && (
+                  <p className="text-[8px] leading-tight text-amber-200/70 text-center px-0.5">
+                    Headphones. Speakers near an open mic will howl.
+                  </p>
+                )}
               </div>
 
               <div className="border-t border-purple-500/20 mt-auto">

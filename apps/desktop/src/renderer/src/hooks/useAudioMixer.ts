@@ -111,6 +111,9 @@ export function useAudioMixer() {
       if (mixer) setChannels(mixer.getChannels())
     },
     setMasterGain: (gain: number) => mixer?.setMasterGain(gain),
+    setMonitor: (on: boolean) => mixer?.setMonitor(on),
+    setMonitorLevel: (v: number) => mixer?.setMonitorLevel(v),
+    monitoring: mixer?.monitoring ?? false,
     masterGain: mixer?.masterGain ?? 1,
     resetClips: () => mixer?.resetClipIndicators(),
   }

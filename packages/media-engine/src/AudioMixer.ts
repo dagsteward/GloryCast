@@ -227,6 +227,8 @@ export class AudioMixer {
   private limiter: DynamicsCompressorNode
   private masterAnalyser: AnalyserNode
   private destination: MediaStreamAudioDestinationNode
+  private monitorGain: GainNode
+  private _monitoring = false
   /** Which source is on programme, for channels that follow video. */
   private programSource: string | null = null
 
@@ -274,6 +276,52 @@ export class AudioMixer {
     this.master.connect(this.limiter)
     this.limiter.connect(this.masterAnalyser)
     this.masterAnalyser.connect(this.destination)
+
+    // Built now, connected to the speakers only when asked. Fed from the
+    // analyser so what is heard is what is going out, after the limiter —
+    // monitoring a different point than the programme is how an operator
+    // ends up confidently mixing something nobody else hears.
+    this.monitorGain = this.context.createGain()
+    this.monitorGain.gain.value = 0.8
+    this.masterAnalyser.connect(this.monitorGain)
+  }
+
+  /**
+   * Hear the programme mix on this machine.
+   *
+   * Off until asked, and it stays that way, because in a room with an open
+   * microphone this is a feedback loop: the speakers feed the mic, the mic
+   * feeds the mix, the mix feeds the speakers. Headphones make it safe;
+   * nothing in software can.
+   *
+   * Without it the operator hears nothing at all — not the programme, and
+   * not a remote caller, who exists only as a channel on this desk.
+   */
+  setMonitor(on: boolean): void {
+    if (on === this._monitoring) return
+    try {
+      if (on) this.monitorGain.connect(this.context.destination)
+      else this.monitorGain.disconnect(this.context.destination)
+      this._monitoring = on
+    } catch {
+      // Disconnecting something already disconnected throws; the state it
+      // was trying to reach is the state we are in, so record it.
+      this._monitoring = on
+    }
+  }
+
+  get monitoring(): boolean {
+    return this._monitoring
+  }
+
+  /** Monitor loudness, which must not touch what is broadcast. */
+  setMonitorLevel(value: number): void {
+    const v = Math.max(0, Math.min(1.5, value))
+    this.monitorGain.gain.setTargetAtTime(v, this.context.currentTime, 0.02)
+  }
+
+  get monitorLevel(): number {
+    return this.monitorGain.gain.value
   }
 
   /**
