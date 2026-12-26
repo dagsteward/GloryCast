@@ -415,14 +415,27 @@ export class LicensingService {
     return existing !== null
   }
 
-  async setStatus(providerSubscriptionId: string, status: LicenseStatus): Promise<void> {
+  async setStatus(providerSubscriptionId: string, status: LicenseStatus, note?: string): Promise<void> {
     const license = await this.prisma.license.findUnique({
       where: { providerSubscriptionId },
     })
     if (!license) return
 
     await this.prisma.license.update({ where: { id: license.id }, data: { status } })
-    await this.record(license.id, status.toLowerCase())
+    await this.record(license.id, status.toLowerCase(), note)
+  }
+
+  /**
+   * The licence sold in a given payment, if there is one.
+   *
+   * Needed when money comes back: a dispute names a charge, not a licence,
+   * and the operator needs to know which customer it belongs to.
+   */
+  async findByProviderRef(providerSubscriptionId: string) {
+    return this.prisma.license.findUnique({
+      where: { providerSubscriptionId },
+      select: { key: true, email: true, organisation: true, status: true },
+    })
   }
 
   /** Look up a licence for support and the customer portal. */

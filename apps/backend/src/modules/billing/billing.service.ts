@@ -1,6 +1,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import Stripe from 'stripe'
+import { LicenseStatus } from '@prisma/client'
 import { LicensingService } from '../licensing/licensing.service'
 import { MailService } from '../mail/mail.service'
 
@@ -61,6 +62,15 @@ export class BillingService {
     if (input.kind === 'renewal' && !input.licenceKey) {
       throw new BadRequestException('A renewal needs the licence it is renewing.')
     }
+    // Check the licence exists BEFORE taking the money. Otherwise a typo in
+    // the key charges the customer and extends nothing, and the only trace
+    // is a line in a log nobody is reading.
+    if (input.kind === 'renewal') {
+      const licence = await this.licensing.lookup(input.licenceKey!)
+      if (!licence) {
+        throw new BadRequestException('That licence key was not recognised, so there is nothing to renew.')
+      }
+    }
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -81,8 +91,15 @@ export class BillingService {
         licenceKey: input.licenceKey ?? '',
         organisation: input.organisation ?? '',
       },
-      // Tax and receipts are Stripe's job, not ours.
-      automatic_tax: { enabled: false },
+      // VAT is calculated and collected by Stripe from the buyer's
+      // location. Selling software to UK and EU buyers creates a VAT
+      // obligation whether or not it is collected, and unpaid liability
+      // accrues quietly against revenue that has already been spent.
+      //
+      // Stripe Tax needs an address to decide the rate, so Checkout must
+      // ask for one.
+      automatic_tax: { enabled: true },
+      billing_address_collection: 'required',
       success_url: `${input.origin}/thank-you.html?session={CHECKOUT_SESSION_ID}`,
       cancel_url: `${input.origin}/pricing.html`,
     })
@@ -110,12 +127,100 @@ export class BillingService {
       throw new BadRequestException('Signature check failed.')
     }
 
-    if (event.type === 'checkout.session.completed') {
-      await this.fulfil(event.data.object)
+    switch (event.type) {
+      case 'checkout.session.completed':
+        await this.fulfil(event.data.object)
+        break
+
+      // Bank debits and other delayed methods complete the session before
+      // the money has actually moved: the session above arrives "unpaid"
+      // and is correctly skipped. Without this case the payment later
+      // succeeds and nothing is ever issued — a sale lost in silence.
+      case 'checkout.session.async_payment_succeeded':
+        await this.fulfil(event.data.object)
+        break
+
+      case 'checkout.session.async_payment_failed':
+        this.logger.warn(
+          `Delayed payment failed for session ${event.data.object.id}; nothing issued`,
+        )
+        break
+
+      // Money going back out. Without these a customer can pay, take the
+      // key, reverse the charge and keep the software for good.
+      case 'charge.dispute.created':
+        await this.reverse(event.data.object.charge, 'disputed', 'Chargeback opened with the bank')
+        break
+
+      case 'charge.refunded':
+        if (event.data.object.amount_refunded >= event.data.object.amount) {
+          await this.reverse(event.data.object.id, 'refunded', 'Payment refunded in full')
+        } else {
+          // A partial refund is usually a goodwill gesture, not a reversal
+          // of the sale. Taking the licence away would be the wrong answer.
+          this.logger.log(`Partial refund on ${event.data.object.id}; licence left alone`)
+        }
+        break
+
+      default:
+        // Acknowledged rather than erroring, so Stripe does not retry
+        // events we simply do not act on.
+        break
     }
-    // Every other event is acknowledged rather than erroring, so Stripe does
-    // not retry things we simply do not act on.
     return { received: true }
+  }
+
+  /**
+   * Revoke the licence sold in a payment that has been reversed.
+   *
+   * A dispute names a charge, not a licence, so the charge has to be walked
+   * back to the Checkout session the licence was issued against.
+   */
+  private async reverse(
+    chargeId: string | Stripe.Charge,
+    kind: 'disputed' | 'refunded',
+    note: string,
+  ): Promise<void> {
+    const stripe = this.client()
+    const id = typeof chargeId === 'string' ? chargeId : chargeId.id
+
+    try {
+      const charge = await stripe.charges.retrieve(id)
+      const pi = typeof charge.payment_intent === 'string'
+        ? charge.payment_intent
+        : charge.payment_intent?.id
+      if (!pi) {
+        this.logger.error(`${kind}: charge ${id} has no payment intent; cannot find the licence`)
+        return
+      }
+
+      const sessions = await stripe.checkout.sessions.list({ payment_intent: pi, limit: 1 })
+      const session = sessions.data[0]
+      if (!session) {
+        this.logger.error(`${kind}: no checkout session for payment ${pi}; nothing revoked`)
+        return
+      }
+
+      const licence = await this.licensing.findByProviderRef(session.id)
+      if (!licence) {
+        this.logger.warn(`${kind}: session ${session.id} sold no licence; nothing to revoke`)
+        return
+      }
+
+      await this.licensing.setStatus(session.id, LicenseStatus.REVOKED, note)
+      // Loud, because this is money leaving and a customer who will shortly
+      // find their software has stopped. If the dispute was filed in error
+      // it can be reactivated from the console in one click.
+      this.logger.error(
+        `REVOKED ${licence.key} (${licence.organisation}, ${licence.email}) — ${note}`,
+      )
+    } catch (e) {
+      // Never throw: a failure here must not make Stripe retry the event
+      // forever. The log is the recovery path.
+      this.logger.error(
+        `${kind}: could not revoke against charge ${id}: ${e instanceof Error ? e.message : e}`,
+      )
+    }
   }
 
   private async fulfil(session: Stripe.Checkout.Session): Promise<void> {
