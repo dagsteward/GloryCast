@@ -322,11 +322,21 @@ function buildScene(
  */
 export function buildVerticalScene(
   sourceId: string, label: string, fit: VerticalFit, withGraphics: boolean,
-  transform?: SourceTransform,
+  transform?: SourceTransform, chroma?: ChromaKey,
+  background?: VirtualBackground, removed?: boolean,
 ): Scene {
   const layers: Layer[] = []
 
-  layers.push(...baseLayers('vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform))
+  // The same keying and the same background as programme. Without these the
+  // vertical feed showed the raw source: a presenter who is standing in
+  // front of a virtual background on the wide output is still standing in
+  // front of a green screen on the phone one, and a graphic whose
+  // background was keyed out comes back. Two outputs of one shot have to be
+  // the same shot.
+  layers.push(...baseLayers(
+    'vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform,
+    chroma, background, removed,
+  ))
 
   // Graphics are authored at frame size, so they are never refitted.
   if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_VERT_ID))
@@ -539,10 +549,16 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     // graphic does not: a 1280x700 NDI slide lost both ends of every line,
     // which is what finally made it visible.
     const vertFrom = vertSource ?? programId
-    const vertLabel = sources.find(s => s.id === vertFrom)?.label ?? 'Vertical'
+    const vertSrc = sources.find(s => s.id === vertFrom)
+    const vertLabel = vertSrc?.label ?? 'Vertical'
     compositor.setOutputScene(
       VERTICAL_FEED,
-      vertFrom ? buildVerticalScene(vertFrom, vertLabel, vertFit, graphicsOn) : null,
+      vertFrom
+        ? buildVerticalScene(
+            vertFrom, vertLabel, vertFit, graphicsOn, undefined,
+            vertSrc?.chroma, vertSrc?.background, vertSrc?.removeBackground,
+          )
+        : null,
     )
   }, [programId, previewId, sources, liveGraphic, liveGraphics,
       pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit,

@@ -3,6 +3,7 @@ import { Smartphone, RotateCcw, ZoomIn, Scissors, Loader2 } from 'lucide-react'
 import { getCompositor, ensureVerticalGraphics, disposeVerticalGraphics, getVerticalGraphics} from '../../hooks/useCompositor'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { useVerticalStore, VERTICAL_FEED, VERTICAL_SHAPES } from '../../stores/verticalStore'
+import { segmentedId } from '../../lib/backgroundRemover'
 import { cn } from '../../lib/utils'
 import { monitorFrame } from '../../lib/monitorFrame'
 
@@ -61,7 +62,15 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
     const c = getCompositor()
     if (!c || !enabled) return
     c.clearReframe(VERTICAL_FEED)
-    for (const [id, f] of Object.entries(framing)) c.setReframe(VERTICAL_FEED, id, f)
+    for (const [id, f] of Object.entries(framing)) {
+      c.setReframe(VERTICAL_FEED, id, f)
+      // The compositor resolves framing by the texture a layer samples, and
+      // a source with background removal on is sampled from its cut-out
+      // instead. Without this the operator's framing is silently discarded
+      // the moment they turn Auto on — the drag still moves the monitor's
+      // own overlay, so it looks like the output is ignoring them.
+      c.setReframe(VERTICAL_FEED, segmentedId(id), f)
+    }
   }, [enabled, framing])
 
   // How much of the shot actually survives the crop, so a soft feed is
