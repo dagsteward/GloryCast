@@ -50,6 +50,15 @@ jobs:
       - name: Type-check the renderer
         run: npx tsc --noEmit -p apps/desktop/tsconfig.renderer.json
 
+      # The backend imports enums (Role, LicenseStatus) from the generated
+      # Prisma client, which `npm ci` does not produce. It exists on a
+      # developer machine from an earlier migrate, which is why this passed
+      # locally and failed here. Generating reads schema.prisma only and
+      # needs no database.
+      - name: Generate the Prisma client
+        working-directory: apps/backend
+        run: npx prisma generate
+
       - name: Type-check the backend
         run: npx tsc --noEmit -p apps/backend/tsconfig.json
 
