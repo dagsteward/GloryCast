@@ -177,6 +177,17 @@ async function loadOverview() {
   bar.appendChild(fill)
   tiles.children[2].appendChild(bar)
 
+  if (m.emailConfigured === false) {
+    const warn = el('div', 'tile bad')
+    warn.append(
+      el('div', 'tile-k', 'Email is off'),
+      el('div', 'tile-n', 'Issued keys are written to the log, not sent. ' +
+        'Set RESEND_API_KEY, or send every key by hand.'),
+    )
+    warn.style.gridColumn = '1 / -1'
+    tiles.prepend(warn)
+  }
+
   drawChart(m.series || [])
   feed($('#overview-feed'), (o.recentEvents || []).slice(0, 9))
   feed($('#activity-feed'), o.recentEvents || [])
@@ -407,8 +418,17 @@ async function openLicence(key) {
     resend.disabled = true
     resend.textContent = 'Sending…'
     try {
-      await api('/licence/' + encodeURIComponent(l.key) + '/resend', { method: 'POST' })
-      resend.textContent = 'Sent'
+      const r = await api('/licence/' + encodeURIComponent(l.key) + '/resend', { method: 'POST' })
+      // The endpoint reports whether it actually went. Saying "Sent" on a
+      // false here would leave a customer waiting for nothing.
+      if (r && r.sent === false) {
+        resend.textContent = 'Not sent'
+        body.appendChild(el('p', 'err',
+          'Email is not configured on this deployment, so nothing was sent. ' +
+          'Copy the key above and send it yourself.'))
+      } else {
+        resend.textContent = 'Sent'
+      }
     } catch (e) {
       resend.textContent = 'Could not send'
       // Email is not configured in every deployment, so say so rather than

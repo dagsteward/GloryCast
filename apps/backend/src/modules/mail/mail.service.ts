@@ -62,8 +62,15 @@ export class MailService {
     key: string
     expiresAt: Date
     seats: number
+    /**
+     * A perpetual licence does not stop working on its expiry date — that
+     * date is when free updates run out. Telling a customer their licence
+     * "renews" would be a lie they would discover at the worst moment.
+     */
+    perpetual?: boolean
   }): Promise<boolean> {
     const formattedKey = formatKey(input.key)
+    const perpetual = input.perpetual !== false
     const expiryDate = input.expiresAt.toLocaleDateString('en-US', {
       year: 'numeric', month: 'long', day: 'numeric',
     })
@@ -81,8 +88,8 @@ export class MailService {
         from: this.from,
         to: input.to,
         subject: 'Your GloryCast licence key',
-        html: licenseEmailHtml({ ...input, formattedKey, expiryDate }),
-        text: licenseEmailText({ ...input, formattedKey, expiryDate }),
+        html: licenseEmailHtml({ ...input, formattedKey, expiryDate, perpetual }),
+        text: licenseEmailText({ ...input, formattedKey, expiryDate, perpetual }),
       })
 
       if (error) {
@@ -103,14 +110,19 @@ export class MailService {
 
 function licenseEmailText(input: {
   organisation: string; formattedKey: string; expiryDate: string; seats: number
+  perpetual: boolean
 }): string {
   return [
-    `Thank you for subscribing to GloryCast, ${input.organisation}!`,
+    input.perpetual
+      ? `Thank you for buying GloryCast, ${input.organisation}.`
+      : `Thank you for subscribing to GloryCast, ${input.organisation}!`,
     '',
     `Your licence key:  ${input.formattedKey}`,
     '',
-    `Seats: ${input.seats}`,
-    `Renews: ${input.expiryDate}`,
+    `Machines: ${input.seats}`,
+    input.perpetual
+      ? `Free updates until: ${input.expiryDate} (the licence itself does not expire)`
+      : `Renews: ${input.expiryDate}`,
     '',
     'To activate:',
     '  1. Open GloryCast Studio',
@@ -120,6 +132,10 @@ function licenseEmailText(input: {
     '',
     'Keep this email — you will need the key again if you reinstall or move to',
     'a new machine.',
+    ...(input.perpetual
+      ? ['', 'Your licence has no end date. The version you own keeps working',
+             'whether or not you renew updates later.']
+      : []),
     '',
     'Questions? Just reply to this email.',
     '',
@@ -133,6 +149,7 @@ function licenseEmailText(input: {
  */
 function licenseEmailHtml(input: {
   organisation: string; formattedKey: string; expiryDate: string; seats: number
+  perpetual: boolean
 }): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -150,7 +167,9 @@ function licenseEmailHtml(input: {
         <tr><td style="padding:20px 32px 0;">
           <div style="font-size:20px;font-weight:700;color:#ffffff;">Thank you, ${esc(input.organisation)}!</div>
           <p style="font-size:14px;line-height:1.6;color:rgba(255,255,255,0.55);margin:8px 0 0;">
-            Your GloryCast subscription is active. Here is your licence key.
+            ${input.perpetual
+              ? 'GloryCast is yours. Here is your licence key.'
+              : 'Your GloryCast subscription is active. Here is your licence key.'}
           </p>
         </td></tr>
 
@@ -165,11 +184,11 @@ function licenseEmailHtml(input: {
         <tr><td style="padding:20px 32px 0;">
           <table width="100%" cellpadding="0" cellspacing="0">
             <tr>
-              <td style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px;color:rgba(255,255,255,0.4);">Seats</td>
+              <td style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px;color:rgba(255,255,255,0.4);">Machines</td>
               <td style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px;color:#fff;text-align:right;">${input.seats}</td>
             </tr>
             <tr>
-              <td style="padding:8px 0;font-size:13px;color:rgba(255,255,255,0.4);">Renews</td>
+              <td style="padding:8px 0;font-size:13px;color:rgba(255,255,255,0.4);">${input.perpetual ? 'Free updates until' : 'Renews'}</td>
               <td style="padding:8px 0;font-size:13px;color:#fff;text-align:right;">${esc(input.expiryDate)}</td>
             </tr>
           </table>
@@ -189,7 +208,9 @@ function licenseEmailHtml(input: {
         <tr><td style="padding:24px 32px 28px;">
           <p style="font-size:12px;line-height:1.6;color:rgba(255,255,255,0.35);margin:0;">
             Keep this email — you'll need the key again if you reinstall or move to a new
-            machine. Questions? Just reply to this email.
+            machine.${input.perpetual
+              ? ' Your licence has no end date: the version you own keeps working whether or not you renew updates later.'
+              : ''} Questions? Just reply to this email.
           </p>
         </td></tr>
 
