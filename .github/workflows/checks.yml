@@ -66,8 +66,10 @@ jobs:
         working-directory: apps/desktop
         run: npx vite build
 
-      - name: Backend unit tests
-        working-directory: apps/backend
-        # No test runner wired yet; this must not report a false pass, so it
-        # says so rather than exiting 0 on an empty suite.
-        run: npm test --if-present -- --passWithNoTests
+      - name: Unit tests
+        # Encoder arguments, stream telemetry and licence entitlement. These
+        # are the pure functions a failed broadcast depends on. Before this
+        # the repo had no test runner at all: apps/backend declared `jest`
+        # in its scripts and jest was never a dependency, so `npm test` had
+        # always exited 127.
+        run: npm test

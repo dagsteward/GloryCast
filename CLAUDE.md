@@ -14,6 +14,7 @@ npm run dev:backend    # Backend API only
 npm run build          # Build all apps
 npm run lint           # Lint all packages
 npm run type-check     # TypeScript check across all packages
+npm test               # Vitest: encoder args, telemetry, licence entitlement
 npm run clean          # Remove all dist/ and node_modules/
 ```
 
@@ -31,8 +32,6 @@ The renderer has **no tsconfig** — Vite uses esbuild (no type-checking). The m
 ### Backend (`apps/backend`)
 ```bash
 npm run dev            # NestJS watch mode
-npm run test           # Jest unit tests
-npm run test:e2e       # E2E tests
 npx prisma migrate dev # Apply schema changes + generate client
 npx prisma db seed     # Seed demo users, church, and bible data
 npx prisma studio      # Visual DB browser on port 5555

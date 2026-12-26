@@ -184,6 +184,20 @@ function teePath(p: string): string {
     )
   }
 
+  // Nowhere to send the output.
+  //
+  // Without this the function returned a perfectly ordinary command line
+  // ending in an empty string for the output path, and FFmpeg failed on it
+  // with something unrelated-looking. The caller in the main process does
+  // guard, but nothing else did — not the verification script, and not
+  // anything written against this package later. Refusing here puts the
+  // check where the mistake is made.
+  if (outputs.length === 0 && !config.recordPath && !config.bufferDir) {
+    throw new Error(
+      'Nothing to encode to: give at least one destination, a recordPath, or a bufferDir.',
+    )
+  }
+
   if (outputs.length === 1 && !config.recordPath && !config.bufferDir) {
     // Single destination — skip the tee muxer entirely.
     args.push('-f', 'flv', config.destinations[0].url)
