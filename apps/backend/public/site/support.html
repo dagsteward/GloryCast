@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GloryCast — Support</title>
+<meta name="description" content="Get help with GloryCast. Tell us what is wrong and a person will reply by email.">
+<meta property="og:title" content="GloryCast — Support">
+<meta property="og:description" content="Tell us what is wrong and a person will reply by email.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="/"><span class="brand-mark">✦</span> GloryCast</a>
+    <nav class="nav-links">
+      <a href="/#features">Features</a>
+      <a href="/#who">Who it is for</a>
+      <a href="/#studio">The studio</a>
+      <a href="/pricing.html">Pricing</a>
+      <a href="/#faq">FAQ</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn btn-ghost" href="/admin/">Sign in</a>
+      <a class="btn btn-primary" href="/#download">Free trial</a>
+    </div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <div class="section-head center">
+      <p class="eyebrow">Support</p>
+      <h2>Tell us what is wrong.</h2>
+      <p class="section-lede center">
+        A person reads every message and replies by email. You do not need an
+        account, and you do not need to be signed in — if your licence will not
+        activate, signing in is the last thing that is going to help.
+      </p>
+    </div>
+
+    <div class="support-grid">
+      <form class="support-form card" id="ticket-form" novalidate>
+        <div class="field">
+          <label for="t-email">Your email <span class="req">required</span></label>
+          <input type="email" id="t-email" name="email" autocomplete="email"
+                 placeholder="you@example.com" required>
+          <p class="hint">This is where the reply goes.</p>
+        </div>
+
+        <div class="two-up">
+          <div class="field">
+            <label for="t-name">Your name</label>
+            <input type="text" id="t-name" name="name" autocomplete="name" placeholder="Optional">
+          </div>
+          <div class="field">
+            <label for="t-org">Organisation or channel</label>
+            <input type="text" id="t-org" name="organisation" placeholder="Optional">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="t-subject">What is it about? <span class="req">required</span></label>
+          <input type="text" id="t-subject" name="subject" required
+                 placeholder="Licence will not activate">
+        </div>
+
+        <div class="field">
+          <label for="t-body">What happened? <span class="req">required</span></label>
+          <textarea id="t-body" name="body" rows="7" required
+                    placeholder="What you were doing, what you expected, and what happened instead. If there was an error message, paste it here."></textarea>
+        </div>
+
+        <!-- These three are what support otherwise has to ask for, which
+             costs a full round trip and a day of someone's time. -->
+        <div class="three-up">
+          <div class="field">
+            <label for="t-key">Licence key</label>
+            <input type="text" id="t-key" name="licenseKey" placeholder="GC… (if you have one)">
+          </div>
+          <div class="field">
+            <label for="t-version">GloryCast version</label>
+            <input type="text" id="t-version" name="appVersion" placeholder="e.g. 1.0.0">
+          </div>
+          <div class="field">
+            <label for="t-platform">Operating system</label>
+            <input type="text" id="t-platform" name="platform" placeholder="e.g. Windows 11">
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg" type="submit" id="t-send">Send message</button>
+        <p class="form-note" id="t-note">We reply by email, usually within a working day.</p>
+      </form>
+
+      <aside class="support-side">
+        <div class="side-card">
+          <h4>Lost your licence key?</h4>
+          <p>Send your purchase email address and we will find it. You do not
+             need the key to prove you bought it.</p>
+        </div>
+        <div class="side-card">
+          <h4>Before you write</h4>
+          <p>The <a href="/#faq">FAQ</a> covers activation, moving between
+             machines and what a renewal does. It is quicker than waiting
+             for us.</p>
+        </div>
+        <div class="side-card">
+          <h4>Your licence keeps working</h4>
+          <p>Whatever is wrong, a perpetual licence does not stop. If the app
+             says otherwise, that is a bug and we want to hear about it.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap foot-cols">
+    <div class="foot-col">
+      <div class="brand"><span class="brand-mark">✦</span> GloryCast</div>
+      <p class="foot-note">Live production for everyone who streams.</p>
+    </div>
+    <div class="foot-col">
+      <h5>Product</h5>
+      <a href="/#features">Features</a>
+      <a href="/#studio">The studio</a>
+      <a href="/pricing.html">Pricing</a>
+      <a href="/#download">Download</a>
+    </div>
+    <div class="foot-col">
+      <h5>Support</h5>
+      <a href="/#faq">FAQ</a>
+      <a href="/admin/">Sign in</a>
+      <a href="/support.html">Contact support</a>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <p>&copy; 2026 GloryCast. All rights reserved.</p>
+  </div>
+</footer>
+
+<script src="/site.js" defer></script>
+<script src="/support.js" defer></script>
+</body>
+</html>
