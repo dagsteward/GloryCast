@@ -68,6 +68,46 @@ export interface CallApi {
 let _room: Room | null = null
 /** Per-guest return publications, so they can be unpublished on leave. */
 const _returns = new Map<string, LocalAudioTrack>()
+
+/**
+ * One silent <audio> per guest, holding their remote audio track.
+ *
+ * Chromium will not pump a remote WebRTC audio track into Web Audio unless
+ * that track is also attached to a media element that is playing. Without
+ * one, createMediaStreamSource yields a channel that is wired correctly,
+ * meters at silence and is heard by nobody — while the video, which does
+ * not go through Web Audio, works perfectly and makes it look as though
+ * the call is fine.
+ *
+ * These are muted and at zero volume: they exist to keep the decoder
+ * running, not to be heard. The sound the operator hears comes off the
+ * audio desk, so playing these as well would double every guest.
+ */
+const _sinks = new Map<string, HTMLAudioElement>()
+
+function keepAudioFlowing(id: string, track: MediaStreamTrack): void {
+  let el = _sinks.get(id)
+  if (!el) {
+    el = new Audio()
+    // Muted so the autoplay policy cannot refuse it, and silent anyway.
+    el.muted = true
+    el.volume = 0
+    el.autoplay = true
+    _sinks.set(id, el)
+  }
+  el.srcObject = new MediaStream([track])
+  // A refusal here is not fatal on its own — startAudio() on the room is
+  // the other half of the same unlock — so it must not take the join down.
+  void el.play().catch(() => { /* the room-level unlock may still cover it */ })
+}
+
+function dropAudioSink(id: string): void {
+  const el = _sinks.get(id)
+  if (!el) return
+  el.pause()
+  el.srcObject = null
+  _sinks.delete(id)
+}
 let _programVideo: LocalVideoTrack | null = null
 
 export const useCallStore = create<CallState>((set, get) => ({
@@ -89,6 +129,11 @@ export const useCallStore = create<CallState>((set, get) => ({
       _room = lk
 
       // ── A guest's tracks arriving ──
+      // The other half of the unlock: LiveKit gates playback of every
+      // remote track until this is called, and it can only succeed off the
+      // gesture that opened the call.
+      try { await lk.startAudio() } catch { /* the per-track sinks cover it */ }
+
       lk.on(RoomEvent.TrackSubscribed, (
         track: RemoteTrack, _pub: RemoteTrackPublication, participant: RemoteParticipant,
       ) => {
@@ -104,6 +149,9 @@ export const useCallStore = create<CallState>((set, get) => ({
         api.addSource(id, name, stream)
 
         if (track.kind === Track.Kind.Audio) {
+          // Before the channel: the desk reads the track the moment it is
+          // added, and reads silence if the decoder is not yet running.
+          if (track.mediaStreamTrack) keepAudioFlowing(id, track.mediaStreamTrack)
           api.addChannel(id, name, stream)
           // Their return can only be opened once their channel exists, or
           // the bus would be built without knowing to leave them out.
@@ -127,6 +175,7 @@ export const useCallStore = create<CallState>((set, get) => ({
       lk.on(RoomEvent.ParticipantDisconnected, (participant: RemoteParticipant) => {
         const id = participant.identity
         api.removeSource(id)
+        dropAudioSink(id)
         api.removeChannel(id)
         api.closeReturn(id)
         void unpublishReturn(lk, id)
@@ -174,6 +223,7 @@ export const useCallStore = create<CallState>((set, get) => ({
     _returns.clear()
     _programVideo = null
     set({ connected: false, connecting: false, room: null, guestUrl: null, guests: [] })
+    for (const id of [..._sinks.keys()]) dropAudioSink(id)
     if (lk) { try { await lk.disconnect() } catch { /* already gone */ } }
   },
 
