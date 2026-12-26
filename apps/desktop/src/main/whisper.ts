@@ -1,7 +1,10 @@
 import { spawn, spawnSync } from 'child_process'
 import { app, ipcMain } from 'electron'
-import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync } from 'fs'
+import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, renameSync, statSync, createWriteStream } from 'fs'
 import { join } from 'path'
+import { Readable } from 'stream'
+import { pipeline } from 'stream/promises'
+import { WHISPER_MODELS } from '@glorycast/ai-core'
 import { tmpdir } from 'os'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -347,9 +350,139 @@ export function cleanTranscript(raw: string): string {
   return text
 }
 
+
+// ─── Getting a model onto the machine ────────────────────────────────────────
+// Transcription needs two things: the whisper binary and a model. The UI has
+// been telling people to "download one in Settings → AI Services" since the
+// feature shipped, and nothing in Settings could download anything — so the
+// signature feature of this product was unreachable unless you knew to drop a
+// .bin into a folder nobody names.
+//
+// Models come from the whisper.cpp author's own Hugging Face repository, which
+// is where whisper.cpp's own download scripts point.
+
+const MODEL_HOST = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
+
+/**
+ * Only models this build knows about can be fetched.
+ *
+ * The id reaches here from the renderer and ends up in both a URL and a file
+ * path, so it is matched against the built-in list rather than sanitised —
+ * an allowlist cannot be talked around, and "../../" never matches an entry.
+ */
+function knownModel(model: string): { id: string; sizeMb: number } | null {
+  return WHISPER_MODELS.find(m => m.id === model) ?? null
+}
+
+export interface DownloadProgress {
+  model: string
+  receivedMb: number
+  totalMb: number
+  /** 0–100, or -1 when the server did not say how big the file is. */
+  percent: number
+}
+
+let _inFlight: { model: string; controller: AbortController } | null = null
+
+export function cancelModelDownload(): void {
+  _inFlight?.controller.abort()
+}
+
+/**
+ * Download a model, reporting progress as it goes.
+ *
+ * Written to a .part file and renamed only once complete, so an interrupted
+ * download can never leave something that looks like a working model — which
+ * would fail later, mid-service, as a transcription error rather than an
+ * obvious missing file.
+ */
+export async function downloadModel(
+  model: string,
+  onProgress: (p: DownloadProgress) => void,
+): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const known = knownModel(model)
+  if (!known) return { ok: false, error: `Unknown model "${model}".` }
+
+  const target = modelPath(known.id)
+  if (existsSync(target)) return { ok: true, path: target }
+
+  if (_inFlight) return { ok: false, error: `Already downloading ${_inFlight.model}.` }
+
+  mkdirSync(modelsDirectory(), { recursive: true })
+  const part = `${target}.part`
+  const controller = new AbortController()
+  _inFlight = { model: known.id, controller }
+
+  try {
+    const res = await fetch(`${MODEL_HOST}/ggml-${known.id}.bin`, {
+      headers: { 'user-agent': 'GloryCast' },
+      signal: controller.signal,
+      redirect: 'follow',
+    })
+    if (!res.ok || !res.body) {
+      return { ok: false, error: `Download failed: the server returned ${res.status}.` }
+    }
+
+    // Hugging Face serves these from a CDN that does send a length, but a
+    // proxy in front of it may not. Fall back to the size we shipped.
+    const header = Number(res.headers.get('content-length') ?? 0)
+    const totalMb = header > 0 ? header / 1048576 : known.sizeMb
+
+    let received = 0
+    let lastReport = 0
+    const body = Readable.fromWeb(res.body as never)
+    body.on('data', (chunk: Buffer) => {
+      received += chunk.length
+      // Once every half-second: a progress bar does not need more, and the
+      // renderer should not be woken for every 16 KB off the wire.
+      const now = Date.now()
+      if (now - lastReport < 500) return
+      lastReport = now
+      const receivedMb = received / 1048576
+      onProgress({
+        model: known.id,
+        receivedMb,
+        totalMb,
+        percent: header > 0 ? Math.min(99, (received / header) * 100) : -1,
+      })
+    })
+
+    await pipeline(body, createWriteStream(part))
+
+    // A truncated response still completes the pipeline cleanly, so check the
+    // size rather than trusting that no error was thrown.
+    if (header > 0 && statSync(part).size !== header) {
+      unlinkSync(part)
+      return { ok: false, error: 'Download was incomplete. Check the connection and try again.' }
+    }
+
+    renameSync(part, target)
+    onProgress({ model: known.id, receivedMb: totalMb, totalMb, percent: 100 })
+    return { ok: true, path: target }
+  } catch (err) {
+    try { if (existsSync(part)) unlinkSync(part) } catch { /* nothing more to do */ }
+    const aborted = err instanceof Error && err.name === 'AbortError'
+    return {
+      ok: false,
+      error: aborted ? 'Download cancelled.' : err instanceof Error ? err.message : String(err),
+    }
+  } finally {
+    _inFlight = null
+  }
+}
+
 export function registerWhisper(): void {
   ipcMain.handle('whisper:availability', () => checkAvailability())
   ipcMain.handle('whisper:models-dir', () => modelsDirectory())
+  ipcMain.handle('whisper:cancel-download', () => { cancelModelDownload() })
+
+  ipcMain.handle('whisper:download-model', async (event, model: string) =>
+    downloadModel(model, p => {
+      // The window can be gone by the time a chunk lands — closing it
+      // mid-download should not crash the main process.
+      if (!event.sender.isDestroyed()) event.sender.send('whisper:download-progress', p)
+    }),
+  )
 
   ipcMain.handle(
     'whisper:transcribe',

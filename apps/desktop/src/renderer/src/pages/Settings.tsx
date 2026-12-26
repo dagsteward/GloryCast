@@ -429,6 +429,8 @@ function AISettings() {
     ready: boolean; installedModels: string[]; detail: string
   } | null>(null)
   const [modelsDir, setModelsDir] = useState('')
+  const [dl, setDl] = useState<{ percent: number; receivedMb: number; totalMb: number } | null>(null)
+  const [dlError, setDlError] = useState('')
 
   useEffect(() => {
     // Labels are only populated once the user has granted mic permission.
@@ -438,7 +440,26 @@ function AISettings() {
 
     void window.glorycast?.whisper?.availability().then(setWhisper).catch(() => setWhisper(null))
     void window.glorycast?.whisper?.modelsDir().then(setModelsDir).catch(() => {})
+
+    // Returns its own unsubscribe; without it the listener outlives the panel.
+    return window.glorycast?.whisper?.onDownloadProgress(p =>
+      setDl({ percent: p.percent, receivedMb: p.receivedMb, totalMb: p.totalMb }),
+    )
   }, [])
+
+  const installed = whisper?.installedModels.includes(asrModel) ?? false
+
+  async function getModel() {
+    setDlError('')
+    setDl({ percent: -1, receivedMb: 0, totalMb: 0 })
+    const res = await window.glorycast?.whisper?.downloadModel(asrModel)
+    setDl(null)
+    if (!res) { setDlError('Downloading models needs the desktop app.'); return }
+    if (!res.ok) { setDlError(res.error); return }
+    // Re-read rather than assume: this is what makes the row say "installed".
+    const fresh = await window.glorycast?.whisper?.availability()
+    if (fresh) setWhisper(fresh)
+  }
 
   return (
     <div>
@@ -516,6 +537,57 @@ function AISettings() {
         <div className="py-2 text-[11.5px] text-white/40 border-b border-white/[0.05]">
           {WHISPER_MODELS.find(m => m.id === asrModel)?.note}
         </div>
+
+        <SettingRow
+          label="Model File"
+          description={
+            installed
+              ? 'This model is on the machine and ready to use.'
+              : 'Scripture detection cannot run until the model is downloaded. One time, then it works offline.'
+          }
+        >
+          {installed ? (
+            <span className="text-[12px] text-emerald-300/80 px-3">Installed</span>
+          ) : dl ? (
+            <div className="w-64">
+              <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                <div
+                  className={cn(
+                    'h-full bg-emerald-400/80 transition-[width] duration-300',
+                    // A server that sent no length gives no percentage, so show
+                    // movement rather than a bar frozen at zero.
+                    dl.percent < 0 && 'animate-pulse w-1/3',
+                  )}
+                  style={dl.percent >= 0 ? { width: `${dl.percent}%` } : undefined}
+                />
+              </div>
+              <div className="flex items-center justify-between mt-1">
+                <span className="text-[10.5px] text-white/45 tabular-nums">
+                  {dl.percent >= 0
+                    ? `${dl.receivedMb.toFixed(0)} of ${dl.totalMb.toFixed(0)} MB`
+                    : 'Downloading…'}
+                </span>
+                <button
+                  onClick={() => void window.glorycast?.whisper?.cancelDownload()}
+                  className="text-[10.5px] text-white/40 hover:text-white/70"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => void getModel()}
+              className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-sm text-white/80"
+            >
+              Download · {WHISPER_MODELS.find(m => m.id === asrModel)?.sizeMb} MB
+            </button>
+          )}
+        </SettingRow>
+
+        {dlError && (
+          <p className="py-2 text-[11.5px] text-amber-300/80">{dlError}</p>
+        )}
 
         <SettingRow
           label="Auto-project confident detections"

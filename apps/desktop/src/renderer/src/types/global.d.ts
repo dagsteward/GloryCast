@@ -87,6 +87,13 @@ export interface GloryCastAPI {
       | { ok: true; result: { text: string; elapsedSec: number } | null }
       | { ok: false; error: string }
     >
+    downloadModel: (model: string) => Promise<
+      { ok: true; path: string } | { ok: false; error: string }
+    >
+    cancelDownload: () => Promise<void>
+    onDownloadProgress: (
+      fn: (p: { model: string; receivedMb: number; totalMb: number; percent: number }) => void,
+    ) => () => void
   }
   /** Clipping the last N seconds of a live feed. Desktop only. */
   ndi?: {
