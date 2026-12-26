@@ -45,6 +45,20 @@ contextBridge.exposeInMainWorld('glorycast', {
     modelsDir: () => ipcRenderer.invoke('whisper:models-dir'),
     transcribe: (payload: { wav: ArrayBuffer; model: string; prompt: string }) =>
       ipcRenderer.invoke('whisper:transcribe', payload),
+    downloadModel: (model: string) => ipcRenderer.invoke('whisper:download-model', model),
+    cancelDownload: () => ipcRenderer.invoke('whisper:cancel-download'),
+    /**
+     * Progress while a model downloads. Returns its own unsubscribe, because
+     * a listener left attached to a closed panel leaks and then fires into a
+     * component that no longer exists.
+     */
+    onDownloadProgress: (
+      fn: (p: { model: string; receivedMb: number; totalMb: number; percent: number }) => void,
+    ) => {
+      const handler = (_e: unknown, p: Parameters<typeof fn>[0]) => fn(p)
+      ipcRenderer.on('whisper:download-progress', handler)
+      return () => ipcRenderer.removeListener('whisper:download-progress', handler)
+    },
   },
 
   ndi: {
