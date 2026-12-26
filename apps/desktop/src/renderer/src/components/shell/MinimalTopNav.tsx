@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import { Search, Crown } from 'lucide-react'
+import { IdentityMenu } from './IdentityMenu'
 import { useAppStore } from '../../stores/appStore'
 import { useWorkspace } from '../../stores/workspaceStore'
 import { cn } from '../../lib/utils'
@@ -13,7 +14,6 @@ import { cn } from '../../lib/utils'
  */
 export function MinimalTopNav() {
   const workspace       = useWorkspace()
-  const userDisplayName = useAppStore(s => s.userDisplayName)
 
   return (
     <header className="drag-region flex items-center gap-6 h-[54px] px-5 bg-chrome border-b border-white/[0.06] shrink-0">
@@ -49,9 +49,7 @@ export function MinimalTopNav() {
         >
           <Search size={16} />
         </button>
-        <div className="w-[30px] h-[30px] rounded-full bg-gradient-to-br from-[#a855f7] to-[#f97316] flex items-center justify-center text-[11px] font-bold text-white">
-          {userDisplayName.charAt(0).toUpperCase()}
-        </div>
+        <IdentityMenu compact />
       </div>
     </header>
   )

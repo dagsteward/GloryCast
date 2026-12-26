@@ -5,6 +5,7 @@ import {
   Maximize2, MonitorOff, Clock, Image as ImageIcon, FileText, Share2, Check,
 } from 'lucide-react'
 import { useServiceStore } from '../stores/serviceStore'
+import { useOperatorName } from '../hooks/useOperatorName'
 import { useAppStore } from '../stores/appStore'
 import { useTeamStore, TEAM_ROLES, type TeamRole } from '../stores/teamStore'
 import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
@@ -19,11 +20,11 @@ import { cn } from '../lib/utils'
 // ═════════════════════════════════════════════════════════════════════════════
 
 export function MinimalHomePage() {
-  const userDisplayName = useAppStore(s => s.userDisplayName)
+  const operator = useOperatorName()
   const syncSelf = useTeamStore(s => s.syncSelf)
 
   // Keep the roster's "you" entry aligned with the signed-in account.
-  useEffect(() => { syncSelf(userDisplayName) }, [userDisplayName, syncSelf])
+  useEffect(() => { syncSelf(operator ?? 'Operator') }, [operator, syncSelf])
 
   return (
     <div className="w-full h-full overflow-y-auto p-4">

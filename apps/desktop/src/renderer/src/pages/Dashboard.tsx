@@ -7,6 +7,7 @@ import {
   Wifi, WifiOff, CheckCircle2, ArrowRight,
   SlidersHorizontal, Cast, Mic2,
 } from 'lucide-react'
+import { useOperatorName } from '../hooks/useOperatorName'
 import { useAppStore } from '../stores/appStore'
 import { useServiceStore } from '../stores/serviceStore'
 import { LiveMonitor } from '../components/live/LiveMonitor'
@@ -45,7 +46,8 @@ function fmtCountdown(target: number, now: number) {
 
 export function DashboardPage() {
   const navigate = useNavigate()
-  const { church, userDisplayName, connectionStatus, destinations } = useAppStore()
+  const { church, connectionStatus, destinations } = useAppStore()
+  const operator = useOperatorName()
 
   const serviceActive    = useServiceStore(s => s.serviceActive)
   const serviceTitle     = useServiceStore(s => s.serviceTitle)
@@ -106,7 +108,7 @@ export function DashboardPage() {
               <span className="text-[11px] text-white/35 capitalize">{church.role.replace('_', ' ').toLowerCase()}</span>
             </div>
             <h1 className="text-[28px] leading-none font-bold text-white tracking-tight">
-              {serviceActive ? serviceTitle : `${getGreeting()}, ${userDisplayName.split(' ')[0]}`}
+              {serviceActive ? serviceTitle : operator ? `${getGreeting()}, ${operator}` : getGreeting()}
             </h1>
             <p className="text-[13px] text-white/40 mt-2">
               {new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
