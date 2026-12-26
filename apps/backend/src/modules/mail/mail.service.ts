@@ -295,7 +295,7 @@ function licenseEmailHtml(input: {
       <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#12121c;border:1px solid rgba(255,255,255,0.08);border-radius:16px;overflow:hidden;">
 
         <tr><td style="padding:28px 32px 0;">
-          <div style="font-size:18px;font-weight:800;color:#ffffff;letter-spacing:-0.02em;">GloryCast OS</div>
+          <div style="font-size:18px;font-weight:800;color:#ffffff;letter-spacing:-0.02em;">GloryCast</div>
         </td></tr>
 
         <tr><td style="padding:20px 32px 0;">

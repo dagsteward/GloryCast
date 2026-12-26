@@ -153,7 +153,7 @@ async function bootstrap() {
   // ── Swagger ────────────────────────────────────────────────────────────────
   if (swaggerOn) {
     const doc = new DocumentBuilder()
-      .setTitle('GloryCast AI API')
+      .setTitle('GloryCast API')
       .setDescription('AI-powered worship, broadcast & webinar platform API')
       .setVersion('1.0')
       .addBearerAuth()

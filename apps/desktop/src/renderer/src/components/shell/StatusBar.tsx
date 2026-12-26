@@ -26,7 +26,7 @@ export function StatusBar() {
       <div className="flex items-center gap-3">
         <span className="flex items-center gap-1.5 text-white/55 font-medium">
           <Crown size={11} className="text-purple-400" />
-          GloryCast OS v1.0.0
+          GloryCast v1.0.0
         </span>
 
         <span className={cn(

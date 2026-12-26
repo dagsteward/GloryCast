@@ -48,7 +48,7 @@ export function Sidebar() {
           <Crown size={16} className="text-white" strokeWidth={2.5} />
         </div>
         <div className="min-w-0 leading-none">
-          <div className="text-[15px] font-bold text-white tracking-tight">GloryCast OS</div>
+          <div className="text-[15px] font-bold text-white tracking-tight">GloryCast</div>
           <div className="text-[8.5px] font-semibold text-purple-400/70 tracking-[0.16em] mt-1 truncate">
             {workspace.name.toUpperCase()}
           </div>
