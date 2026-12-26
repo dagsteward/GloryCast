@@ -24,25 +24,38 @@ This morning I want to talk about God's faithfulness. Even when life is hard, ev
 
 Remember what Paul wrote in Philippians 4:13 — "I can do all this through him who gives me strength." This is not a promise that life will be easy. It's a promise that God will be with you through it all...`
 
+const NO_MODEL_NOTICE =
+  'No language model is connected, so nothing can be generated yet. ' +
+  'Transcription and scripture detection run locally and do work; ' +
+  'summaries, devotionals and social posts need a model, which is not deployed.'
+
 export function AiStudioPage() {
   const [selectedType, setSelectedType] = useState<ContentType>('summary')
   const [transcript, setTranscript] = useState(SAMPLE_TRANSCRIPT)
   const [generatedContent, setGeneratedContent] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const [tone, setTone] = useState<'formal' | 'conversational' | 'inspirational'>('conversational')
   const importRef = useRef<HTMLInputElement>(null)
 
   const generate = async () => {
-    setIsGenerating(true)
-    setGeneratedContent('')
-
-    // Simulate streaming generation
-    const content = getMockContent(selectedType)
-    for (let i = 0; i < content.length; i += 8) {
-      await new Promise(r => setTimeout(r, 30))
-      setGeneratedContent(content.slice(0, i + 8))
-    }
+    // Nothing generates here yet.
+    //
+    // This used to call getMockContent(selectedType) — 175 lines of hardcoded
+    // sermon summaries, devotionals, social posts and prayer points — and feed
+    // them out eight characters at a time with a 30ms delay, so the page
+    // looked like a model writing. An operator could have pasted the result
+    // into a church bulletin believing it came from their own transcript.
+    //
+    // The backend route is real (POST /api/v1/ai/generate-sermon-summary) but
+    // no model sits behind it: OLLAMA_URL points at localhost and is set only
+    // in the local development stack, so every call returns an empty result.
+    // Wiring this page up before a model is deployed would replace fake prose
+    // with blank prose, which is not an improvement. The transcript box and
+    // type selector stay so that connecting one is a small change.
     setIsGenerating(false)
+    setGeneratedContent('')
+    setNotice(NO_MODEL_NOTICE)
   }
 
   const copy = () => {
@@ -244,10 +257,19 @@ export function AiStudioPage() {
                 <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500/20 to-purple-600/20 border border-white/10 flex items-center justify-center mb-4">
                   <Wand2 size={24} className="text-white/30" />
                 </div>
-                <p className="text-sm text-white/30 mb-1">Ready to generate</p>
-                <p className="text-xs text-white/20">
-                  Select a content type, paste your transcript, and click Generate
-                </p>
+                {notice ? (
+                  <>
+                    <p className="text-sm text-white/45 mb-1">Nothing to generate with</p>
+                    <p className="text-xs text-white/30 max-w-sm">{notice}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-white/30 mb-1">Ready to generate</p>
+                    <p className="text-xs text-white/20">
+                      Select a content type, paste your transcript, and click Generate
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -255,180 +277,4 @@ export function AiStudioPage() {
       </div>
     </div>
   )
-}
-
-function getMockContent(type: ContentType): string {
-  const content: Record<ContentType, string> = {
-    summary: `# Sermon Summary: God's Faithfulness in Every Season
-
-**Scripture:** Romans 8:28, Philippians 4:13
-**Speaker:** Pastor [Name]
-**Date:** ${new Date().toLocaleDateString()}
-
-## Main Theme
-God's faithfulness is not conditional on our circumstances. He works in ALL things — both the good and the difficult — for the good of those who love Him.
-
-## Key Points
-
-**1. God's Promise is Universal**
-Romans 8:28 doesn't say "some things" — it says ALL things. This includes our trials, our failures, our darkest moments. God is sovereignly working through everything.
-
-**2. Strength Through Christ**
-Paul's declaration in Philippians 4:13 wasn't written from a comfortable place — it was written from prison. The strength we have isn't our own; it flows from our relationship with Christ.
-
-**3. Trusting in the Process**
-Often we want to see the outcome before we trust the process. But faith means trusting God's character even when we can't see His plan.
-
-## Application
-- Identify one difficult area in your life where you need to trust God's sovereignty
-- Memorize Romans 8:28 this week
-- Share one testimony of God's faithfulness with someone this week
-
-## Memory Verse
-*"And we know that in all things God works for the good of those who love him, who have been called according to his purpose."* — Romans 8:28 (NIV)`,
-
-    devotional: `# Daily Devotional: When God Works in All Things
-
-**Scripture:** Romans 8:28
-**Theme:** Trusting God's Plan
-
----
-
-Have you ever been in a season where nothing seemed to make sense? Where the promises of God felt distant, and the trials felt overwhelming?
-
-The Apostle Paul wrote to the church in Rome with a profound declaration: God works in **all** things. Not just the pleasant things. Not just the Sunday morning moments. All things.
-
-**Today's Reflection**
-
-Think about the last difficult season you walked through. Looking back now, can you see how God was working? Often, it's only in hindsight that we see the full tapestry of His purposes.
-
-The word "know" in Romans 8:28 carries weight — it's not wishful thinking or blind optimism. It's a settled conviction rooted in the character of God. We *know* because we know *Him*.
-
-**Prayer**
-
-Father, help me to trust You in the seasons that don't make sense. Remind me today that You are working in all things — even now — for my good and Your glory. Give me eyes to see Your hand at work. In Jesus' name, Amen.
-
-**Action Step**
-
-Write down one thing in your current season that you're struggling to trust God with. Then write Romans 8:28 next to it as a declaration of faith.`,
-
-    newsletter: `# From the Pastor's Desk
-
-Dear Church Family,
-
-What a powerful Sunday we had together! The presence of God was tangible as we worshipped and opened the Word together.
-
-Our focus from Romans 8:28 continues to resonate with many of you — and rightfully so. The truth that God works in **all** things is not just a comforting thought; it's a foundational truth that should shape how we navigate every season of life.
-
-**Ministry Updates**
-
-Our midweek Bible study continues every Wednesday at 7PM. We're currently walking through the book of Romans, and the depth of Paul's theology is transforming lives.
-
-The prayer team has also launched extended prayer hours every Friday from 6-8AM. We'd love to see you join us.
-
-**Community Needs**
-
-We're collecting non-perishable food items through the end of the month. Drop-off is at the welcome desk every Sunday.
-
-**Coming Up**
-
-Join us next Sunday as we continue in Romans 8, exploring what it means to be "more than conquerors." Bring a friend — we believe God has a word for them too.
-
-In His Service,
-Pastor [Name]`,
-
-    social: `📖 **SUNDAY RECAP**
-
-"And we know that in all things God works for the good of those who love him." — Romans 8:28
-
-Today's message was a powerful reminder that God is ALWAYS at work — even when we can't see it. 🙏
-
-Your trial is not your testimony... yet. But God is writing something beautiful through it.
-
-Tag someone who needs this reminder today! ❤️
-
-#FaithOverFear #RomansEight #GodIsGood #SundayService #ChurchFamily #BibleVerse #ChristianLiving
-
----
-
-📸 Instagram Story Version:
-"ALL things work together. Not some things. Not the easy things. ALL things. 🔥 Romans 8:28"
-
----
-
-🐦 Twitter/X Version:
-God doesn't waste anything. Your trials, your failures, your confusion — He's working through it ALL. Romans 8:28 hits different when you're in the middle of a storm. 🙌 #Faith`,
-
-    'bible-study': `# Bible Study Guide: Romans 8:28 — God's Sovereignty in All Things
-
-**Study Overview:** 4-week series
-**Target Audience:** Small groups, Sunday school
-
----
-
-## Week 1: Understanding "All Things"
-
-**Opening Scripture:** Romans 8:28
-
-**Discussion Questions:**
-1. What does the phrase "all things" mean to you personally? Can you think of a time when God worked through a difficult situation?
-2. How is Paul's use of "we know" different from "we hope" or "we think"?
-3. What makes it difficult to believe that God is working in all things during hard seasons?
-
-**Deep Dive:**
-The Greek word *synergei* (works together) implies active cooperation — God is not passive but actively engaged in orchestrating all circumstances for His purposes.
-
-**Application:**
-- Read the full context: Romans 8:18-30
-- Journal about one "all things" moment in your own life
-
----
-
-## Week 2: Called According to His Purpose
-
-**Focus:** The latter part of Romans 8:28 — "called according to his purpose"
-
-**Discussion Questions:**
-1. What does it mean to be "called according to His purpose"?
-2. How does knowing we are called change how we face adversity?
-3. Read Ephesians 1:11 alongside Romans 8:28. What do these verses say together about God's sovereignty?
-
-**Memory Verse:** Jeremiah 29:11`,
-
-    prayer: `# Prayer Points — Sunday, ${new Date().toLocaleDateString()}
-**Based on: Romans 8:28 | "God Works in All Things"**
-
----
-
-## Personal Prayer
-
-🙏 **For Faith in the Storm**
-Lord, we pray for every person in our congregation who is walking through a difficult season. Strengthen their faith to believe that You are working — even now — in all things for their good.
-
-🙏 **For Trust in Your Timing**
-Father, we confess our tendency to want instant answers. Teach us to trust Your process. Remind us that Your timing is perfect, even when we don't understand it.
-
-🙏 **For Those Facing Health Challenges**
-We lift up [names] and all who are facing illness or physical challenges. Let Romans 8:28 be their anchor — You are working in this too.
-
----
-
-## Corporate Prayer
-
-🙏 **For Our Church Community**
-Lord, bind us together in love. Make us a community where people can bring their trials and find both truth and compassion.
-
-🙏 **For Our City and Nation**
-We pray for our leaders and our nation. In a time of division, let the Church be a beacon of Your peace and wisdom.
-
-🙏 **For Our Missionaries**
-We stand in prayer with our missionaries serving globally. Protect them, provide for them, and use them mightily.
-
----
-
-## Declaration
-
-*We declare today that NO circumstance in our lives is outside of God's sovereign care. He who began a good work in us will bring it to completion. (Philippians 1:6)*`,
-  }
-  return content[type]
 }

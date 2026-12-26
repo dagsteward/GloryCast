@@ -83,20 +83,14 @@ export function EngagementPage() {
   const [leaderboard, setLeaderboard]     = useState(INITIAL_LEADERBOARD)
   const [participantCount, setParticipantCount] = useState(0)
 
-  // Simulate incoming responses when quiz is active
-  useEffect(() => {
-    if (!quizActive) return
-    const t = setInterval(() => {
-      setResponses(prev => {
-        const next = [...prev]
-        const idx = Math.floor(Math.random() * 4)
-        next[idx] += Math.floor(Math.random() * 8 + 2)
-        return next
-      })
-      setParticipantCount(p => p + Math.floor(Math.random() * 5 + 1))
-    }, 1500)
-    return () => clearInterval(t)
-  }, [quizActive])
+  // Responses arrive from the congregation, or they do not arrive.
+  //
+  // A timer here added 2-9 votes to a random answer every 1.5 seconds and grew
+  // the participant count by 1-5, so a quiz nobody had joined filled with
+  // answers and a leaderboard. Those were invented: the backend has real Quiz,
+  // Poll and QA modules with WebSocket rooms, but the desktop app has no cloud
+  // sign-in and cannot reach them. Until it can, the counts stay at zero,
+  // which is the truth about how many people have answered.
 
   const totalResponses = responses.reduce((a, b) => a + b, 0)
   const q              = QUIZ_QUESTIONS[currentQ]
@@ -125,20 +119,9 @@ export function EngagementPage() {
     ))
   }
 
-  // Simulate poll votes
-  useEffect(() => {
-    const activePoll = polls.find(p => p.active)
-    if (!activePoll) return
-    const t = setInterval(() => {
-      setPolls(prev => prev.map(p => {
-        if (!p.active) return p
-        const next = [...p.responses]
-        next[Math.floor(Math.random() * p.options.length)] += Math.floor(Math.random() * 6 + 1)
-        return { ...p, responses: next }
-      }))
-    }, 1200)
-    return () => clearInterval(t)
-  }, [polls])
+  // Votes come from voters. The timer that invented 1-6 of them every 1.2
+  // seconds for a random option is gone, for the same reason as the quiz
+  // above: a poll nobody has voted in shows no votes.
 
   return (
     <div className="h-full flex overflow-hidden">

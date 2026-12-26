@@ -9,31 +9,42 @@ import { useAppStore } from '../stores/appStore'
 import { cn } from '../lib/utils'
 
 // ── Historical data (last 4 services) ─────────────────────────────────────────
-const SERVICES = [
-  { label: 'This Sunday',    date: 'Jun 1',  viewers: 2637, inPerson: 318, duration: '1h 22m', countries: 12, engagement: 78, chat: 1204 },
-  { label: 'Last Sunday',    date: 'May 25', viewers: 2847, inPerson: 342, duration: '1h 24m', countries: 14, engagement: 87, chat: 1429 },
-  { label: '2 Sundays ago',  date: 'May 18', viewers: 2190, inPerson: 295, duration: '1h 18m', countries: 11, engagement: 72, chat: 986  },
-  { label: '3 Sundays ago',  date: 'May 11', viewers: 1988, inPerson: 278, duration: '1h 31m', countries: 9,  engagement: 65, chat: 841  },
-]
+// ─────────────────────────────────────────────────────────────────────────────
+// Analytics has no data source yet.
+//
+// These four arrays used to hold invented figures — 2,637 viewers on "This
+// Sunday", a YouTube/Facebook/website split, five countries with counts, and a
+// sixteen-point viewer curve peaking at 2,637. None of it was measured, and
+// the page exported it as a CSV named glorycast-analytics-<date>.csv, which
+// reads exactly like a record of a real service.
+//
+// The backend has an analytics module (GET /api/v1/analytics/dashboard), but
+// the desktop app has no cloud sign-in, so it cannot reach an authenticated
+// endpoint. Until it can, the page shows that it has nothing rather than
+// showing something untrue. The rendering below is left intact so that wiring
+// a real source is a matter of filling these arrays.
+// ─────────────────────────────────────────────────────────────────────────────
 
-const PLATFORM_STATS = [
-  { name: 'YouTube Live',   viewers: 1284, pct: 49, color: 'bg-red-500'   },
-  { name: 'Facebook Live',  viewers: 842,  pct: 32, color: 'bg-blue-500'  },
-  { name: 'Church Website', viewers: 511,  pct: 19, color: 'bg-purple-500'},
-]
+interface ServiceAnalytics {
+  label:      string
+  date:       string
+  viewers:    number
+  inPerson:   number
+  duration:   string
+  countries:  number
+  engagement: number
+  chat:       number
+}
 
-const LOCATION_DATA = [
-  { country: 'United States', flag: '🇺🇸', count: 1840, pct: 70 },
-  { country: 'Nigeria',       flag: '🇳🇬', count: 425,  pct: 16 },
-  { country: 'United Kingdom',flag: '🇬🇧', count: 280,  pct: 11 },
-  { country: 'Canada',        flag: '🇨🇦', count: 168,  pct: 6  },
-  { country: 'Other',         flag: '🌍', count: 134,  pct: 5  },
-]
+interface PlatformStat { name: string; viewers: number; pct: number; color: string }
+interface LocationStat { country: string; flag: string; count: number; pct: number }
 
-// Viewer timeline data for the selected service
-const TIMELINE_POINTS = [80, 160, 310, 620, 1050, 1480, 2100, 2500, 2637, 2580, 2420, 2200, 1950, 1700, 1400, 1100]
+const SERVICES:       ServiceAnalytics[] = []
+const PLATFORM_STATS: PlatformStat[]     = []
+const LOCATION_DATA:  LocationStat[]     = []
+const TIMELINE_POINTS: number[]          = []
 
-function exportCSV(svc: typeof SERVICES[0]) {
+function exportCSV(svc: ServiceAnalytics) {
   const rows = [
     ['Metric', 'Value'],
     ['Service', svc.label],
@@ -62,13 +73,16 @@ export function AnalyticsPage() {
   const [selectedService, setSelectedService] = useState(0)
   const svc = SERVICES[selectedService]
 
+  // Nothing measures this yet, so say so rather than show a number.
+  if (!svc) return <NoAnalyticsYet />
+
   const statCards = [
-    { label: 'Online Viewers', value: svc.viewers.toLocaleString(), delta: '+23%', icon: Eye,          bg: 'bg-blue-600/10 border-blue-500/20',   color: 'text-blue-400'   },
-    { label: 'In-Person',      value: svc.inPerson.toString(),      delta: '+18',  icon: Users,         bg: 'bg-purple-600/10 border-purple-500/20',color: 'text-purple-400' },
-    { label: 'Countries',      value: svc.countries.toString(),      delta: '+2',   icon: Globe,         bg: 'bg-emerald-600/10 border-emerald-500/20',color:'text-emerald-400'},
+    { label: 'Online Viewers', value: svc.viewers.toLocaleString(), delta: null, icon: Eye,          bg: 'bg-blue-600/10 border-blue-500/20',   color: 'text-blue-400'   },
+    { label: 'In-Person',      value: svc.inPerson.toString(),      delta: null,  icon: Users,         bg: 'bg-purple-600/10 border-purple-500/20',color: 'text-purple-400' },
+    { label: 'Countries',      value: svc.countries.toString(),      delta: null,   icon: Globe,         bg: 'bg-emerald-600/10 border-emerald-500/20',color:'text-emerald-400'},
     { label: 'Avg Watch Time', value: svc.duration,                  delta: null,   icon: Clock,         bg: 'bg-orange-600/10 border-orange-500/20',color: 'text-orange-400' },
-    { label: 'Engagement',     value: `${svc.engagement}%`,          delta: '+12%', icon: Heart,         bg: 'bg-rose-600/10 border-rose-500/20',    color: 'text-rose-400'   },
-    { label: 'Chat Messages',  value: svc.chat.toLocaleString(),      delta: '+44%', icon: MessageSquare, bg: 'bg-cyan-600/10 border-cyan-500/20',    color: 'text-cyan-400'   },
+    { label: 'Engagement',     value: `${svc.engagement}%`,          delta: null, icon: Heart,         bg: 'bg-rose-600/10 border-rose-500/20',    color: 'text-rose-400'   },
+    { label: 'Chat Messages',  value: svc.chat.toLocaleString(),      delta: null, icon: MessageSquare, bg: 'bg-cyan-600/10 border-cyan-500/20',    color: 'text-cyan-400'   },
   ]
 
   return (
@@ -306,6 +320,30 @@ function ViewerChart({ points, peak }: { points: number[]; peak: number }) {
         {times.filter((_, i) => i % 4 === 0).map(t => (
           <span key={t} className="text-[9px] font-mono text-white/20">{t}</span>
         ))}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * What the page shows while it has no source.
+ *
+ * Deliberately plain: an operator should be able to tell at a glance that the
+ * product is not withholding numbers, it simply does not have any.
+ */
+function NoAnalyticsYet() {
+  return (
+    <div className="p-8">
+      <h1 className="text-2xl font-semibold text-[rgb(var(--gc-text-primary))]">Analytics</h1>
+      <div className="card-premium mt-6 p-10 text-center">
+        <p className="text-sm text-[rgb(var(--gc-text-secondary))]">
+          No service data yet.
+        </p>
+        <p className="mt-2 text-xs text-[rgb(var(--gc-text-tertiary))] max-w-md mx-auto">
+          Viewer numbers, watch time and platform breakdowns need each platform's
+          own reporting, which this machine cannot read on its own. Figures will
+          appear here once GloryCast is connected to an account that can.
+        </p>
       </div>
     </div>
   )

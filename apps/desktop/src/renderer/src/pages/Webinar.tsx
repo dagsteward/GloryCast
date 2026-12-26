@@ -27,14 +27,18 @@ interface Participant {
 type LayoutMode = 'grid' | 'spotlight' | 'presentation'
 type Reaction = { id: number; emoji: string; x: number }
 
-const DEMO_PARTICIPANTS: Participant[] = [
-  { id: '1', name: 'Alex Morgan',   role: 'host',     videoOn: true,  audioOn: true,  handRaised: false, isSpeaking: true,  avatarColor: 'from-purple-600 to-indigo-700' },
-  { id: '2', name: 'Jordan Reeves', role: 'speaker',  videoOn: true,  audioOn: false, handRaised: false, isSpeaking: false, avatarColor: 'from-blue-600 to-cyan-700' },
-  { id: '3', name: 'Online Guest 1', role: 'attendee', videoOn: false, audioOn: false, handRaised: true,  avatarColor: 'from-emerald-600 to-teal-700' },
-  { id: '4', name: 'Online Guest 2', role: 'attendee', videoOn: true,  audioOn: false, handRaised: false, avatarColor: 'from-orange-600 to-red-700' },
-  { id: '5', name: 'Online Guest 3', role: 'attendee', videoOn: false, audioOn: false, handRaised: false, avatarColor: 'from-pink-600 to-rose-700' },
-  { id: '6', name: 'Online Guest 4', role: 'attendee', videoOn: false, audioOn: false, handRaised: false, avatarColor: 'from-yellow-600 to-amber-700' },
-]
+// Nobody is in the room until somebody joins.
+//
+// This held two invented people — a host and a speaker, with names, avatars
+// and one of them marked as currently speaking — and a timer rotated the
+// speaking indicator between them while another drifted a viewer count around
+// 247. A webinar that nobody had joined looked busy.
+//
+// GloryCast already has real remote guests: the LiveKit rooms behind the
+// Production call panel, where a guest joins from a browser. Wiring this page
+// to those is a larger piece of work; until then it reports the room as empty,
+// which is what it is.
+const DEMO_PARTICIPANTS: Participant[] = []
 
 const REACTION_EMOJIS = ['🙏', '❤️', '🔥', '👏', '😭', '🙌', '✝️', '💫']
 
@@ -53,9 +57,12 @@ export function WebinarPage() {
   const outputRatio = useFormatStore(s => s.format.ratio)
   const [spotlight,    setSpotlight]    = useState('1')   // participant id in spotlight
   const [reactions,    setReactions]    = useState<Reaction[]>([])
-  const [viewerCount,  setViewerCount]  = useState(247)
+  // Null, not 0: nothing measures webinar viewers, and 0 would claim nobody
+  // is watching rather than admitting we cannot tell.
+  const [viewerCount] = useState<number | null>(null)
   const [duration,     setDuration]     = useState(0)     // seconds
-  const [lowerThird,   setLowerThird]   = useState<string | null>('Alex Morgan')
+  // No name until there is somebody to name.
+  const [lowerThird,   setLowerThird]   = useState<string | null>(null)
   const [showLowerThird, setShowLowerThird] = useState(true)
   const [streamHealth, setStreamHealth] = useState<'excellent' | 'good' | 'poor'>('excellent')
 
@@ -70,29 +77,9 @@ export function WebinarPage() {
     return () => clearInterval(t)
   }, [])
 
-  // ── Simulate live viewer fluctuation ──────────────────────────────────────
-  useEffect(() => {
-    const t = setInterval(() => {
-      setViewerCount(v => Math.max(200, v + Math.floor((Math.random() - 0.4) * 8)))
-    }, 4000)
-    return () => clearInterval(t)
-  }, [])
 
-  // ── Simulate speaking indicator rotation ──────────────────────────────────
-  useEffect(() => {
-    const speakers = ['1', '2']
-    let i = 0
-    const t = setInterval(() => {
-      const active = speakers[i % speakers.length]
-      setParticipants(prev => prev.map(p => ({ ...p, isSpeaking: p.id === active })))
-      setLowerThird(prev => {
-        const p = DEMO_PARTICIPANTS.find(x => x.id === active)
-        return p?.name ?? prev
-      })
-      i++
-    }, 7000)
-    return () => clearInterval(t)
-  }, [])
+
+
 
   // ── Host camera ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -180,7 +167,7 @@ export function WebinarPage() {
         <div>
           <h2 className="text-2xl font-bold text-white/90 mb-2">Event Ended</h2>
           <p className="text-sm text-white/40 max-w-xs">
-            The hybrid event has ended. {viewerCount.toLocaleString()} people were connected.
+            The hybrid event has ended.
           </p>
         </div>
 
@@ -188,7 +175,7 @@ export function WebinarPage() {
         <div className="grid grid-cols-3 gap-4 px-8">
           {[
             { label: 'Duration',  value: fmtDuration(duration), icon: Clock   },
-            { label: 'Viewers',   value: viewerCount.toLocaleString(), icon: Eye  },
+            { label: 'Viewers',   value: viewerCount === null ? '—' : viewerCount.toLocaleString(), icon: Eye  },
             { label: 'Engaged',   value: '78%',                  icon: Award   },
           ].map(({ label, value, icon: Icon }) => (
             <div key={label} className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.07] text-center">
@@ -269,7 +256,7 @@ export function WebinarPage() {
               animate={{ y: 0, opacity: 1 }}
               className="text-[11px] text-emerald-400 font-medium"
             >
-              {viewerCount.toLocaleString()} watching
+              {viewerCount === null ? '—' : viewerCount.toLocaleString()} watching
             </motion.span>
           </div>
 
@@ -611,7 +598,7 @@ function ParticipantTile({ participant, large, videoRef, showVideo, onLowerHand,
         />
       )}
 
-      {/* Simulated other-camera tiles (non-host) */}
+      {/* Avatar fallback: a real participant whose video we are not rendering here */}
       {participant.videoOn && !showVideo && (
         <div className="absolute inset-0 bg-gradient-to-br from-gray-800/80 to-gray-950/80 flex items-center justify-center">
           <div className={cn(
