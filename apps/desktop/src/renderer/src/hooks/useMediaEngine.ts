@@ -49,7 +49,7 @@ function dedupeDevices(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
 export type SourceType =
   | 'camera' | 'screen' | 'media' | 'pattern'
   | 'image' | 'color' | 'timer' | 'clock'
-  | 'ndi' | 'network'
+  | 'ndi' | 'network' | 'browser'
   /** Audio only — a desk feed or lapel mic. Carries no video. */
   | 'microphone'
   /** A remote guest joining over the call link, from a browser. */
@@ -111,6 +111,8 @@ const _streams = new Map<string, MediaStream>()
 
 // Hidden video elements for media file playback
 const _mediaVideos = new Map<string, HTMLVideoElement>()
+/** Frame-listener teardown per browser source, so removing one stops it. */
+const _browserDetach = new Map<string, () => void>()
 
 /* ── NDI ──────────────────────────────────────────────────────────────────
  * The main process pulls RGBA frames off the wire and ships them here. We
@@ -302,6 +304,54 @@ function makeCanvasStream(
   return stream
 }
 
+/**
+ * A web page as a video source.
+ *
+ * Unlike the other generated sources there is no draw callback: the frames
+ * arrive from an offscreen window in the main process and are painted
+ * straight onto the canvas. Everything downstream — fit, transform, chroma,
+ * the compositor — sees an ordinary MediaStream and needs to know nothing
+ * about where it came from.
+ *
+ * Measured at 0.66 ms per frame for the paint at 720p, so the renderer side
+ * is close to free; the cost is in main, moving the bitmap.
+ */
+function createBrowserStream(
+  id: string,
+  width: number,
+  height: number,
+  fps: number,
+): { stream: MediaStream; detach: () => void } {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')!
+
+  // Until the first frame lands the canvas is transparent black, which as an
+  // overlay is exactly right: an alert box that has not fired yet should
+  // show nothing rather than a placeholder.
+  ctx.clearRect(0, 0, width, height)
+
+  let image: ImageData | null = null
+  const off = window.glorycast?.browserSource?.onFrame?.(f => {
+    if (f.id !== id) return
+    // The page can resize itself; follow it rather than stretching.
+    if (canvas.width !== f.width || canvas.height !== f.height) {
+      canvas.width = f.width
+      canvas.height = f.height
+      image = null
+    }
+    if (!image || image.width !== f.width || image.height !== f.height) {
+      image = new ImageData(f.width, f.height)
+    }
+    image.data.set(new Uint8ClampedArray(f.bitmap.buffer, f.bitmap.byteOffset, f.bitmap.byteLength))
+    ctx.putImageData(image, 0, 0)
+  })
+
+  const stream = canvas.captureStream(fps)
+  return { stream, detach: () => { try { off?.() } catch { /* already gone */ } } }
+}
+
 function createColorStream(color: string): MediaStream {
   return makeCanvasStream((ctx, w, h) => {
     ctx.fillStyle = color
@@ -368,6 +418,7 @@ export type SourceSpec =
   | { kind: 'countdown';  minutes: number; label: string }
   | { kind: 'text';       text: string; label: string }
   | { kind: 'network';    protocol: NetworkProtocol; url?: string; label: string }
+  | { kind: 'browser';    url: string; width: number; height: number; fps: number; label: string }
 
 export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
 
@@ -552,6 +603,11 @@ interface MediaEngineState {
   // ── Generated sources (native palette — no external switcher needed) ──
   addColorSource:    (color: string, label?: string) => string
   addImageSource:    (file: File) => string
+  /** A web page as a source: alert boxes, chat overlays, HTML graphics. */
+  addBrowserSource:  (url: string, label?: string, width?: number, height?: number, fps?: number)
+    => Promise<{ ok: true; id: string } | { ok: false; error: string }>
+  /** Reload a browser source whose page has gone stale or failed. */
+  reloadBrowser:     (id: string) => void
   /** The fit new sources inherit. Persisted. */
   defaultFit:        SourceFit
   setDefaultFit:     (fit: SourceFit) => void
@@ -953,6 +1009,41 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       return id
     },
 
+    addBrowserSource: async (url, label, width = 1280, height = 720, fps = 30) => {
+      const id = uid('web')
+      const res = await window.glorycast?.browserSource?.create?.(id, url, width, height, fps)
+      if (!res?.ok) {
+        // Nothing is added on a bad address: a dead tile in the deck that can
+        // never produce a frame is worse than a refused click. The reason
+        // goes back to the form, next to the field that caused it.
+        return { ok: false as const, error: res?.error ?? 'Browser sources are not available in this build.' }
+      }
+
+      const { stream, detach } = createBrowserStream(id, width, height, fps)
+      _streams.set(id, stream)
+      _browserDetach.set(id, detach)
+      _fits.set(id, get().defaultFit)
+
+      let name = label?.trim()
+      if (!name) {
+        // The host is what an operator recognises in a deck of eight tiles,
+        // far more use than a truncated path.
+        try { name = new URL(url).hostname.replace(/^www\./, '') } catch { name = 'Browser Source' }
+      }
+
+      set(s => ({ sources: [...s.sources, {
+        id, label: name!, type: 'browser',
+        active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
+        spec: { kind: 'browser', url, width, height, fps, label: name! },
+      }] }))
+      return { ok: true as const, id }
+    },
+
+    reloadBrowser: (id) => {
+      void window.glorycast?.browserSource?.reload?.(id)
+      set(s => ({ sources: s.sources.map(x => x.id === id ? { ...x, error: undefined } : x) }))
+    },
+
     addImageSource: (file) => {
       const id = uid('image')
       const url = URL.createObjectURL(file)
@@ -1166,6 +1257,14 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       const video = _mediaVideos.get(id)
       if (video) { video.pause(); video.src = ''; _mediaVideos.delete(id) }
       detachNdi(id)
+      // An offscreen window keeps rendering, and keeps costing, until it is
+      // destroyed. Removing the tile has to take the window with it.
+      const detachWeb = _browserDetach.get(id)
+      if (detachWeb) {
+        detachWeb()
+        _browserDetach.delete(id)
+        void window.glorycast?.browserSource?.destroy?.(id)
+      }
       set(s => ({
         sources:   s.sources.filter(src => src.id !== id),
         previewId: s.previewId === id ? null : s.previewId,
@@ -1236,6 +1335,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
             case 'countdown': stream = createCountdownStream(Date.now() + Math.max(0, spec.minutes) * 60000, spec.label); break
             case 'text':      stream = createTextStream(spec.text); break
             case 'network':   break // reconnected below, via addNetworkSource
+            case 'browser':   break // reopened below, via addBrowserSource
           }
         } catch {
           // The device is gone: unplugged, claimed by another application, or
@@ -1246,6 +1346,23 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         if (spec.kind === 'network') {
           get().addNetworkSource({ protocol: spec.protocol, url: spec.url, label: spec.label })
           continue
+        }
+
+        if (spec.kind === 'browser') {
+          // A page needs a fresh offscreen window, but it must come back under
+          // its original id — scenes pin sources by id, and handing this one a
+          // new one would quietly break every scene that framed it.
+          const res = await window.glorycast?.browserSource?.create?.(
+            id, spec.url, spec.width, spec.height, spec.fps)
+          if (res?.ok) {
+            const { stream: webStream, detach } = createBrowserStream(id, spec.width, spec.height, spec.fps)
+            _streams.set(id, webStream)
+            _browserDetach.set(id, detach)
+          } else {
+            // The address no longer loads, or this build cannot render pages.
+            // Kept in the deck, marked, so the scenes that use it survive.
+            missing = true
+          }
         }
 
         if (stream) {

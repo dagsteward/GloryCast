@@ -133,6 +133,26 @@ contextBridge.exposeInMainWorld('glorycast', {
     chunk: (feed: string, data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', feed, data),
   },
 
+  /** Web pages as video sources — alert boxes, chat overlays, widgets. */
+  browserSource: {
+    create: (id: string, url: string, width: number, height: number, fps: number) =>
+      ipcRenderer.invoke('browser-source:create', id, url, width, height, fps),
+    destroy: (id: string) => ipcRenderer.invoke('browser-source:destroy', id),
+    reload: (id: string) => ipcRenderer.invoke('browser-source:reload', id),
+    /** Raw RGBA frames from the offscreen page. Returns an unsubscribe. */
+    onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => {
+      const h = (_e: unknown, f: { id: string; width: number; height: number; bitmap: Uint8Array }) => cb(f)
+      ipcRenderer.on('browser-source:frame', h)
+      return () => ipcRenderer.removeListener('browser-source:frame', h)
+    },
+    /** A page that failed to load, so the operator is not left guessing. */
+    onError: (cb: (f: { id: string; error: string }) => void) => {
+      const h = (_e: unknown, f: { id: string; error: string }) => cb(f)
+      ipcRenderer.on('browser-source:error', h)
+      return () => ipcRenderer.removeListener('browser-source:error', h)
+    },
+  },
+
   assets: {
     read: (rel: string) => ipcRenderer.invoke('assets:read', rel),
   },
