@@ -73,3 +73,39 @@
     }
   })
 })();
+
+/* ── The mobile menu ───────────────────────────────────────────────────
+   Below 860px the nav links are hidden by CSS. Until this existed there
+   was nothing in their place, so Features, Pricing, Requirements and the
+   FAQ could not be reached at all from a phone. */
+(function () {
+  var toggle = document.getElementById('nav-toggle')
+  var drawer = document.getElementById('nav-drawer')
+  if (!toggle || !drawer) return
+
+  function setOpen(open) {
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+    if (open) drawer.removeAttribute('hidden')
+    else drawer.setAttribute('hidden', '')
+  }
+
+  toggle.addEventListener('click', function () {
+    setOpen(toggle.getAttribute('aria-expanded') !== 'true')
+  })
+
+  // Tapping a link should close it; an in-page anchor does not reload, so
+  // the drawer would otherwise stay over the section just jumped to.
+  drawer.addEventListener('click', function (e) {
+    if (e.target.tagName === 'A') setOpen(false)
+  })
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') setOpen(false)
+  })
+
+  // Rotating a phone to landscape can cross the breakpoint, which would
+  // leave an open drawer stranded above a nav that is visible again.
+  window.addEventListener('resize', function () {
+    if (window.innerWidth > 860) setOpen(false)
+  })
+})();
