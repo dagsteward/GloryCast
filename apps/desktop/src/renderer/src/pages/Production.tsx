@@ -774,6 +774,14 @@ function SourcesPanel() {
 
   const [tab, setTab] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  // How the operator likes to see their sources is a preference, not session
+  // state: it survives a restart, like the default fit does.
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try { return localStorage.getItem('gc-source-view') === 'list' ? 'list' : 'grid' } catch { return 'grid' }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('gc-source-view', viewMode) } catch { /* private mode */ }
+  }, [viewMode])
   const fileRef = useRef<HTMLInputElement>(null)
   const imageRef = useRef<HTMLInputElement>(null)
 
@@ -1077,8 +1085,26 @@ function SourcesPanel() {
               </div>
             </>
           )}
-          <button className="w-7 h-7 rounded-md bg-white/[0.04] flex items-center justify-center text-white/40 hover:text-white/70"><List size={13} /></button>
-          <button className="w-7 h-7 rounded-md bg-purple-600/20 flex items-center justify-center text-purple-300"><LayoutGrid size={13} /></button>
+          <button
+            onClick={() => setViewMode('list')}
+            title="List view — more sources at once, with their names"
+            className={cn(
+              'w-7 h-7 rounded-md flex items-center justify-center transition-colors',
+              viewMode === 'list'
+                ? 'bg-purple-600/20 text-purple-300'
+                : 'bg-white/[0.04] text-white/40 hover:text-white/70',
+            )}
+          ><List size={13} /></button>
+          <button
+            onClick={() => setViewMode('grid')}
+            title="Grid view — thumbnails"
+            className={cn(
+              'w-7 h-7 rounded-md flex items-center justify-center transition-colors',
+              viewMode === 'grid'
+                ? 'bg-purple-600/20 text-purple-300'
+                : 'bg-white/[0.04] text-white/40 hover:text-white/70',
+            )}
+          ><LayoutGrid size={13} /></button>
         </div>
       </div>
 
@@ -1097,7 +1123,7 @@ function SourcesPanel() {
           </p>
         </div>
       ) : (
-        <div className="p-2.5 grid grid-cols-7 gap-2">
+        <div className={cn('p-2.5 grid gap-2', viewMode === 'list' ? 'grid-cols-1' : 'grid-cols-7')}>
           {list.map(s => {
             const onPgm = s.id === programId, onPvw = s.id === previewId
             const Icon = SOURCE_ICON[s.type] ?? Video
@@ -1109,10 +1135,24 @@ function SourcesPanel() {
                 title={s.hasVideo === false ? 'Audio only — mix it on the Audio Mixer page' : 'Click → Preview · Double-click → Program'}
                 className={cn(
                   'rounded-lg overflow-hidden border bg-black/40 group cursor-pointer transition-colors relative',
+                  viewMode === 'list' && 'flex items-center gap-3 pr-3',
                   onPgm ? 'border-red-500' : onPvw ? 'border-emerald-500' : 'border-white/[0.07] hover:border-purple-500/40',
                 )}
               >
-                <SourceVideo id={s.id} type={s.type} label={s.label} className="aspect-video" />
+                <SourceVideo
+                  id={s.id}
+                  type={s.type}
+                  label={s.label}
+                  className={cn('aspect-video', viewMode === 'list' && 'w-40 shrink-0 rounded-l-lg overflow-hidden')}
+                />
+                {viewMode === 'list' && (
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12px] text-white/85 truncate font-medium">{s.label}</p>
+                    <p className="text-[10px] text-white/35 capitalize">
+                      {s.type}{s.hasVideo === false ? ' · audio only' : ''}
+                    </p>
+                  </div>
+                )}
                 {onPgm && <span className="absolute top-1 right-1 px-1 py-px rounded bg-red-600 text-[7px] font-bold text-white">PGM</span>}
                 {onPvw && <span className="absolute top-1 right-1 px-1 py-px rounded bg-emerald-600 text-[7px] font-bold text-white">PVW</span>}
                 <button
@@ -1187,7 +1227,7 @@ function SourcesPanel() {
                     onClick={e => { e.stopPropagation(); setKeyFor(keyFor === s.id ? null : s.id) }}
                     title="Remove the background — a green screen, or no screen at all"
                     className={cn(
-                      'absolute top-1 right-1 h-4 px-1 rounded flex items-center gap-0.5 transition-opacity',
+                      'absolute top-1 right-1 h-5 px-1.5 rounded flex items-center gap-1 transition-opacity',
                       // Always visible. A control that only appears once
                       // the pointer is already over the tile is one nobody
                       // finds by looking, and this is the whole entrance to
@@ -1197,8 +1237,10 @@ function SourcesPanel() {
                         : 'bg-black/60 opacity-80 hover:opacity-100',
                     )}
                   >
-                    <Wand2 size={8} className="text-white/80" />
-                    <span className="text-[7px] font-bold uppercase text-white/80">KEY</span>
+                    <Wand2 size={11} className="text-white" />
+                    <span className="text-[9px] font-bold uppercase text-white tracking-wide">
+                      {viewMode === 'list' ? 'Background' : 'BG'}
+                    </span>
                   </button>
                 )}
                 {keyFor === s.id && (

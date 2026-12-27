@@ -1,4 +1,4 @@
-import { Mic, MicOff, Cloud, ShieldCheck } from 'lucide-react'
+import { Mic, MicOff, Cloud, ShieldCheck, AlertTriangle } from 'lucide-react'
 import { useServiceStore } from '../../stores/serviceStore'
 import { cn } from '../../lib/utils'
 
@@ -69,6 +69,27 @@ export function AsrEngineBadge({ size = 'md', accent = 'purple' }: {
       >
         <Cloud size={size === 'sm' ? 9 : 11} /> Online AI
       </span>
+    )
+  }
+
+  // Engine 'none' with a reason is not "starting" - it is stopped, and it
+  // will not start on its own. A fresh install has no speech model, so this
+  // badge used to sit on "Starting…" for ever while the actual reason stayed
+  // in a tooltip on a nine-pixel pill. Say it, and make it fixable.
+  if (engine === 'none' && detail) {
+    return (
+      <button
+        type="button"
+        title={detail + ' — click to open Settings.'}
+        onClick={() => { window.location.hash = '#/settings' }}
+        className={cn(
+          'inline-flex items-center gap-1 rounded-full font-semibold',
+          'text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer',
+          size === 'sm' ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10.5px]',
+        )}
+      >
+        <AlertTriangle size={size === 'sm' ? 9 : 11} /> Needs setup
+      </button>
     )
   }
 
