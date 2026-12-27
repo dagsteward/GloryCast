@@ -118,7 +118,7 @@ header {
   color: var(--night-text);
   padding: 92px 0 0;
 }
-.hero h1 { font-size: clamp(40px, 5.6vw, 66px); line-height: 1.04; letter-spacing: -0.035em; }
+.hero h1 { font-size: clamp(34px, 4.5vw, 62px); line-height: 1.05; letter-spacing: -0.035em; }
 .hero .accent {
   background: linear-gradient(100deg, var(--purple-bright), #f0abfc 55%, #fdba74);
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -128,7 +128,78 @@ header {
   color: var(--purple-bright); margin-bottom: 18px;
 }
 .lede { color: var(--night-mute); font-size: 18.5px; line-height: 1.62; max-width: 620px; margin-top: 22px; }
-.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 34px 0 14px; }
+.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 32px 0 20px; }
+/* Belt and braces against another global .btn-lg rule stretching these into
+   one slab, which is exactly what happened once already. */
+.hero-actions .btn { width: auto; flex: 0 0 auto; }
+
+/* ── Hero layout ───────────────────────────────────────────────────────
+   Two columns from 1000px up: the argument on the left, the product on the
+   right. A production tool has to show itself - a visitor who has to scroll
+   to find out what the thing looks like usually does not scroll. */
+.hero-grid {
+  display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  gap: 56px; align-items: center;
+}
+.hero-copy { min-width: 0; }
+.hero-visual { position: relative; min-width: 0; }
+
+.hero-points {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 8px 20px;
+  color: var(--night-mute); font-size: 13.5px;
+}
+.hero-points li { display: inline-flex; align-items: center; gap: 7px; }
+.hero-points svg { width: 15px; height: 15px; flex: 0 0 auto; fill: #7bd88f; }
+
+/* The vertical feed, standing beside the wide one. This single pairing is
+   the product's whole argument, so it belongs in the first screenful. */
+.hero-phone {
+  position: absolute; right: -14px; bottom: -34px; width: 23%; min-width: 108px;
+  margin: 0; border-radius: 16px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: var(--night-2);
+  box-shadow: 0 26px 60px -22px rgba(0,0,0,0.85);
+}
+.hero-phone img,
+.hero-phone .phone-art { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; }
+.hero-phone figcaption {
+  position: absolute; inset: auto 0 0 0; padding: 7px 9px;
+  display: flex; align-items: center; gap: 6px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: #fff;
+  background: linear-gradient(to top, rgba(0,0,0,0.82), rgba(0,0,0,0));
+}
+.live-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto;
+  background: #ff4d4d; box-shadow: 0 0 0 0 rgba(255,77,77,0.7);
+  animation: livePulse 2s ease-out infinite;
+}
+@keyframes livePulse {
+  70%  { box-shadow: 0 0 0 7px rgba(255,77,77,0); }
+  100% { box-shadow: 0 0 0 0 rgba(255,77,77,0); }
+}
+.eyebrow .live-dot { margin-right: 2px; }
+
+.shot-title {
+  margin-left: 10px; font-size: 11px; font-weight: 600;
+  color: var(--night-faint); letter-spacing: .01em;
+}
+
+@media (max-width: 1000px) {
+  /* One column. The product shot moves under the argument rather than
+     shrinking to a thumbnail nobody can read. */
+  .hero-grid { grid-template-columns: 1fr; gap: 40px; }
+  .hero-phone { width: 20%; right: -6px; bottom: -22px; }
+}
+@media (max-width: 560px) {
+  /* Full-width buttons are right on a phone: a thumb target, not a choice
+     of two small ones side by side. */
+  .hero-actions { flex-direction: column; align-items: stretch; }
+  .hero-actions .btn { width: 100%; flex: 1 1 auto; }
+  .hero-points { gap: 7px 16px; font-size: 12.5px; }
+  .hero-phone { width: 26%; right: 4px; bottom: -16px; }
+  .shot-title { display: none; }
+}
 .hero-note { color: var(--night-faint); font-size: 13.5px; }
 
 .shot {
@@ -207,8 +278,40 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
 .foot-links a { color: var(--ink-2); font-size: 14px; text-decoration: none; }
 .foot-links a:hover { color: var(--purple); }
 
+/* ── Mobile menu ───────────────────────────────────────────────────────
+   The links are hidden below 860px, which used to mean they were simply
+   unreachable on a phone: no menu button, no drawer, nothing. */
+.nav-toggle {
+  display: none; width: 40px; height: 40px; padding: 0;
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--paper); cursor: pointer;
+}
+.nav-toggle span {
+  display: block; width: 17px; height: 2px; border-radius: 2px;
+  background: var(--ink); transition: transform .2s ease, opacity .15s ease;
+}
+.nav-toggle[aria-expanded="true"] span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.nav-toggle[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.nav-toggle[aria-expanded="true"] span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+.nav-drawer {
+  display: none; flex-direction: column;
+  border-bottom: 1px solid var(--line); background: var(--paper);
+}
+.nav-drawer a {
+  padding: 14px 20px; font-size: 15.5px; font-weight: 500;
+  color: var(--ink); text-decoration: none;
+  border-top: 1px solid var(--line-soft);
+}
+.nav-drawer a:active { background: var(--paper-2); }
+
 @media (max-width: 860px) {
   .nav-links { display: none; }
+  .nav-toggle { display: flex; }
+  /* [hidden] has to lose to display:flex, so the drawer is opened by
+     removing the attribute rather than by a class. */
+  .nav-drawer:not([hidden]) { display: flex; }
 }
 @media (max-width: 720px) {
   section { padding: 66px 0; }
@@ -772,7 +875,14 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
   .three-up { grid-template-columns: 1fr 1fr 1fr; }
 }
 
-.btn-lg { width: 100%; padding: 13px 18px; font-size: 15px; margin-top: 6px; }
+/* The support form's submit, which should fill its column.
+   This was written as a bare .btn-lg, but that class is global: it had been
+   stretching the hero's two buttons to the full width of the page ever since,
+   which is why they read as one slab rather than a choice. Scoped to the form
+   that wanted it. */
+.support-form .btn-lg {
+  width: 100%; padding: 13px 18px; font-size: 15px; margin-top: 6px;
+}
 
 .form-note { margin: 12px 0 0; font-size: 13px; color: var(--ink-3, #6b7280); }
 .form-note.bad { color: #b42318; font-weight: 500; }
@@ -881,3 +991,44 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
 }
 .help-card h3 { margin: 0 0 7px; font-size: 16px; }
 .help-card p  { margin: 0; color: var(--ink-2); font-size: 14.5px; line-height: 1.62; }
+
+/* ── Feature showcase ──────────────────────────────────────────────────
+   The grid under this is icons and prose. Three pictures first, so the
+   section shows the product as well as describing it. One wide, two
+   square, which also gives the row a shape rather than three equal boxes. */
+.showcase {
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  gap: 16px; margin: 34px 0 30px;
+}
+.sc {
+  position: relative; margin: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--paper-2);
+}
+.sc-wide { grid-row: span 2; }
+.sc img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  aspect-ratio: 4 / 3; transition: transform .5s ease;
+}
+.sc-wide img { aspect-ratio: 4 / 5; }
+.sc:hover img { transform: scale(1.035); }
+.sc figcaption {
+  position: absolute; inset: auto 0 0 0; padding: 36px 16px 14px;
+  font-size: 13px; line-height: 1.5; color: rgba(255,255,255,0.78);
+  background: linear-gradient(to top, rgba(8,6,16,0.93) 32%, rgba(8,6,16,0));
+}
+.sc figcaption b {
+  display: block; font-size: 15px; font-weight: 700;
+  color: #fff; margin-bottom: 3px; letter-spacing: -.01em;
+}
+
+@media (max-width: 860px) {
+  /* Stacked, and the wide one stops being wide: a tall image on a phone
+     pushes everything after it off the screen. */
+  .showcase { grid-template-columns: 1fr; gap: 14px; }
+  .sc-wide { grid-row: auto; }
+  .sc-wide img { aspect-ratio: 16 / 10; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc img, .sc:hover img { transition: none; transform: none; }
+}

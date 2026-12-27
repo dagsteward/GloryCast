@@ -29,52 +29,131 @@
     <div class="nav-cta">
       <a class="btn btn-ghost" href="/admin/">Sign in</a>
       <a class="btn btn-primary" href="#download">Free trial</a>
+      <!-- Below 860px the links above are hidden. Without this they were
+           simply gone: no menu, no way to reach Features, Pricing or the
+           FAQ from a phone at all. -->
+      <button class="nav-toggle" id="nav-toggle" type="button"
+              aria-label="Menu" aria-expanded="false" aria-controls="nav-drawer">
+        <span></span><span></span><span></span>
+      </button>
     </div>
   </div>
 </header>
+
+<div class="nav-drawer" id="nav-drawer" hidden>
+  <a href="#features">Features</a>
+  <a href="#who">Who it is for</a>
+  <a href="#studio">The studio</a>
+  <a href="/pricing.html">Pricing</a>
+  <a href="#requirements">Requirements</a>
+  <a href="#faq">FAQ</a>
+  <a href="/admin/">Sign in</a>
+</div>
 
 <!-- ── Hero ─────────────────────────────────────────────────────────── -->
 <div class="hero">
   <div class="hero-photo">
     <img src="img/hero.jpg" width="1800" height="1200" alt="" fetchpriority="high" decoding="async">
   </div>
-  <div class="wrap">
-    <p class="eyebrow">Live production studio</p>
-    <h1>One production.<br><span class="accent">Every shape of screen.</span></h1>
-    <p class="lede">
-      Most of your audience is watching on a phone. GloryCast composes a wide
-      feed and a vertical feed from the same show — each framed on its own, not
-      cropped from the other — and streams both at once. Whoever you are going
-      live for: a service, a conference, a podcast, a match day. It all runs on
-      your own machine.
-    </p>
-    <div class="hero-actions">
-      <a class="btn btn-primary btn-lg" href="#download">Download free trial</a>
-      <a class="btn btn-ghost btn-lg" href="/pricing.html">See pricing</a>
-    </div>
-    <p class="hero-note">Full edition, 60 days · No card required · Windows &amp; macOS</p>
+  <div class="wrap hero-grid">
 
-    <div class="dests">
-      <p>Streams to</p>
-      <div class="dest-row">
-        <span>YouTube</span><i></i>
-        <span>Facebook</span><i></i>
-        <span>TikTok</span><i></i>
-        <span>Instagram</span><i></i>
-        <span>Twitch</span><i></i>
-        <span>LinkedIn</span><i></i>
-        <span>SRT</span><i></i>
-        <span>Any RTMP server</span>
+    <div class="hero-copy">
+      <p class="eyebrow"><i class="live-dot"></i> Live production studio</p>
+      <h1>One production.<br><span class="accent">Every shape of screen.</span></h1>
+      <p class="lede">
+        Most of your audience is watching on a phone. GloryCast composes a wide
+        feed and a vertical feed from the same show &mdash; each framed on its own,
+        not cropped from the other &mdash; and streams both at once.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="#download">Download free trial</a>
+        <a class="btn btn-ghost btn-lg" href="/pricing.html">See pricing</a>
       </div>
+      <ul class="hero-points">
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 11.4 3.4 8.6l-1 1 3.8 3.8 8-8-1-1z"/></svg> Full edition, 60 days</li>
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 11.4 3.4 8.6l-1 1 3.8 3.8 8-8-1-1z"/></svg> No card required</li>
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 11.4 3.4 8.6l-1 1 3.8 3.8 8-8-1-1z"/></svg> Runs on your own machine</li>
+      </ul>
     </div>
 
-    <div class="shot">
-      <div class="shot-bar">
-        <span class="dot" style="background:#ff5f57"></span>
-        <span class="dot" style="background:#febc2e"></span>
-        <span class="dot" style="background:#28c840"></span>
+    <!-- The product, and the thing that makes it different, in one picture:
+         the wide programme with the vertical feed standing beside it. Nobody
+         should have to scroll to find out what they are being sold. -->
+    <div class="hero-visual">
+      <div class="shot">
+        <div class="shot-bar">
+          <span class="dot" style="background:#ff5f57"></span>
+          <span class="dot" style="background:#febc2e"></span>
+          <span class="dot" style="background:#28c840"></span>
+          <span class="shot-title">GloryCast &mdash; Production</span>
+        </div>
+        <img src="/screenshot-production.jpg" alt="GloryCast production view: programme, preview and vertical monitors, source grid, audio mixer and scripture panel" fetchpriority="high" decoding="async">
       </div>
-      <img src="/screenshot-production.jpg" alt="GloryCast production view: programme, preview and vertical monitors, source grid, audio mixer and scripture panel" loading="lazy">
+      <figure class="hero-phone" aria-label="The same show, framed vertically for phones">
+        <svg class="phone-art" viewBox="0 0 180 320" role="img"
+             aria-label="Illustration of a vertical broadcast: a presenter centred in a 9:16 frame with a lower third">
+          <defs>
+            <linearGradient id="pbBack" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%"  stop-color="#241a3d"/>
+              <stop offset="55%" stop-color="#150f26"/>
+              <stop offset="100%" stop-color="#0a0712"/>
+            </linearGradient>
+            <radialGradient id="pbKey" cx="50%" cy="34%" r="62%">
+              <stop offset="0%"   stop-color="#8b5cf6" stop-opacity=".46"/>
+              <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="pbL3" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%"   stop-color="#7c3aed"/>
+              <stop offset="100%" stop-color="#c026d3"/>
+            </linearGradient>
+          </defs>
+
+          <rect width="180" height="320" fill="url(#pbBack)"/>
+          <rect width="180" height="320" fill="url(#pbKey)"/>
+
+          <!-- A presenter, suggested rather than drawn: head and shoulders
+               sized so the lower third never crosses the face. -->
+          <g fill="#0b0814" opacity=".92">
+            <circle cx="90" cy="150" r="26"/>
+            <path d="M48 250c0-25 19-44 42-44s42 19 42 44v24H48z"/>
+          </g>
+          <g fill="#ffffff" opacity=".07">
+            <circle cx="90" cy="150" r="26"/>
+            <path d="M48 250c0-25 19-44 42-44s42 19 42 44v24H48z"/>
+          </g>
+
+          <!-- Lower third, in the safe band a vertical feed actually leaves. -->
+          <rect x="14" y="256" width="152" height="30" rx="7" fill="url(#pbL3)" opacity=".95"/>
+          <rect x="22" y="264" width="84" height="5" rx="2.5" fill="#fff" opacity=".94"/>
+          <rect x="22" y="274" width="54" height="4" rx="2"   fill="#fff" opacity=".6"/>
+
+          <!-- Safe-area guide, the thing the product is actually doing. -->
+          <rect x="10" y="34" width="160" height="252" rx="10"
+                fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-dasharray="5 6"/>
+
+          <rect x="12" y="12" width="40" height="15" rx="7.5" fill="#ff4d4d" opacity=".92"/>
+          <text x="22" y="23" font-family="ui-sans-serif, system-ui, sans-serif"
+                font-size="9" font-weight="700" fill="#fff" letter-spacing=".06em">LIVE</text>
+          <text x="131" y="23" font-family="ui-sans-serif, system-ui, sans-serif"
+                font-size="9" font-weight="600" fill="#fff" fill-opacity=".55">9:16</text>
+        </svg>
+        <figcaption><i class="live-dot"></i> Vertical feed</figcaption>
+      </figure>
+    </div>
+
+  </div>
+
+  <div class="wrap dests">
+    <p>Streams to</p>
+    <div class="dest-row">
+      <span>YouTube</span><i></i>
+      <span>Facebook</span><i></i>
+      <span>TikTok</span><i></i>
+      <span>Instagram</span><i></i>
+      <span>Twitch</span><i></i>
+      <span>LinkedIn</span><i></i>
+      <span>SRT</span><i></i>
+      <span>Any RTMP server</span>
     </div>
   </div>
 </div>
@@ -192,6 +271,22 @@
         encoder. This is what the software does today.
       </p>
     </div>
+
+    <div class="showcase rise d1">
+      <figure class="sc sc-wide">
+        <img src="img/mixer.jpg" alt="The audio desk: channel strips with faders, EQ and metering" loading="lazy" decoding="async">
+        <figcaption><b>The desk, in software</b> Faders on a dB scale, three-band EQ, delay, solo and audio-follow-video. No second machine.</figcaption>
+      </figure>
+      <figure class="sc">
+        <img src="img/clips.jpg" alt="Clipping the last moments of programme while the show continues" loading="lazy" decoding="async">
+        <figcaption><b>Clips while live</b> Reach back 30, 60 or 90 seconds without touching the stream.</figcaption>
+      </figure>
+      <figure class="sc">
+        <img src="img/vertical.jpg" alt="A show being framed for a phone as well as a wide screen" loading="lazy" decoding="async">
+        <figcaption><b>Vertical, properly</b> A second feed framed on its own, not cropped from the wide one.</figcaption>
+      </figure>
+    </div>
+
     <div class="grid rise d1">
       <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7l3-3M20 7h-5"/><path d="M20 17h-7l-3 3M4 17h5"/><circle cx="17" cy="7" r="2"/><circle cx="7" cy="17" r="2"/></svg><b>Switching</b></div><span>Preview and programme, cut, fade, wipe, and a T-bar you can hold mid-transition.</span></div>
       <div class="g"><div class="g-head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 11l7-4v10l-7-4z"/></svg><b>Cameras and capture</b></div><span>USB cameras, capture cards, screen share, NDI discovery and media files — each one resized and placed in frame.</span></div>
