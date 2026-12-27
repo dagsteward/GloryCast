@@ -429,6 +429,9 @@ function AISettings() {
   const [modelsDir, setModelsDir] = useState('')
   const [dl, setDl] = useState<{ percent: number; receivedMb: number; totalMb: number } | null>(null)
   const [dlError, setDlError] = useState('')
+  const [engine, setEngine] = useState<{ present: boolean; downloadable: boolean; advice: string } | null>(null)
+  const [engineDl, setEngineDl] = useState<{ percent: number; receivedMb: number; totalMb: number } | null>(null)
+  const [engineError, setEngineError] = useState('')
 
   useEffect(() => {
     // Labels are only populated once the user has granted mic permission.
@@ -439,11 +442,35 @@ function AISettings() {
     void window.glorycast?.whisper?.availability().then(setWhisper).catch(() => setWhisper(null))
     void window.glorycast?.whisper?.modelsDir().then(setModelsDir).catch(() => {})
 
-    // Returns its own unsubscribe; without it the listener outlives the panel.
-    return window.glorycast?.whisper?.onDownloadProgress(p =>
+    void window.glorycast?.whisper?.engineState().then(setEngine).catch(() => setEngine(null))
+
+    // Both return their own unsubscribe; without them the listeners outlive
+    // the panel and fire into a component that no longer exists.
+    const offModel = window.glorycast?.whisper?.onDownloadProgress(p =>
       setDl({ percent: p.percent, receivedMb: p.receivedMb, totalMb: p.totalMb }),
     )
+    const offEngine = window.glorycast?.whisper?.onEngineProgress(p =>
+      setEngineDl({ percent: p.percent, receivedMb: p.receivedMb, totalMb: p.totalMb }),
+    )
+    return () => { offModel?.(); offEngine?.() }
   }, [])
+
+  async function getEngine() {
+    setEngineError('')
+    setEngineDl({ percent: -1, receivedMb: 0, totalMb: 0 })
+    const res = await window.glorycast?.whisper?.downloadEngine()
+    setEngineDl(null)
+    if (!res) { setEngineError('Downloading the engine needs the desktop app.'); return }
+    if (!res.ok) { setEngineError(res.error); return }
+    // Re-read both: the engine arriving is what makes transcription possible,
+    // and the banner above is driven by availability, not by this call.
+    const [fresh, state] = await Promise.all([
+      window.glorycast?.whisper?.availability(),
+      window.glorycast?.whisper?.engineState(),
+    ])
+    if (fresh) setWhisper(fresh)
+    if (state) setEngine(state)
+  }
 
   const installed = whisper?.installedModels.includes(asrModel) ?? false
 
@@ -490,6 +517,36 @@ function AISettings() {
             GloryCast will fall back to online recognition: audio leaves this machine,
             it needs an internet connection, and it can only hear the default microphone.
           </p>
+        )}
+        {/* The engine, separate from the model: a machine can have one and
+            not the other, and the fix differs. */}
+        {engine && !engine.present && (
+          <div className="mt-3 pt-3 border-t border-white/[0.08]">
+            {engine.downloadable ? (
+              <>
+                <p className="text-[11.5px] leading-relaxed text-white/60 mb-2">
+                  The speech engine is not installed. It is about 9&nbsp;MB and is
+                  kept with your settings, so an update will not remove it.
+                </p>
+                <button
+                  onClick={getEngine}
+                  disabled={!!engineDl}
+                  className="px-3 py-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-600 disabled:opacity-50 text-[12px] font-medium text-white"
+                >
+                  {engineDl
+                    ? engineDl.percent >= 0
+                      ? `Downloading… ${Math.round(engineDl.percent)}%`
+                      : `Downloading… ${engineDl.receivedMb.toFixed(1)} MB`
+                    : 'Download speech engine'}
+                </button>
+              </>
+            ) : (
+              <p className="text-[11.5px] leading-relaxed text-white/60">{engine.advice}</p>
+            )}
+            {engineError && (
+              <p className="text-[11.5px] text-red-300/90 mt-2">{engineError}</p>
+            )}
+          </div>
         )}
         {modelsDir && (
           <p className="text-[10.5px] text-white/30 mt-2 font-mono break-all">

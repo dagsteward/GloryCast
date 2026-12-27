@@ -74,6 +74,19 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.on('whisper:download-progress', handler)
       return () => ipcRenderer.removeListener('whisper:download-progress', handler)
     },
+
+    /** Whether this machine has a speech engine, and can fetch one. */
+    engineState: (): Promise<{ present: boolean; downloadable: boolean; advice: string }> =>
+      ipcRenderer.invoke('whisper:engine-state'),
+    downloadEngine: (): Promise<{ ok: true; path: string } | { ok: false; error: string }> =>
+      ipcRenderer.invoke('whisper:download-engine'),
+    onEngineProgress: (
+      fn: (p: { receivedMb: number; totalMb: number; percent: number }) => void,
+    ) => {
+      const handler = (_e: unknown, p: Parameters<typeof fn>[0]) => fn(p)
+      ipcRenderer.on('whisper:engine-progress', handler)
+      return () => ipcRenderer.removeListener('whisper:engine-progress', handler)
+    },
   },
 
   ndi: {

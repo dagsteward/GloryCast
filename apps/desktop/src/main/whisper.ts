@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'child_process'
 import { app, ipcMain } from 'electron'
-import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, renameSync, statSync, createWriteStream } from 'fs'
+import { existsSync, mkdirSync, writeFileSync, unlinkSync, readdirSync, renameSync, statSync, createWriteStream, chmodSync } from 'fs'
 import { join } from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
@@ -60,6 +60,11 @@ function resolveBinary(): string | null {
 
   const bundled = join(process.resourcesPath ?? '', 'whisper', binaryName())
   if (existsSync(bundled)) return bundled
+
+  // One we fetched ourselves, ahead of anything on PATH: this is the build
+  // we pinned, so it is the one whose behaviour we know.
+  const fetched = findBinary(engineDirectory())
+  if (fetched) return fetched
 
   const onPath = resolveFromPath(binaryName())
   if (onPath) return onPath
@@ -471,10 +476,182 @@ export async function downloadModel(
   }
 }
 
+// ── The speech engine binary ────────────────────────────────────────────────
+//
+// whisper.cpp is MIT licensed, so redistributing a build is allowed, but the
+// installers do not carry one: it is ~9 MB per platform that most of the
+// matrix would never run. It is fetched once, on first use of voice
+// detection, into userData - which an app update does not touch, so it
+// survives upgrades like the models beside it.
+//
+// The binaries live on BUILD tags (b5907), never on the version tags
+// (v1.9.6), which carry source only. Pinning a build keeps this honest: an
+// upstream retag cannot silently change what a user downloads.
+const WHISPER_BUILD = 'b5907'
+const BINARY_HOST = `https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_BUILD}`
+
+/**
+ * The archive for this machine, or null when upstream publishes none.
+ *
+ * There is deliberately no macOS entry: whisper.cpp ships no prebuilt macOS
+ * CLI on any build tag. Saying so and pointing at Homebrew is honest;
+ * downloading a Linux binary and watching it fail would not be.
+ */
+function engineArchive(): string | null {
+  if (process.platform === 'win32') {
+    return process.arch === 'arm64' ? 'whisper-bin-win-cpu-arm64.zip' : 'whisper-bin-x64.zip'
+  }
+  if (process.platform === 'linux') {
+    return process.arch === 'arm64' ? 'whisper-bin-ubuntu-arm64.tar.gz' : 'whisper-bin-ubuntu-x64.tar.gz'
+  }
+  return null
+}
+
+/** Where a fetched engine lives. Beside the models, for the same reason. */
+export function engineDirectory(): string {
+  return join(app.getPath('userData'), 'whisper-bin')
+}
+
+/** What to tell someone whose machine cannot download an engine. */
+export function engineAdvice(): string {
+  if (process.platform === 'darwin') {
+    return 'whisper.cpp publishes no ready-made macOS build. Install it with '
+      + '"brew install whisper-cpp" and GloryCast will find it automatically.'
+  }
+  return 'No ready-made speech engine is published for this machine. Build '
+    + 'whisper.cpp yourself and set GLORYCAST_WHISPER_PATH to its whisper-cli.'
+}
+
+/** True when this machine can fetch an engine at all. */
+export function engineDownloadable(): boolean {
+  return engineArchive() !== null
+}
+
+/**
+ * Fetch and unpack the speech engine.
+ *
+ * Extraction uses the system's bsdtar, which ships with Windows 10+, macOS
+ * and every mainstream Linux and reads both zip and tar.gz. That avoids
+ * pulling an archive library into the main process for something used once.
+ */
+export async function downloadEngine(
+  onProgress: (p: { receivedMb: number; totalMb: number; percent: number }) => void,
+): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  const archive = engineArchive()
+  if (!archive) return { ok: false, error: engineAdvice() }
+
+  const existing = resolveBinary()
+  if (existing) return { ok: true, path: existing }
+
+  const dir = engineDirectory()
+  mkdirSync(dir, { recursive: true })
+  const part = join(dir, `${archive}.part`)
+
+  try {
+    const res = await fetch(`${BINARY_HOST}/${archive}`, {
+      headers: { 'user-agent': 'GloryCast' },
+      redirect: 'follow',
+    })
+    if (!res.ok || !res.body) {
+      return { ok: false, error: `Could not fetch the speech engine: the server returned ${res.status}.` }
+    }
+
+    const header = Number(res.headers.get('content-length') ?? 0)
+    const totalMb = header > 0 ? header / 1048576 : 9
+    let received = 0
+    let lastReport = 0
+    const body = Readable.fromWeb(res.body as never)
+    body.on('data', (chunk: Buffer) => {
+      received += chunk.length
+      const now = Date.now()
+      if (now - lastReport < 500) return
+      lastReport = now
+      onProgress({
+        receivedMb: received / 1048576,
+        totalMb,
+        percent: header > 0 ? Math.min(99, (received / header) * 100) : -1,
+      })
+    })
+    await pipeline(body, createWriteStream(part))
+
+    // A truncated response still completes the pipeline cleanly, so check
+    // the size rather than trusting that nothing threw.
+    if (header > 0 && statSync(part).size !== header) {
+      unlinkSync(part)
+      return { ok: false, error: 'The download was incomplete. Check the connection and try again.' }
+    }
+
+    const unpacked = await unpack(part, dir)
+    if (!unpacked.ok) return unpacked
+    try { unlinkSync(part) } catch { /* the engine is in place; this is tidying */ }
+
+    const found = findBinary(dir)
+    if (!found) {
+      return { ok: false, error: 'The engine downloaded but no whisper-cli was found inside it.' }
+    }
+    if (process.platform !== 'win32') {
+      try { chmodSync(found, 0o755) } catch { /* it will report itself if it cannot run */ }
+    }
+    onProgress({ receivedMb: totalMb, totalMb, percent: 100 })
+    return { ok: true, path: found }
+  } catch (err) {
+    try { if (existsSync(part)) unlinkSync(part) } catch { /* nothing more to do */ }
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Unpack with the system bsdtar, which reads zip and tar.gz alike. */
+function unpack(archivePath: string, into: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  return new Promise(resolve => {
+    const tar = process.platform === 'win32'
+      ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+      : 'tar'
+    const child = spawn(tar, ['-xf', archivePath, '-C', into], { windowsHide: true })
+    let stderr = ''
+    child.stderr?.on('data', (d: Buffer) => { stderr += d.toString() })
+    child.on('error', e => resolve({ ok: false, error: `Could not unpack the engine: ${e.message}` }))
+    child.on('close', code => resolve(code === 0
+      ? { ok: true }
+      : { ok: false, error: `Could not unpack the engine${stderr ? `: ${stderr.trim().slice(0, 160)}` : '.'}` }))
+  })
+}
+
+/**
+ * Find whisper-cli inside an unpacked engine.
+ *
+ * The Windows archive puts it in Release/ and the Linux one elsewhere, and
+ * upstream has moved it before, so this looks rather than assumes.
+ */
+function findBinary(dir: string, depth = 0): string | null {
+  if (depth > 3) return null
+  let entries: string[]
+  try { entries = readdirSync(dir) } catch { return null }
+
+  const want = binaryName()
+  for (const e of entries) if (e === want) return join(dir, e)
+
+  for (const e of entries) {
+    const full = join(dir, e)
+    try { if (!statSync(full).isDirectory()) continue } catch { continue }
+    const found = findBinary(full, depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
 export function registerWhisper(): void {
   ipcMain.handle('whisper:availability', () => checkAvailability())
   ipcMain.handle('whisper:models-dir', () => modelsDirectory())
   ipcMain.handle('whisper:cancel-download', () => { cancelModelDownload() })
+  ipcMain.handle('whisper:engine-state', () => ({
+    present: resolveBinary() !== null,
+    downloadable: engineDownloadable(),
+    advice: engineAdvice(),
+  }))
+  ipcMain.handle('whisper:download-engine', async event =>
+    downloadEngine(p => {
+      if (!event.sender.isDestroyed()) event.sender.send('whisper:engine-progress', p)
+    }))
 
   ipcMain.handle('whisper:download-model', async (event, model: string) =>
     downloadModel(model, p => {

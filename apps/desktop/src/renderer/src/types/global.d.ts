@@ -116,6 +116,13 @@ export interface GloryCastAPI {
     onDownloadProgress: (
       fn: (p: { model: string; receivedMb: number; totalMb: number; percent: number }) => void,
     ) => () => void
+
+    /** Whether this machine has a speech engine, and whether it can fetch one. */
+    engineState: () => Promise<{ present: boolean; downloadable: boolean; advice: string }>
+    downloadEngine: () => Promise<{ ok: true; path: string } | { ok: false; error: string }>
+    onEngineProgress: (
+      fn: (p: { receivedMb: number; totalMb: number; percent: number }) => void,
+    ) => () => void
   }
   /** Clipping the last N seconds of a live feed. Desktop only. */
   /** Web pages rendered offscreen in main and streamed in as frames. */
