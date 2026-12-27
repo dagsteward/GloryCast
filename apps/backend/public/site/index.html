@@ -52,8 +52,12 @@
 
 <!-- ── Hero ─────────────────────────────────────────────────────────── -->
 <div class="hero">
-  <div class="hero-photo">
-    <img src="img/hero.jpg" width="1800" height="1200" alt="" fetchpriority="high" decoding="async">
+  <div class="hero-photo" id="hero-photo">
+    <img class="is-on" src="img/hero.jpg" width="1800" height="1200" alt="" fetchpriority="high" decoding="async" data-label="Live production">
+    <img src="img/worship.jpg"    alt="" loading="lazy" decoding="async" data-label="Places of worship">
+    <img src="img/creator.jpg"    alt="" loading="lazy" decoding="async" data-label="Creators and broadcasters">
+    <img src="img/conference.jpg" alt="" loading="lazy" decoding="async" data-label="Conferences and events">
+    <img src="img/education.jpg"  alt="" loading="lazy" decoding="async" data-label="Education and training">
   </div>
   <div class="wrap hero-grid">
 
@@ -141,6 +145,11 @@
       </figure>
     </div>
 
+  </div>
+
+  <div class="wrap hero-rotator" id="hero-rotator" hidden>
+    <span class="rot-label" id="rot-label" aria-live="polite">Live production</span>
+    <div class="rot-dots" id="rot-dots" role="tablist" aria-label="Kinds of show"></div>
   </div>
 
   <div class="wrap dests">
