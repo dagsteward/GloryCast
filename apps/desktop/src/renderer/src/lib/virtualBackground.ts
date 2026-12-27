@@ -1,4 +1,5 @@
 import { getCompositor } from '../hooks/useCompositor'
+import { drawBackdrop, type BackdropId } from './studioBackdrops'
 
 /**
  * What sits behind a presenter once their real background is gone.
@@ -10,7 +11,7 @@ import { getCompositor } from '../hooks/useCompositor'
  * a second path that would drift out of step with the first.
  */
 
-export type BackgroundKind = 'none' | 'colour' | 'image' | 'blur'
+export type BackgroundKind = 'none' | 'colour' | 'image' | 'blur' | 'studio'
 
 export interface VirtualBackground {
   kind: BackgroundKind
@@ -18,6 +19,8 @@ export interface VirtualBackground {
   colour?: string
   /** For 'image' — a data URL, so it survives a reload with the source. */
   dataUrl?: string
+  /** For 'studio' - which of the drawn backdrops. */
+  preset?: BackdropId
 }
 
 export const NO_BACKGROUND: VirtualBackground = { kind: 'none' }
@@ -63,6 +66,17 @@ export async function setVirtualBackground(
     canvas.height = 16
     ctx.fillStyle = bg.colour ?? '#101014'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
+    compositor.registerSource(id, canvas)
+    return true
+  }
+
+  if (bg.kind === 'studio') {
+    // Drawn at a generous square rather than the output's shape, because one
+    // backdrop may be sampled by a 16:9 programme and a 9:16 feed at the same
+    // moment; the compositor crops each from the one texture.
+    canvas.width = 2048
+    canvas.height = 2048
+    drawBackdrop(ctx, bg.preset ?? 'cyclorama', canvas.width, canvas.height)
     compositor.registerSource(id, canvas)
     return true
   }
