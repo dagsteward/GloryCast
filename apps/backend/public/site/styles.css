@@ -1141,3 +1141,16 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
   .lic-table td { display: block; border-bottom: 0; padding: 6px 0 0; }
   .lic-table td:last-child { text-align: left; padding: 0 0 10px; border-bottom: 1px solid var(--line-soft); }
 }
+
+/* ── Hero: the screenshot changes with the slide ───────────────────────
+   Faded rather than cut. The height is pinned so a taller or shorter
+   screenshot cannot shunt the buttons and the bullet list down the page
+   mid-rotation, which reads as the layout breaking. */
+#hero-shot {
+  transition: opacity .45s ease;
+  display: block; width: 100%; height: auto;
+}
+.hero-visual .shot { min-height: 0; }
+@media (prefers-reduced-motion: reduce) {
+  #hero-shot { transition: none; }
+}
