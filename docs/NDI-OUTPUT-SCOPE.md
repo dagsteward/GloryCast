@@ -85,6 +85,39 @@ NDI output asks for a readback forty times larger than the one that choice was
 made to avoid. **The product risk is that NDI output degrades programme
 output**, which is the one thing the architecture protects.
 
+## Spike results
+
+The half-day spike recommended below was run on 27 Dec 2026, against a
+standalone Electron harness so nothing in the product could skew it. Each run
+pushed 90 frames of 1920x1080 BGRA — 7.9 MB a frame, three seconds at 30 fps.
+
+| Path | Renderer blocked | Sustained | Verdict |
+|---|---|---|---|
+| `ipcRenderer.send` | **23.22 ms/frame** | 32 fps, all 90 frames arrived | works, but eats the budget |
+| `ipcRenderer.postMessage` with a transfer list | — | — | **refused outright** |
+| `utilityProcess` over a MessagePort | — | — | not reached, see below |
+
+Two findings change the plan:
+
+**`ipcRenderer.send` costs 23.22 ms a frame, not the 11.34 ms the structured
+clone benchmark suggested.** IPC adds V8 serialisation and the cross-process
+write on top of the copy. With readPixels at 9.36 ms that is **32.6 ms a
+frame** — the whole of a 30 fps budget, before a single pixel is composited.
+Plain IPC is therefore not adequate, which the earlier estimate had called
+"plausible but tight".
+
+**Electron refuses an ArrayBuffer in a transfer list**, failing with
+`Invalid value for transfer`. Only MessagePorts may be transferred. So there
+is **no zero-copy frame path to the main process at all** — the 0.30 ms
+figure measured earlier was intra-process and is not available here.
+
+That removes option A and makes the `utilityProcess` route (B) the one worth
+measuring next, since a MessagePort between renderer and utility process may
+serialise more cheaply than `ipcRenderer.send` — though it still crosses a
+process boundary, so it will not be free. If it is not materially better,
+the choice is between an Electron upgrade for shared-texture offscreen
+rendering and a native addon.
+
 ## Transport options
 
 | | Approach | Cost | Trade |
