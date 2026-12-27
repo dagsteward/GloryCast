@@ -66,7 +66,7 @@ export function useRecorder(): RecorderController {
 
     const transport = getStreamTransport()
     const probe = await transport.available()
-    if (!probe.ok) { setError(probe.error ?? 'Could not reach the encoder.'); return }
+    if (!probe.ok) { setError(probe.reason ?? 'Could not reach the encoder.'); return }
 
     try {
       // Same reason as the live path: a context created outside a gesture

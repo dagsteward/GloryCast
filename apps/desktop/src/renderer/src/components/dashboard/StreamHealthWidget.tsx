@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { Play, Square, Zap, AlertTriangle } from 'lucide-react'
+import { Play, Square } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { cn } from '../../lib/utils'
 
@@ -12,7 +12,7 @@ const DESTINATIONS = [
 ]
 
 export function StreamHealthWidget() {
-  const { isStreaming, setIsStreaming, streamHealth } = useAppStore()
+  const { isStreaming, setIsStreaming, streamHealth, setStreamHealth } = useAppStore()
   const [uptime, setUptime] = useState(0)
 
   // Only the clock stays here: elapsed time is genuinely wall-clock, and

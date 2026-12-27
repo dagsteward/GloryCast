@@ -2,8 +2,8 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Plus, Search, ChevronLeft, ChevronRight, Mic2,
-  BookOpen, Music, X, Monitor, ArrowRight, Trash2,
-  FileText, Image as ImageIcon, Hash, Library,
+  Music, X, Monitor, ArrowRight, Trash2,
+  Image as ImageIcon, Library,
 } from 'lucide-react'
 import { SlideCanvas } from '../components/presentation/SlideCanvas'
 import { CopilotFeed } from '../components/live/CopilotFeed'
@@ -112,6 +112,16 @@ function parseSongLyrics(filename: string, text: string): Slide[] {
 
 // ─── Demo slides ──────────────────────────────────────────────────────────────
 
+// Starter slides: one of each type, so the page demonstrates itself.
+//
+// Two things were wrong with what was here. The chorus began "My chains are
+// gone, I've been set free" — that is Chris Tomlin's 2006 addition and is
+// still in copyright, so a commercial product was shipping licensed lyrics.
+// The 1779 hymn itself is public domain, so verse 2 replaces it. The
+// scripture slides quoted the NIV, which is also licensed; the KJV is public
+// domain and is the translation the installer actually bundles.
+//
+// One neutral example leads, because this tool is not only for churches.
 const DEMO_SLIDES: Slide[] = [
   {
     id: 'announce-1',
@@ -121,40 +131,38 @@ const DEMO_SLIDES: Slide[] = [
     background: 'gradient-purple',
   },
   {
+    id: 'announce-2',
+    type: 'announcement',
+    title: 'Up next',
+    body: 'Starting shortly',
+    background: 'slide-bg-fire',
+  },
+  {
     id: 'scripture-1',
     type: 'scripture',
     title: 'Romans 8:28',
-    body: 'And we know that in all things God works for the good of those who love him, who have been called according to his purpose.',
+    body: 'And we know that all things work together for good to them that love God, to them who are the called according to his purpose.',
     reference: 'Romans 8:28',
-    translation: 'NIV',
+    translation: 'KJV',
     background: 'slide-bg-grace',
   },
   {
     id: 'song-1-v1',
     type: 'song',
-    title: 'Amazing Grace — Verse 1',
+    title: 'Amazing Grace \u2014 Verse 1',
     body: 'Amazing grace, how sweet the sound\nThat saved a wretch like me\nI once was lost, but now am found\nWas blind, but now I see',
     songTitle: 'Amazing Grace',
     partLabel: 'Verse 1',
     background: 'gradient-purple',
   },
   {
-    id: 'song-1-ch',
+    id: 'song-1-v2',
     type: 'song',
-    title: 'Amazing Grace — Chorus',
-    body: 'My chains are gone, I\'ve been set free\nMy God, my Savior has ransomed me\nAnd like a flood, His mercy reigns\nUnending love, amazing grace',
+    title: 'Amazing Grace \u2014 Verse 2',
+    body: "'Twas grace that taught my heart to fear\nAnd grace my fears relieved\nHow precious did that grace appear\nThe hour I first believed",
     songTitle: 'Amazing Grace',
-    partLabel: 'Chorus',
+    partLabel: 'Verse 2',
     background: 'gradient-purple',
-  },
-  {
-    id: 'scripture-2',
-    type: 'scripture',
-    title: 'John 3:16',
-    body: 'For God so loved the world that he gave his one and only Son, that whoever believes in him shall not perish but have eternal life.',
-    reference: 'John 3:16',
-    translation: 'NIV',
-    background: 'slide-bg-fire',
   },
   {
     id: 'blank-1',
@@ -217,7 +225,11 @@ export function PresentationPage() {
   const clearPgm = () => { setProgramId(null); svcClearProgram() }
 
   // Add a scripture slide to Preview (creates one if it doesn't exist yet).
-  const addScriptureToPreview = useCallback((reference: string, text: string) => {
+  // The translation comes through on the shared item's subtitle. It used to
+  // be hardcoded to 'NIV', which mislabelled every detected verse: the NIV is
+  // licensed and is not bundled at all, so the text was in fact whichever
+  // translation the operator has loaded — in a stock install, the KJV.
+  const addScriptureToPreview = useCallback((reference: string, text: string, translation?: string) => {
     const existing = slides.find(s => s.reference === reference)
     if (existing) { setPreviewId(existing.id); return }
 
@@ -227,7 +239,7 @@ export function PresentationPage() {
       title:       reference,
       body:        text,
       reference,
-      translation: 'NIV',
+      translation,
       background:  'slide-bg-grace',
     }
     setSlides(prev => [...prev, slide])
@@ -260,7 +272,7 @@ export function PresentationPage() {
     if (lastSvcPreviewRef.current === svcPreview.id) return
     lastSvcPreviewRef.current = svcPreview.id
     if (svcPreview.kind === 'scripture') {
-      addScriptureToPreview(svcPreview.title, svcPreview.body ?? '')
+      addScriptureToPreview(svcPreview.title, svcPreview.body ?? '', svcPreview.subtitle)
     } else if (svcPreview.kind === 'song') {
       addSongToPreview(svcPreview.title, svcPreview.subtitle ?? 'Verse', svcPreview.body ?? '')
     }
@@ -331,7 +343,7 @@ export function PresentationPage() {
         {/* Slide list */}
         <div className="flex-1 overflow-y-auto py-1 px-1.5 space-y-0.5">
           <AnimatePresence>
-            {filtered.map((slide, i) => (
+            {filtered.map((slide) => (
               <LibraryItem
                 key={slide.id}
                 slide={slide}

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Type, Radio, Timer as TimerIcon, MessageSquare, Tag,
   Play, Square, Eraser, Bookmark, Trash2,
 } from 'lucide-react'
-import { GRAPHIC_THEMES, GraphicsRenderer, type GraphicDef, type GraphicKind, type GraphicStyle } from '@glorycast/media-engine'
+import { GRAPHIC_THEMES, type GraphicDef, type GraphicKind, type GraphicStyle } from '@glorycast/media-engine'
 import { useGraphicsStore } from '../stores/graphicsStore'
 import { GraphicPreview } from '../components/production/GraphicPreview'
 import { cn } from '../lib/utils'
@@ -36,6 +36,9 @@ const THEME_KEYS = Object.keys(GRAPHIC_THEMES)
 /** Sensible starting content per kind, so nothing opens blank. */
 const SEED: Record<GraphicKind, Partial<GraphicDef>> = {
   'lower-third': { primary: 'Alex Morgan', secondary: 'Guest Speaker' },
+  // Added when the logo slot landed, but never seeded, so SEED was missing a
+  // kind the type requires — the logo panel opened with nothing in it.
+  logo:          { primary: 'Your logo' },
   ticker:        { primary: 'Welcome to the live stream · Subscribe for more · Questions in the chat', speed: 120 },
   countdown:     { primary: 'Starting in', completeText: 'Welcome' },
   message:       { primary: 'Please stand', secondary: 'as we worship together' },
@@ -79,7 +82,6 @@ export function GraphicsPage() {
     completeText: SEED.countdown.completeText,
   }), [kind, style, theme, primary, secondary, minutes, speed, offset])
 
-  const isLive = live?.kind === kind && live?.primary === primary
   const supportsStyle = kind === 'lower-third'
   const supportsSecondary = kind === 'lower-third' || kind === 'message'
 

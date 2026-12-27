@@ -14,6 +14,7 @@ npm run dev:backend    # Backend API only
 npm run build          # Build all apps
 npm run lint           # Lint all packages
 npm run type-check     # TypeScript check across all packages
+npm test               # Vitest: encoder args, telemetry, licence entitlement
 npm run clean          # Remove all dist/ and node_modules/
 ```
 
@@ -26,13 +27,20 @@ npm run dist           # Package distributable (electron-builder)
 npx vite build         # One-shot renderer build — fastest way to catch import/syntax errors
 ```
 
-The renderer has **no tsconfig** — Vite uses esbuild (no type-checking). The main process uses `tsconfig.main.json`. Running `npx vite build` inside `apps/desktop` is the fastest way to verify renderer correctness.
+The renderer **is** type-checked, by `tsconfig.renderer.json` — which never
+emits, since Vite builds the bundle with esbuild and esbuild strips types
+without reading them. That config also covers `media-engine` and `ai-core`
+through its path mappings. The main process uses `tsconfig.main.json`.
+`npm run type-check` runs both, and CI enforces them on every pull request.
+
+A clean type-check does **not** prove a page mounts. `array[0]` is typed as
+present, not `| undefined` (`noUncheckedIndexedAccess` is off), and a
+`useEffect` dep array naming a later `const` throws at render time. After
+editing a renderer page, open it in Electron and visit the route.
 
 ### Backend (`apps/backend`)
 ```bash
 npm run dev            # NestJS watch mode
-npm run test           # Jest unit tests
-npm run test:e2e       # E2E tests
 npx prisma migrate dev # Apply schema changes + generate client
 npx prisma db seed     # Seed demo users, church, and bible data
 npx prisma studio      # Visual DB browser on port 5555
@@ -107,7 +115,7 @@ Two Zustand stores:
 **Preload bridge:** `src/preload/index.ts` exposes `window.glorycast` IPC methods to the renderer (contextIsolation is on, nodeIntegration off).
 
 **Scripture detection → preview → program flow (Bible page):**
-`QueueItem` objects have a `state` field: `prepared` → `preview` → `program`. The "Send to Preview" button puts a verse on the preview monitor; "Take" or "Cut" promotes it to programme output. `ScriptureDetectionPanel` is used inside the Presentation page sidebar; clicking "Display" on a detected item should call `setCurrentDetectedScripture` which triggers `ScriptureAlertBanner` and can auto-queue to the Bible engine preview.
+`QueueItem` objects have a `state` field: `prepared` → `preview` → `program`. The "Send to Preview" button puts a verse on the preview monitor; "Take" or "Cut" promotes it to programme output. `ScriptureDetectionPanel`, `ScriptureAlertBanner` and `StreamHealthWidget` are **not imported anywhere** — they are orphans from an earlier design, and editing them changes nothing the user sees. Detection now reaches Presentation through `serviceStore`, whose preview item carries the translation on `subtitle`. Check a component is actually imported before working on it; this note previously said the opposite and cost an investigation.
 
 ---
 

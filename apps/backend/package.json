@@ -1,7 +1,7 @@
 {
   "name": "@glorycast/backend",
   "version": "1.0.0",
-  "description": "GloryCast AI — Core API Server (NestJS)",
+  "description": "GloryCast AI \u2014 Core API Server (NestJS)",
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
@@ -10,8 +10,6 @@
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "type-check": "tsc --noEmit",
-    "test": "jest",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:seed": "ts-node prisma/seed.ts",

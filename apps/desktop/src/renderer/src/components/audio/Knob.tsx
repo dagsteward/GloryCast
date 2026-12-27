@@ -18,7 +18,12 @@ export interface KnobProps {
   /** Where double-click returns to, and where the arc is drawn from. */
   defaultValue?: number
   onChange: (v: number) => void
-  label: string
+  /**
+   * Optional: a knob in a labelled table column or send matrix is already
+   * named by its header, and repeating it is clutter. The row is omitted
+   * when absent, and aria-label falls back to nothing rather than 'undefined'.
+   */
+  label?: string
   /** Rendered under the label. Falsy hides the row entirely. */
   display?: string
   size?: number
@@ -116,7 +121,7 @@ export function Knob({
         />
       </svg>
       <div className="text-center leading-none">
-        <div className="text-[8.5px] uppercase tracking-wider text-white/40">{label}</div>
+        {label && <div className="text-[8.5px] uppercase tracking-wider text-white/40">{label}</div>}
         {display && <div className="text-[9px] font-mono tabular-nums text-white/65 mt-0.5">{display}</div>}
       </div>
     </div>

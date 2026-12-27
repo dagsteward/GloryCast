@@ -51,7 +51,6 @@ export function PlaybackPage() {
   const [dur, setDur] = useState(0)
   const [vol, setVol] = useState(1)
 
-  const current = items.find(i => i.id === currentId) ?? null
   const outputRatio = useFormatStore(s => s.format.ratio)
 
   // ── Load an item onto the player ───────────────────────────────────────

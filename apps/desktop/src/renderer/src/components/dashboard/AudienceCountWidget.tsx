@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Users, Globe, TrendingUp, MapPin } from 'lucide-react'
+import { Globe, TrendingUp } from 'lucide-react'
 
 const LOCATION_BREAKDOWN = [
   { country: 'United States', flag: '🇺🇸', count: 1840, pct: 65 },

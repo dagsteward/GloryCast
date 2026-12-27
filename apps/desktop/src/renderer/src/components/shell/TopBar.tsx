@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Menu, Cpu, Gauge, Wifi, WifiOff, Bell, MessageSquare,
-  HelpCircle, ChevronDown,
+  HelpCircle, 
 } from 'lucide-react'
 import { IdentityMenu } from './IdentityMenu'
 import { useAppStore } from '../../stores/appStore'
@@ -37,7 +37,6 @@ function useLiveClock(isStreaming: boolean): string {
 export function TopBar() {
   const isStreaming      = useAppStore(s => s.isStreaming)
   const connectionStatus = useAppStore(s => s.connectionStatus)
-  const church           = useAppStore(s => s.church)
   const toggleAiPanel    = useAppStore(s => s.toggleAiPanel)
 
   const fps = useEngineStore(s => s.fps)

@@ -140,7 +140,6 @@ function stem(w: string): string {
     .replace(/(e)$/,'')
 }
 
-const tokens = (s: string) => normalize(s).split(' ').filter(Boolean)
 
 export type SearchMode = 'smart' | 'phrase' | 'all' | 'any'
 

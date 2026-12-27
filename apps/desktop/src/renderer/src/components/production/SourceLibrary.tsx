@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Camera, Monitor, Play, Cpu, Wifi, AlertCircle, ChevronDown, X, RefreshCw } from 'lucide-react'
+import { Plus, Camera, Monitor, Play, Cpu, AlertCircle, ChevronDown, X, RefreshCw } from 'lucide-react'
 import { useMediaEngine, getStream } from '../../hooks/useMediaEngine'
 import { cn } from '../../lib/utils'
 

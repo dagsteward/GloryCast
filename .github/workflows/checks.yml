@@ -1,0 +1,75 @@
+# Checks that run on every pull request and every push to main.
+#
+# Until now the only workflow was the release build, which runs on a tag. That
+# meant nothing was ever checked before merging: the renderer has no
+# type-checking during a Vite build (esbuild strips types without reading
+# them), so an undefined reference or a renamed store action could merge, ship
+# and only fail in front of an audience. Two such bugs were in v1.0.0.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push supersedes the run already in flight for the same branch.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Types, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # The desktop main process requires these at runtime, and the renderer
+      # type-check resolves into their sources. Building them first also
+      # catches a workspace package that no longer compiles.
+      - name: Build workspace packages
+        run: npm run build --workspace=@glorycast/licensing
+                           --workspace=@glorycast/encoder
+                           --workspace=@glorycast/media-engine
+                           --workspace=@glorycast/ai-core
+
+      - name: Type-check the Electron main process
+        run: npx tsc --noEmit -p apps/desktop/tsconfig.main.json
+
+      # The one that was missing. Also covers media-engine and ai-core, whose
+      # sources the renderer config pulls in through its path mappings.
+      - name: Type-check the renderer
+        run: npx tsc --noEmit -p apps/desktop/tsconfig.renderer.json
+
+      # The backend imports enums (Role, LicenseStatus) from the generated
+      # Prisma client, which `npm ci` does not produce. It exists on a
+      # developer machine from an earlier migrate, which is why this passed
+      # locally and failed here. Generating reads schema.prisma only and
+      # needs no database.
+      - name: Generate the Prisma client
+        working-directory: apps/backend
+        run: npx prisma generate
+
+      - name: Type-check the backend
+        run: npx tsc --noEmit -p apps/backend/tsconfig.json
+
+      - name: Build the renderer bundle
+        working-directory: apps/desktop
+        run: npx vite build
+
+      - name: Unit tests
+        # Encoder arguments, stream telemetry and licence entitlement. These
+        # are the pure functions a failed broadcast depends on. Before this
+        # the repo had no test runner at all: apps/backend declared `jest`
+        # in its scripts and jest was never a dependency, so `npm test` had
+        # always exited 127.
+        run: npm test

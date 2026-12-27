@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, GripVertical, Eye, Edit2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { cn } from '../../lib/utils'
 
@@ -14,7 +14,9 @@ const SCENES = [
 
 export function SceneManager() {
   const { currentScene, setCurrentScene } = useAppStore()
-  const [scenes, setScenes] = useState(SCENES)
+  // No setter: this component is not imported anywhere and its "New Scene"
+  // button has no handler. The live scene list lives in stores/sceneStore.
+  const [scenes] = useState(SCENES)
 
   return (
     <div className="h-full p-4">

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type CSSProperties } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
 import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/production/VerticalMonitor'
 import { monitorFrame } from '../lib/monitorFrame'
@@ -6,13 +6,12 @@ import { SafeAreas, GuideToggle, useGuideStore } from '../components/production/
 import { ReplayBar } from '../components/production/Replay'
 import { PipBar } from '../components/production/PipBar'
 import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
-import { useNavigate } from 'react-router-dom'
 import {
-  Crown, Menu, Bell, MessageSquare, HelpCircle, ChevronDown, Cpu, Wifi,
-  Video, Film, Music2, BookOpen, Sparkles, Users, Image as ImageIcon,
-  SlidersHorizontal, Play, Radio, MonitorSmartphone, Settings, Plus,
-  LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, Send,
-  RotateCw, Pause, Circle, Link2, ChevronRight, ChevronLeft,
+  Cpu, Wifi,
+  Video, Film, BookOpen, Sparkles, Image as ImageIcon,
+  Play, Radio, MonitorSmartphone, Plus,
+  LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
+  RotateCw, Pause, Circle, Link2, ChevronLeft,
   Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall } from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
@@ -141,7 +140,6 @@ export function ProductionPage() {
     return () => clearInterval(t)
   }, [])
 
-  const sources = useMediaEngine(s => s.sources)
   useEffect(() => {
     // Enumerate the machine's real cameras/mics up front, and turn on the
     // always-listening AI Copilot so scripture detection works here. No demo
@@ -1523,7 +1521,7 @@ function AudioMixer() {
             <span className="text-[7px] uppercase tracking-wider text-white/[0.16]">Empty</span>
           </div>
         ))}
-        {[...strips, null].map((ch, i) => {
+        {[...strips, null].map((ch) => {
           const isMaster = ch === null
           const id = ch?.id ?? '__master'
           const gain = isMaster ? master : ch!.gain
@@ -1603,16 +1601,7 @@ function AudioMixer() {
 
 // ── Streaming destinations — the producer chooses what goes live ───────────
 
-interface Dest { name: string; color: string; on: boolean }
-const DEFAULT_DESTS: Dest[] = [
-  { name: 'YouTube Live',    color: 'bg-red-600',    on: false },
-  { name: 'Facebook Live',   color: 'bg-blue-600',   on: false },
-  { name: 'Zoom Webinar',    color: 'bg-sky-500',    on: false },
-  { name: 'Microsoft Teams', color: 'bg-indigo-600', on: false },
-  { name: 'Custom RTMP',     color: 'bg-purple-600', on: false },
-]
-
-function StreamingPanel({ streaming, setStreaming }: { streaming: boolean; setStreaming: (v: boolean) => void }) {
+function StreamingPanel({ streaming: _streaming, setStreaming }: { streaming: boolean; setStreaming: (v: boolean) => void }) {
   const destinations    = useAppStore(s => s.destinations)
   const setDestinations = useAppStore(s => s.setDestinations)
   const stream = useStreamController()

@@ -14,6 +14,12 @@
 
 export interface StartConfig {
   destinations: { id: string; name: string; url: string }[]
+  /**
+   * Write the programme to this file as well as streaming it. Real since the
+   * record button landed — the encoder tees to it — but missing from this
+   * interface, so recording never type-checked.
+   */
+  recordPath?: string
   width: number
   height: number
   fps: number
@@ -53,7 +59,9 @@ function desktopTransport(api: NonNullable<Window['glorycast']>['encoder']): Str
     },
     start: (feed, config) => api!.start(feed, config as never),
     chunk: (feed, data) => api!.chunk(feed, data),
-    stop: (feed) => api!.stop(feed) as Promise<void>,
+    // The IPC call resolves to { ok: true }; this interface promises void.
+    // Discarding it is honest where casting one to the other was not.
+    stop: async (feed) => { await api!.stop(feed) },
     behind: () => false,
   }
 }

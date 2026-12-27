@@ -86,6 +86,9 @@ export function getVerticalGraphics(): GraphicsRenderer | null {
 /** Give the vertical feed a graphics canvas of its own shape. */
 export function ensureVerticalGraphics(width: number, height: number): void {
   const c = getCompositor()
+  // Nullable before the compositor starts. This was dereferenced unguarded,
+  // so calling it early threw instead of simply doing nothing yet.
+  if (!c) return
   if (!_graphicsVert) {
     _graphicsVert = new GraphicsRenderer(width, height)
   } else if (_graphicsVert.canvas.width !== width || _graphicsVert.canvas.height !== height) {
@@ -334,7 +337,7 @@ export function buildVerticalScene(
   // background was keyed out comes back. Two outputs of one shot have to be
   // the same shot.
   layers.push(...baseLayers(
-    'vert-base', sourceId, fit === 'fill' ? 'cover' : fit, transform,
+    'vert-base', sourceId, fit === 'fill' ? 'cover' : fit === 'fit' ? 'contain' : 'blur', transform,
     chroma, background, removed,
   ))
 

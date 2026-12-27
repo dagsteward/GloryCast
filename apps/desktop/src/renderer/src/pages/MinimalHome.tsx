@@ -6,7 +6,6 @@ import {
 } from 'lucide-react'
 import { useServiceStore } from '../stores/serviceStore'
 import { useOperatorName } from '../hooks/useOperatorName'
-import { useAppStore } from '../stores/appStore'
 import { useTeamStore, TEAM_ROLES, type TeamRole } from '../stores/teamStore'
 import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
 import { cn } from '../lib/utils'

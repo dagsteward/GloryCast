@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { BookOpen, X, Send, Zap } from 'lucide-react'
+import { X, Send, Zap } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 
 export function ScriptureAlertBanner({ scripture }: { scripture: string }) {

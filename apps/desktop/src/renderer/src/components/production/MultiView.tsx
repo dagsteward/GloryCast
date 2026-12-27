@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Scissors, TrendingDown, ExternalLink, Maximize2, Radio } from 'lucide-react'
+import { Scissors, TrendingDown, ExternalLink, Radio } from 'lucide-react'
 import { useMediaEngine, getStream } from '../../hooks/useMediaEngine'
 import { cn } from '../../lib/utils'
 
@@ -190,7 +190,10 @@ function openOutputWindow(sourceId: string | null) {
 export function MultiView() {
   const {
     sources, previewId, programId,
-    assignToPreview, assignToProgram, cutToProgram,
+    // No direct-to-programme here on purpose: a tile goes to preview, and
+    // CUT takes it. Taking a source straight to air with one click is how
+    // the wrong camera ends up on the stream.
+    assignToPreview, cutToProgram,
   } = useMediaEngine()
 
   const [transition, setTransition] = useState<Transition>('cut')

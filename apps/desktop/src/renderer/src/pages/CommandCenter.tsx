@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import {
-  Camera, Monitor, Radio, Users, Presentation, Film, Globe,
+  Camera, Monitor, Radio, Presentation, Film, Globe,
   Circle, Play, Send, Cast, AlertTriangle, Brain, Check,
 } from 'lucide-react'
 import { useMediaEngine, getStream, type MediaSourceMeta } from '../hooks/useMediaEngine'

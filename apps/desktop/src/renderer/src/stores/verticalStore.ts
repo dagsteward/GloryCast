@@ -68,7 +68,7 @@ interface VerticalState {
 
 const KEY = 'gc-vertical-feed'
 
-function load(): Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'sourceId' | 'fit'> {
+function load(): Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'sourceId' | 'fit' | 'gfx'> {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}')
     const shape = VERTICAL_SHAPES.find(s => s.width === raw?.shape?.width) ?? VERTICAL_SHAPES[0]

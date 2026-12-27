@@ -22,7 +22,6 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
   const sources = useMediaEngine(s => s.sources)
   // Audio-only sources would compose as a black frame.
   const videoSources = sources.filter(s => s.hasVideo !== false)
-  const prog = sources.find(s => s.id === programId)
 
   const hostRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)

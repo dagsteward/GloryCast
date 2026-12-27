@@ -18,11 +18,10 @@ const CONTENT_TYPES = [
   { id: 'prayer' as ContentType, icon: MessageSquare, label: 'Prayer Points', description: 'Intercession & prayer list', color: 'text-yellow-400', bg: 'bg-yellow-600/10 border-yellow-500/20' },
 ]
 
-const SAMPLE_TRANSCRIPT = `Good morning, church! Turn with me to Romans chapter 8, verse 28. "And we know that in all things God works for the good of those who love him, who have been called according to his purpose."
-
-This morning I want to talk about God's faithfulness. Even when life is hard, even when we face trials, God is working behind the scenes. The storm you're going through right now is not the end of your story.
-
-Remember what Paul wrote in Philippians 4:13 — "I can do all this through him who gives me strength." This is not a promise that life will be easy. It's a promise that God will be with you through it all...`
+// Was the textarea's starting value, unlabelled, so AI Studio opened showing
+// a sermon the operator had not written as though it were their own work.
+// The textarea already carries a placeholder that explains what to paste.
+const SAMPLE_TRANSCRIPT = ''
 
 const NO_MODEL_NOTICE =
   'No language model is connected, so nothing can be generated yet. ' +
