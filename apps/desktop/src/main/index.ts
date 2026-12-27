@@ -10,6 +10,7 @@ import { registerRecordings } from './recordings'
 import { registerAssets } from './assets'
 import { registerNdi } from './ndi'
 import { registerNdiReceive, stopAllNdiReceivers } from './ndiReceive'
+import { registerBrowserSources, destroyAllBrowserSources } from './browserSource'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
 import { registerBible } from './bible'
@@ -297,6 +298,7 @@ async function bootstrap() {
   registerSystemStats()
   registerEncoder(() => mainWindow)
   registerClips(() => mainWindow)
+  registerBrowserSources(() => mainWindow)
   registerRecordings()
   registerAssets()
   registerNdi()
@@ -466,7 +468,7 @@ function buildAppMenu(): Menu {
   return Menu.buildFromTemplate(template)
 }
 
-app.on('before-quit', () => { stopAllNdiReceivers() })
+app.on('before-quit', () => { stopAllNdiReceivers(); destroyAllBrowserSources() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

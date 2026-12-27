@@ -8,7 +8,7 @@ import { ReplayBar } from '../components/production/Replay'
 import { PipBar } from '../components/production/PipBar'
 import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
 import {
-  Cpu, Wifi,
+  Cpu, Wifi, Globe,
   Video, Film, BookOpen, Sparkles, Image as ImageIcon,
   Play, Radio, MonitorSmartphone, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
@@ -665,7 +665,7 @@ const CATEGORIES: { label: string; types: SourceType[] }[] = [
   { label: 'ALL SOURCES',     types: ALL_TYPES },
   { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
   { label: 'MEDIA',           types: ['media', 'image', 'color'] },
-  { label: 'NDI / NETWORK',   types: ['ndi', 'network'] },
+  { label: 'NDI / NETWORK',   types: ['ndi', 'network', 'browser'] },
   { label: 'CALLS',           types: ['guest'] },
   { label: 'VIRTUAL',         types: ['color', 'timer', 'clock', 'pattern', 'image'] },
 ]
@@ -673,7 +673,90 @@ const CATEGORIES: { label: string; types: SourceType[] }[] = [
 const SOURCE_ICON: Record<string, typeof Camera> = {
   camera: Camera, screen: Monitor, media: Film, image: ImageIcon,
   color: Palette, timer: TimerIcon, clock: Clock, pattern: Cpu, ndi: Link2, network: Wifi,
-  microphone: Mic, guest: PhoneCall,
+  microphone: Mic, guest: PhoneCall, browser: Globe,
+}
+
+/**
+ * Adding a web page as a source.
+ *
+ * Size and frame rate are on the form rather than buried in settings
+ * because they are the whole cost of the feature: the bitmap crossing from
+ * the offscreen window is what a browser source spends, and it scales with
+ * area. An operator putting a small alert box on at 15fps should not pay
+ * for a full-frame 60fps page they never asked for.
+ */
+function BrowserConnectForm({ onCancel, onConnect }: {
+  onCancel: () => void
+  onConnect: (url: string, label: string, w: number, h: number, fps: number) => Promise<string | null>
+}) {
+  const [url, setUrl]   = useState('')
+  const [name, setName] = useState('')
+  const [size, setSize] = useState('1280x720')
+  const [fps, setFps]   = useState(30)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr]   = useState<string | null>(null)
+
+  const go = async () => {
+    if (!url.trim() || busy) return
+    setBusy(true); setErr(null)
+    const [w, h] = size.split('x').map(Number)
+    const failure = await onConnect(url.trim(), name, w, h, fps)
+    setBusy(false)
+    if (failure) setErr(failure)
+  }
+
+  return (
+    <div className="p-2 space-y-2">
+      <BackRow onClick={onCancel} />
+      <input
+        autoFocus
+        value={url}
+        onChange={e => setUrl(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') void go() }}
+        placeholder="https://..."
+        className="w-full px-2 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] text-white/90 placeholder:text-white/25 outline-none focus:border-purple-400/40"
+      />
+      <input
+        value={name}
+        onChange={e => setName(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') void go() }}
+        placeholder="Name (optional)"
+        className="w-full px-2 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] text-white/90 placeholder:text-white/25 outline-none focus:border-purple-400/40"
+      />
+      <div className="flex gap-1.5">
+        <select
+          value={size}
+          onChange={e => setSize(e.target.value)}
+          className="flex-1 px-1.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[10px] text-white/80 outline-none"
+        >
+          <option value="800x450">800 x 450</option>
+          <option value="1280x720">1280 x 720</option>
+          <option value="1920x1080">1920 x 1080</option>
+        </select>
+        <select
+          value={fps}
+          onChange={e => setFps(Number(e.target.value))}
+          className="w-20 px-1.5 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[10px] text-white/80 outline-none"
+        >
+          <option value={15}>15 fps</option>
+          <option value={30}>30 fps</option>
+          <option value={60}>60 fps</option>
+        </select>
+      </div>
+      <p className="text-[9px] leading-snug text-white/35">
+        Larger and faster costs more: every frame is copied out of the page.
+        1280 x 720 at 30 fps suits most overlays.
+      </p>
+      {err && <p className="text-[10px] text-red-400 leading-snug">{err}</p>}
+      <button
+        onClick={() => void go()}
+        disabled={!url.trim() || busy}
+        className="w-full py-1.5 rounded-md bg-purple-600/25 text-purple-200 text-[11px] font-medium hover:bg-purple-600/35 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+      >
+        {busy ? 'Opening…' : 'Add Browser Source'}
+      </button>
+    </div>
+  )
 }
 
 function SourcesPanel() {
@@ -699,7 +782,7 @@ function SourcesPanel() {
 
   // After adding, reveal it: jump to ALL, load it onto Preview, and reset the
   // Add Source menu back to its root so the next open doesn't resume mid-flow.
-  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network' | 'color'>('root')
+  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network' | 'color' | 'browser'>('root')
   const [customColor, setCustomColor] = useState('#1e293b')
   const [networkProtocol, setNetworkProtocol] = useState<NetworkProtocol | null>(null)
   const reveal = (id: string | null) => {
@@ -769,6 +852,14 @@ function SourcesPanel() {
   // NDI / Network had its own category tab and a fully working store method
   // (addNetworkSource) but no way to reach it from Add Source — the entire
   // category could show sources yet never gain one.
+  /** Returns an error string to show on the form, or null when it worked. */
+  const connectBrowser = async (url: string, label: string, w: number, h: number, fps: number) => {
+    const res = await useMediaEngine.getState().addBrowserSource(url, label, w, h, fps)
+    if (!res.ok) return res.error
+    reveal(res.id)
+    return null
+  }
+
   const connectNetwork = (label: string, url: string) => {
     if (!networkProtocol) return
     const id = useMediaEngine.getState().addNetworkSource({
@@ -824,6 +915,7 @@ function SourcesPanel() {
                     <AddItem icon={Mic}     label="Microphone"    onClick={openMicPicker} />
                     <AddItem icon={Monitor} label="Screen Share"  onClick={addScreen} />
                     <AddItem icon={Link2}   label="NDI / Network" onClick={() => setMenuView('network')} />
+                    <AddItem icon={Globe}   label="Browser Source" onClick={() => setMenuView('browser')} />
                     <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} />
                     <AddItem icon={ImageIcon} label="Image"       onClick={() => imageRef.current?.click()} />
                     <AddItem icon={Palette} label="Color"         onClick={addColor} />
@@ -966,6 +1058,13 @@ function SourcesPanel() {
                       </button>
                     ))}
                   </div>
+                )}
+
+                {menuView === 'browser' && (
+                  <BrowserConnectForm
+                    onCancel={() => setMenuView('root')}
+                    onConnect={connectBrowser}
+                  />
                 )}
 
                 {networkProtocol && (

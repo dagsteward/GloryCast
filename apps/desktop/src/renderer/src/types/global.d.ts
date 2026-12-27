@@ -118,6 +118,16 @@ export interface GloryCastAPI {
     ) => () => void
   }
   /** Clipping the last N seconds of a live feed. Desktop only. */
+  /** Web pages rendered offscreen in main and streamed in as frames. */
+  browserSource?: {
+    create: (id: string, url: string, width: number, height: number, fps: number)
+      => Promise<{ ok: true } | { ok: false; error: string }>
+    destroy: (id: string) => Promise<void>
+    reload: (id: string) => Promise<void>
+    onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => () => void
+    onError: (cb: (f: { id: string; error: string }) => void) => () => void
+  }
+
   ndi?: {
     discover: (ms?: number) => Promise<
       { name: string; host?: string; address?: string; port?: number }[]
