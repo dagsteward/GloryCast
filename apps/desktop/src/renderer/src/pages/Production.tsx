@@ -1605,7 +1605,7 @@ function StagePanel({ graphic, clearGraphic }: { graphic: Graphic | null; clearG
         {tab === 3 && (
           <div className="rounded-lg bg-well border border-white/[0.06] p-3 flex flex-col items-center justify-center">
             <div className={cn('text-3xl font-bold font-mono tabular-nums', secs === 0 ? 'text-red-400' : 'text-white')}>{fmtMS(secs)}</div>
-            <div className="text-[10px] text-white/40 mt-1">Sermon Timer</div>
+            <div className="text-[10px] text-white/40 mt-1">Segment Timer</div>
             <div className="flex items-center gap-2 mt-3">
               <button onClick={() => setRunning(r => !r)} className={cn('w-8 h-8 rounded-lg flex items-center justify-center', running ? 'bg-amber-600/80 hover:bg-amber-600' : 'bg-emerald-600/80 hover:bg-emerald-600')}>
                 {running ? <Pause size={13} className="text-white" /> : <Play size={13} className="fill-white text-white ml-0.5" />}

@@ -66,7 +66,7 @@ const DEFAULT_PRESETS: GraphicPreset[] = [
   // looking like somebody else's channel. The slot prompts for one.
   { id: 'p-logo',      label: 'Logo',         def: { kind: 'logo',        theme: 'royal',    primary: 'Logo', size: 0.12, opacity: 0.9 } },
   { id: 'p-follow',    label: 'Follow',       def: { kind: 'lower-third', style: 'minimal',  theme: 'gold',     primary: 'Follow the channel', secondary: 'New streams every week' } },
-  { id: 'p-service',   label: 'Scripture',    def: { kind: 'lower-third', style: 'panel',    theme: 'worship',  primary: 'Pastor James Wilson', secondary: 'Senior Pastor' } },
+  { id: 'p-service',   label: 'Speaker',      def: { kind: 'lower-third', style: 'panel',    theme: 'worship',  primary: 'Alex Morgan', secondary: 'Guest Speaker' } },
 ]
 
 /** Presets the operator saved, kept across restarts. */

@@ -14,9 +14,9 @@ interface Message {
 
 const QUICK_ACTIONS = [
   { icon: BookOpen, label: 'Find Scripture', prompt: 'Find scriptures about hope and faith', color: 'text-purple-400' },
-  { icon: FileText, label: 'Talk Summary', prompt: 'Summarize the sermon transcript', color: 'text-blue-400' },
-  { icon: Sparkles, label: 'Social Post', prompt: 'Create a social media post from today\'s sermon', color: 'text-orange-400' },
-  { icon: Zap, label: 'Prayer Points', prompt: 'Extract prayer points from the sermon', color: 'text-emerald-400' },
+  { icon: FileText, label: 'Talk Summary', prompt: 'Summarise the transcript of this talk', color: 'text-blue-400' },
+  { icon: Sparkles, label: 'Social Post', prompt: 'Write a social media post from today\'s talk', color: 'text-orange-400' },
+  { icon: Zap, label: 'Key Points', prompt: 'Pull out the key points from the transcript', color: 'text-emerald-400' },
 ]
 
 /**

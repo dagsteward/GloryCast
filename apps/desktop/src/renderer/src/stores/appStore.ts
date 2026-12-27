@@ -168,8 +168,8 @@ export const useAppStore = create<AppState>()(
       (set, get) => ({
         // Church / user
         church: {
-          name:     'Grace Community Church',
-          slug:     'grace-community-church',
+          name:     'My Studio',
+          slug:     'my-studio',
           timezone: 'America/New_York',
           role:     'PRODUCER',
         },
@@ -187,7 +187,7 @@ export const useAppStore = create<AppState>()(
         // Production
         programSource:  'cam1',
         previewSource:  'cam2',
-        currentScene:   'Main Worship',
+        currentScene:   'Main Segment',
 
         // Presentation
         isListeningForScripture:  false,
@@ -199,12 +199,12 @@ export const useAppStore = create<AppState>()(
           title:       'Untitled Production',
           date:        (() => {
             const d = new Date()
-            d.setDate(d.getDate() + (7 - d.getDay()) % 7 || 7)
+            d.setDate(d.getDate() + 7)
             d.setHours(9, 0, 0, 0)
             return d.toISOString()
           })(),
-          type:       'Worship Service',
-          speakerName: 'Pastor James Wilson',
+          type:       'Live Production',
+          speakerName: 'Alex Morgan',
         },
         lastServiceDate: new Date(Date.now() - 7 * 86400000).toISOString(),
 
