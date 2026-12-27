@@ -1,6 +1,6 @@
 {
   "name": "glorycast-ai",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "GloryCast AI \u2014 The Intelligent Worship & Broadcast Operating System",
   "private": true,
   "workspaces": [
