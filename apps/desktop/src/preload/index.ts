@@ -111,17 +111,6 @@ contextBridge.exposeInMainWorld('glorycast', {
     // encode at its own bitrate, not a second destination on the wide one.
     state: (feed?: string) => ipcRenderer.invoke('encoder:state', feed),
     start: (feed: string, config: unknown) => ipcRenderer.invoke('encoder:start', feed, config),
-  },
-
-  assets: {
-    read: (rel: string) => ipcRenderer.invoke('assets:read', rel),
-  },
-
-  recordings: {
-    path:   (label?: string) => ipcRenderer.invoke('recordings:path', label),
-    dir:    () => ipcRenderer.invoke('recordings:dir'),
-    list:   () => ipcRenderer.invoke('recordings:list'),
-    reveal: (path?: string) => ipcRenderer.invoke('recordings:reveal', path),
     /** Omit the feed to stop every one of them. */
     stop: (feed?: string) => ipcRenderer.invoke('encoder:stop', feed),
     /**
@@ -140,6 +129,17 @@ contextBridge.exposeInMainWorld('glorycast', {
     // Fire-and-forget: a promise per media chunk would add needless overhead
     // at ~4 chunks a second for the whole service.
     chunk: (feed: string, data: ArrayBuffer) => ipcRenderer.send('encoder:chunk', feed, data),
+  },
+
+  assets: {
+    read: (rel: string) => ipcRenderer.invoke('assets:read', rel),
+  },
+
+  recordings: {
+    path:   (label?: string) => ipcRenderer.invoke('recordings:path', label),
+    dir:    () => ipcRenderer.invoke('recordings:dir'),
+    list:   () => ipcRenderer.invoke('recordings:list'),
+    reveal: (path?: string) => ipcRenderer.invoke('recordings:reveal', path),
   },
 
   bible: {

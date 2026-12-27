@@ -292,7 +292,16 @@ export function useStreamController(): StreamController {
 
         recorder.ondataavailable = async (event) => {
           if (event.data.size === 0) return
-          transport.chunk(feed, await event.data.arrayBuffer())
+          // An async handler swallows its own rejections. Without this catch a
+          // broken transport looks exactly like a working one: FFmpeg stays
+          // connected to the platform, receives nothing, and the platform sits
+          // on "connecting" forever with nothing shown to the operator.
+          try {
+            transport.chunk(feed, await event.data.arrayBuffer())
+          } catch (err) {
+            setError(`Could not send the ${feed} feed: ${err instanceof Error ? err.message : String(err)}`)
+            setState('error')
+          }
         }
         recorder.onerror = () => {
           setError(`Capture failed on the ${feed} feed.`)
