@@ -814,6 +814,31 @@ function SourcesPanel() {
     setTab(0)
     if (id) useMediaEngine.getState().assignToPreview(id)
   }
+  // Escape closes what is open, the way every other menu in the app behaves
+  // (FormatPicker and IdentityMenu both do this; Add Source never got one, and
+  // nor did the background panel).
+  //
+  // Captured, and the event is consumed, because Escape is also the shortcut
+  // that pulls a live graphic off air. Without this an operator dismissing a
+  // menu would clear the lower third they had just put up — the menu has to
+  // take the key before GfxRow sees it.
+  //
+  // Inside a submenu it steps back to the root rather than closing outright,
+  // so a mis-click does not cost you the whole flow.
+  useEffect(() => {
+    if (!menuOpen && !keyFor) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (keyFor) { setKeyFor(null); return }
+      if (menuView !== 'root') { setMenuView('root'); setNetworkProtocol(null); return }
+      setMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [menuOpen, menuView, keyFor])
+
   const [camError, setCamError] = useState<string | null>(null)
   const cameras = useMediaEngine(s => s.cameras)
   const mics = useMediaEngine(s => s.microphones)
