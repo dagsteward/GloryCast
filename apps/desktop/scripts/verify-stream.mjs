@@ -64,12 +64,21 @@ ok('MediaRecorder-format source built', existsSync(source) && statSync(source).s
 const { buildEncoderArgs } = require('../dist/main/encoder.js')
 
 function encoderArgs(overrides, tail) {
-  const args = buildEncoderArgs({
+  const config = {
     destinations: [], width: 1280, height: 720, fps: 30,
     videoBitrate: 2500, audioBitrate: 160, preset: 'veryfast',
     latency: 'normal', encoder: 'x264',
     ...overrides,
-  }, 'x264')
+  }
+  // buildEncoderArgs refuses a config with nowhere to send the output, which is
+  // right for the product. This harness supplies its own destination through
+  // `tail` and slices the real one off, so give it a placeholder to satisfy
+  // that check — but only when there is genuinely nothing, or a record-only
+  // case would quietly become a record-and-stream one and test the wrong thing.
+  if (config.destinations.length === 0 && !config.recordPath && !config.bufferDir) {
+    config.destinations = [{ id: 'placeholder', name: 'placeholder', url: 'rtmp://127.0.0.1:1/live/x' }]
+  }
+  const args = buildEncoderArgs(config, 'x264')
   // buildEncoderArgs ends in its own output flags; this harness supplies
   // its own destination, so drop them and append the tail.
   const cut = args.lastIndexOf('-f')

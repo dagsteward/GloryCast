@@ -120,7 +120,13 @@ export function useRecorder(): RecorderController {
       _recorder = recorder
       recorder.ondataavailable = async (event) => {
         if (event.data.size === 0) return
-        transport.chunk(FEED, await event.data.arrayBuffer())
+        // See useStreamController: an async handler hides its own rejections,
+        // and a recording that writes nothing must not look like one that works.
+        try {
+          transport.chunk(FEED, await event.data.arrayBuffer())
+        } catch (err) {
+          setError(`Could not write the recording: ${err instanceof Error ? err.message : String(err)}`)
+        }
       }
       recorder.onerror = () => setError('Capture failed while recording.')
       recorder.start(CHUNK_MS)

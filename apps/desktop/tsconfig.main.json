@@ -16,5 +16,7 @@
     "noEmitOnError": false,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/main/**/*.ts", "src/preload/**/*.ts"]
+  "include": ["src/main/**/*.ts", "src/preload/**/*.ts"],
+  "// exclude": "Tests run under Vitest as ESM and use import.meta, which this CommonJS config rejects. They are never bundled into the main process either.",
+  "exclude": ["**/*.test.ts", "**/*.spec.ts"]
 }
