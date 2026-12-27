@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Wand2, Sparkles, ImageIcon, Ban, Droplets } from 'lucide-react'
+import { Wand2, Sparkles, ImageIcon, Ban, Droplets, Clapperboard } from 'lucide-react'
 import { removalAvailable } from '../../lib/backgroundRemover'
 import { NO_BACKGROUND } from '../../lib/virtualBackground'
+import { BACKDROPS, drawBackdrop, type BackdropId } from '../../lib/studioBackdrops'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { DEFAULT_CHROMA } from '@glorycast/media-engine'
 import { cn } from '../../lib/utils'
@@ -30,6 +31,46 @@ const KEY_PRESETS = [
 
 const hex = (c: { r: number; g: number; b: number }) =>
   '#' + [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')
+
+/**
+ * A backdrop tile that draws the actual backdrop.
+ *
+ * A coloured square would tell an operator nothing: these are gradients and
+ * lit shapes, and the only honest preview is the thing itself. Drawn small,
+ * from the same function that paints it full size, so what is chosen is
+ * what appears.
+ */
+function BackdropTile({ id, label, hint, active, onClick }: {
+  id: BackdropId; label: string; hint: string; active: boolean; onClick: () => void
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    const cv = ref.current
+    if (!cv) return
+    // Device pixels, or the gradients band on a scaled display.
+    const dpr = window.devicePixelRatio || 1
+    cv.width = Math.round(cv.clientWidth * dpr)
+    cv.height = Math.round(cv.clientHeight * dpr)
+    const ctx = cv.getContext('2d')
+    if (ctx) drawBackdrop(ctx, id, cv.width, cv.height)
+  }, [id])
+
+  return (
+    <button
+      onClick={onClick}
+      title={hint}
+      className={cn(
+        'relative rounded-md overflow-hidden border transition-all',
+        active ? 'border-purple-400/70 ring-1 ring-purple-400/40' : 'border-white/[0.08] hover:border-white/20',
+      )}
+    >
+      <canvas ref={ref} className="block w-full h-10" />
+      <span className="absolute inset-x-0 bottom-0 px-1 py-0.5 text-[8px] font-medium text-white/85 bg-black/55 text-center">
+        {label}
+      </span>
+    </button>
+  )
+}
 
 export function ChromaControl({ sourceId }: { sourceId: string }) {
   const source = useMediaEngine(s => s.sources.find(x => x.id === sourceId))
@@ -150,7 +191,7 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
           <p className="text-[9px] font-bold uppercase tracking-wider text-white/40">
             Behind the subject
           </p>
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-5 gap-1">
             <BgButton label="None"  icon={Ban}      active={bg.kind === 'none'}
               onClick={() => setBackground(sourceId, NO_BACKGROUND)} />
             <BgButton label="Blur"  icon={Droplets} active={bg.kind === 'blur'}
@@ -160,7 +201,25 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
               onClick={() => setBackground(sourceId, { kind: 'colour', colour: bg.colour ?? '#101014' })} />
             <BgButton label="Image" icon={ImageIcon} active={bg.kind === 'image'}
               onClick={() => fileRef.current?.click()} />
+            <BgButton label="Studio" icon={Clapperboard} active={bg.kind === 'studio'}
+              title="A drawn studio set, sharp at any output size"
+              onClick={() => setBackground(sourceId, { kind: 'studio', preset: bg.preset ?? 'cyclorama' })} />
           </div>
+
+          {bg.kind === 'studio' && (
+            <div className="grid grid-cols-3 gap-1 pt-0.5">
+              {BACKDROPS.map(b => (
+                <BackdropTile
+                  key={b.id}
+                  id={b.id}
+                  label={b.label}
+                  hint={b.hint}
+                  active={(bg.preset ?? 'cyclorama') === b.id}
+                  onClick={() => setBackground(sourceId, { kind: 'studio', preset: b.id })}
+                />
+              ))}
+            </div>
+          )}
 
           {bg.kind === 'colour' && (
             <input
