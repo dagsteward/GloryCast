@@ -2,8 +2,8 @@ import { MonitorPlay, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 const RECENT_SLIDES = [
-  { title: 'Romans 8:28', type: 'scripture', time: '10:32 AM', active: true },
-  { title: 'Amazing Grace — V1', type: 'song', time: '10:18 AM', active: false },
+  { title: 'Welcome', type: 'announcement', time: '10:32 AM', active: true },
+  { title: 'Auld Lang Syne — V1', type: 'song', time: '10:18 AM', active: false },
   { title: 'John 3:16', type: 'scripture', time: '10:12 AM', active: false },
   { title: 'Welcome Slide', type: 'announcement', time: '9:45 AM', active: false },
   { title: 'Announcements', type: 'announcement', time: '9:30 AM', active: false },

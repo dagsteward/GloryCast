@@ -30,24 +30,28 @@ const DEMO_POLLS: PollData[] = []
 const DEMO_QUESTIONS: QuestionData[] = []
 
 const QUIZ_QUESTIONS = [
+  // Sample questions, replaced by whatever the operator writes. They are
+  // about the craft rather than any one kind of show, so the first thing a
+  // new user sees does not assume what they broadcast.
   {
     id: 'q1',
-    question: 'According to Romans 8:28, God works for the good of those who…',
-    options: ['Obey the law', 'Love Him', 'Come to church', 'Give tithes'],
-    correctIndex: 1,
+    question: 'Which aspect ratio is standard for vertical video on phones?',
+    options: ['16:9', '4:3', '9:16', '1:1'],
+    correctIndex: 2,
     points: 100,
   },
   {
     id: 'q2',
-    question: 'Complete: "I can do all things through Christ who…"',
-    options: ['saves me', 'loves me', 'strengthens me', 'guides me'],
-    correctIndex: 2,
+    question: 'What does RTMP stand for?',
+    options: ['Real-Time Messaging Protocol', 'Rapid Transfer Media Pipeline',
+              'Remote Transport Media Protocol', 'Real Transmission Media Path'],
+    correctIndex: 0,
     points: 150,
   },
   {
     id: 'q3',
-    question: 'In John 3:16, what did God give as an expression of His love?',
-    options: ['Eternal wisdom', 'His one and only Son', 'The Holy Spirit', 'The Scriptures'],
+    question: 'Which frame rate is the broadcast standard across most of Europe?',
+    options: ['24 fps', '25 fps', '30 fps', '60 fps'],
     correctIndex: 1,
     points: 100,
   },
