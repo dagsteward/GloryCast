@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { TRIAL_DAYS, UNLIMITED, type Entitlement } from '@glorycast/licensing'
-import { setLimits } from '../lib/limits'
+import { setLimits, setWatermark } from '../lib/limits'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // useLicence — entitlement state for the UI.
@@ -40,6 +40,7 @@ export function useLicence(): LicenceController {
   const publish = useCallback((e: Entitlement) => {
     setEntitlement(e)
     setLimits(e.limits ?? UNLIMITED)
+    setWatermark(e.watermark ? 'GloryCast Free' : null)
   }, [])
   const [loading, setLoading] = useState(true)
   const [deviceId, setDeviceId] = useState<string | null>(null)

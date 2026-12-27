@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { getWatermark, onLimitsChange } from '../lib/limits'
 import {
   Compositor,
   TextRenderer,
@@ -64,6 +65,11 @@ const GRAPHICS_SOURCE_ID = '__graphics'
 const GRAPHICS_VERT_ID = '__graphics_v'
 
 /** The animated graphics layer, for pages that drive it directly. */
+// Re-apply whenever the entitlement changes: a licence activated while
+// the app is open must clear the mark without a restart, and a trial that
+// lapses mid-session must gain it.
+onLimitsChange(() => { _compositor?.setWatermark(getWatermark()) })
+
 /** The rate the compositor is built at, below. */
 const COMPOSITOR_FPS = 60
 
@@ -170,6 +176,10 @@ export function getCompositor(): Compositor | null {
     // on the free edition, which caps output at 720p, it would have been
     // telling them they were streaming something they were not.
     publishOutputFormat()
+    // Apply at creation as well as on change: the entitlement usually
+    // arrives before the compositor exists, so a free user who never
+    // changes anything would otherwise get an unmarked output.
+    _compositor.setWatermark(getWatermark())
   } catch (err) {
     // No WebGL2 — the app must still run, just without composited output.
     console.error('[Compositor] unavailable:', err)
