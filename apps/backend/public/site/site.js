@@ -126,7 +126,7 @@
 
   var i = 0
   var timer = null
-  var HOLD = 5600
+  var HOLD = 10000
 
   slides.forEach(function (sl, n) {
     var b = document.createElement('button')
