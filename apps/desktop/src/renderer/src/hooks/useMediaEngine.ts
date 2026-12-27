@@ -586,6 +586,8 @@ interface MediaEngineState {
   removeSource:      (id: string) => void
   /** Rebuild last session's sources, keeping their ids so scenes resolve. */
   restoreSaved:      (saved: SavedSource[]) => Promise<void>
+  /** Reconnect sources whose device has been plugged back in. */
+  reacquireMissing:  () => Promise<void>
   /** Reorder the source pool — drag one source onto another's slot. */
   reorderSources:    (fromId: string, toId: string) => void
   assignToPreview:   (id: string) => void
@@ -597,6 +599,30 @@ interface MediaEngineState {
 export const useMediaEngine = create<MediaEngineState>((set, get) => {
   const savedAppearance = loadAppearance()
   applyAppearance(savedAppearance)
+
+  /**
+   * Notice when a device goes away.
+   *
+   * A camera unplugged mid-service used to leave the source sitting there
+   * showing its last frame — no message, nothing in the deck to say the
+   * shot was dead. The operator found out when they cut to it.
+   *
+   * The source is marked, never removed: scenes and overlays refer to it by
+   * id, and deleting it would break every arrangement built around that
+   * camera for what may be a cable knocked loose for ten seconds.
+   */
+  const watchDevice = (id: string, stream: MediaStream): void => {
+    for (const track of stream.getTracks()) {
+      track.addEventListener('ended', () => {
+        set(st => ({
+          sources: st.sources.map(x => x.id === id
+            ? { ...x, active: false, missing: true,
+                error: 'Device disconnected — it will come back on its own when you plug it in again.' }
+            : x),
+        }))
+      })
+    }
+  }
 
   return {
     cameras:         [],
@@ -645,6 +671,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         })
         const id = uid('cam')
         _streams.set(id, stream)
+        watchDevice(id, stream)
         set(s => ({
           sources: [...s.sources, {
             id, label, type: 'camera', deviceId,
@@ -732,6 +759,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
 
         const id = uid('mic')
         _streams.set(id, stream)
+        watchDevice(id, stream)
         set(s => ({
           sources: [...s.sources, {
             id, label, type: 'microphone', deviceId,
@@ -1220,7 +1248,11 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           continue
         }
 
-        if (stream) _streams.set(id, stream)
+        if (stream) {
+          _streams.set(id, stream)
+          // A restored camera can be unplugged just as easily as a fresh one.
+          if (spec.kind === 'camera' || spec.kind === 'microphone') watchDevice(id, stream)
+        }
         if (item.fit) _fits.set(id, item.fit)
 
         set(st => ({ sources: [...st.sources, {
@@ -1240,6 +1272,63 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           missing,
           ...(missing ? { error: 'Not found on this machine — reconnect the device, or remove this source.' } : {}),
         }] }))
+      }
+    },
+
+    /**
+     * Try to bring back sources whose device has returned.
+     *
+     * Called when the OS reports the device list changed. Only sources
+     * already marked missing are touched, and only ones whose device id is
+     * in the new list — asking getUserMedia for a device that is still
+     * absent throws, and doing that on every devicechange would spam the
+     * log and, on some drivers, make the camera light flicker.
+     */
+    reacquireMissing: async () => {
+      const missing = get().sources.filter(x => x.missing && x.spec &&
+        (x.spec.kind === 'camera' || x.spec.kind === 'microphone'))
+      if (missing.length === 0) return
+
+      let present: Set<string>
+      try {
+        present = new Set((await navigator.mediaDevices.enumerateDevices()).map(d => d.deviceId))
+      } catch {
+        return
+      }
+
+      for (const src of missing) {
+        const spec = src.spec!
+        if (spec.kind !== 'camera' && spec.kind !== 'microphone') continue
+        if (spec.deviceId !== 'default' && !present.has(spec.deviceId)) continue
+
+        try {
+          const stream = spec.kind === 'camera'
+            ? await navigator.mediaDevices.getUserMedia({
+                video: spec.deviceId === 'default'
+                  ? { width: 1280, height: 720 }
+                  : { deviceId: { exact: spec.deviceId }, width: 1280, height: 720 },
+                audio: false,
+              })
+            : await navigator.mediaDevices.getUserMedia({
+                video: false,
+                audio: spec.deviceId && spec.deviceId !== 'default'
+                  ? { deviceId: { exact: spec.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+                  : { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+              })
+
+          _streams.set(src.id, stream)
+          watchDevice(src.id, stream)
+          // The id is unchanged, so every scene, overlay and PiP that named
+          // this source is live again without the operator touching anything.
+          set(st => ({
+            sources: st.sources.map(x => x.id === src.id
+              ? { ...x, active: true, missing: false, error: undefined }
+              : x),
+          }))
+        } catch {
+          // Listed but not yet usable — another application may still hold
+          // it. Left marked; the next devicechange will try again.
+        }
       }
     },
 

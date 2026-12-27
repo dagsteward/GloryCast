@@ -75,6 +75,20 @@ export async function startSourcePersistence(): Promise<void> {
     }
   }
 
+  // The OS tells us when a device appears or disappears. A camera plugged
+  // back in should return on its own: the operator has enough to do
+  // mid-service without re-adding a source and rebuilding the scenes that
+  // referenced it.
+  //
+  // Debounced because a single USB camera typically fires several
+  // devicechange events as its video and audio nodes enumerate, and each
+  // one would otherwise start its own round of getUserMedia.
+  let settle: ReturnType<typeof setTimeout> | null = null
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+    if (settle) clearTimeout(settle)
+    settle = setTimeout(() => { void useMediaEngine.getState().reacquireMissing() }, 600)
+  })
+
   let last = useMediaEngine.getState().sources
   useMediaEngine.subscribe(state => {
     if (state.sources === last) return
