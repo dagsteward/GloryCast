@@ -14,6 +14,7 @@ import { UNLIMITED, type Limits } from '@glorycast/licensing'
 // ─────────────────────────────────────────────────────────────────────────────
 
 let current: Limits = UNLIMITED
+let mark: string | null = null
 const listeners = new Set<(l: Limits) => void>()
 
 export function getLimits(): Limits {
@@ -29,6 +30,25 @@ export function setLimits(next: Limits): void {
 export function onLimitsChange(fn: (l: Limits) => void): () => void {
   listeners.add(fn)
   return () => { listeners.delete(fn) }
+}
+
+/**
+ * The mark burned into every output, or null.
+ *
+ * Kept beside the limits because it answers the same question - what may
+ * this copy do - and because the compositor needs it synchronously, from
+ * outside React, exactly as it needs the ceilings.
+ */
+export function getWatermark(): string | null {
+  return mark
+}
+
+export function setWatermark(text: string | null): void {
+  if (text === mark) return
+  mark = text
+  // The ceilings have not moved, but everything that listens re-applies
+  // its whole entitlement, so one notification covers both.
+  for (const fn of listeners) fn(current)
 }
 
 /** True when the free edition would stop this. Used to word the refusal. */

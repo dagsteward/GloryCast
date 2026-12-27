@@ -438,6 +438,19 @@ export class Compositor {
    * speed and the scene swap would fire before the slower feed had drawn its
    * last frame.
    */
+  /** Text burned into every output, or null. Set by the licence. */
+  private watermark: string | null = null
+
+  /**
+   * Burn a mark into every feed, or stop.
+   *
+   * Takes the text rather than a boolean so the wording lives with the
+   * licence that decides it, and so this stays a drawing concern.
+   */
+  setWatermark(text: string | null): void {
+    this.watermark = text && text.trim() ? text.trim() : null
+  }
+
   private renderProgram(now: number): void {
     this.gl.bindVertexArray(this.vao)
 
@@ -507,6 +520,44 @@ export class Compositor {
       out.originX, this.canvas.height - out.height, out.width, out.height,
       0, 0, out.width, out.height,
     )
+
+    // Last thing drawn, on the 2D context every feed is copied onto, so it
+    // is on programme, on the vertical feed, on the recording and on the
+    // stream alike - there is no output that bypasses this point.
+    if (this.watermark) this.drawWatermark(out)
+  }
+
+  /**
+   * The free edition's mark.
+   *
+   * Deliberately small and in a corner: it has to be unmistakably there on
+   * anything published, without making the free edition useless for the
+   * small show it is meant to serve. Someone streaming to an audience will
+   * want it gone, and that is the whole of its job.
+   */
+  private drawWatermark(out: OutputInternal): void {
+    const ctx = out.ctx
+    const text = this.watermark
+    if (!text) return
+
+    // Sized from the frame, so it looks the same on 720p and on a 9:16 feed
+    // rather than vanishing on one and dominating the other.
+    const unit = Math.min(out.width, out.height)
+    const size = Math.max(11, Math.round(unit * 0.028))
+    const pad  = Math.round(unit * 0.025)
+
+    ctx.save()
+    ctx.font = `600 ${size}px ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif`
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'alphabetic'
+    // A shadow rather than a plate: the mark stays legible over white and
+    // over black without putting a box on the picture.
+    ctx.shadowColor = 'rgba(0,0,0,0.75)'
+    ctx.shadowBlur = Math.round(size * 0.5)
+    ctx.shadowOffsetY = 1
+    ctx.fillStyle = 'rgba(255,255,255,0.72)'
+    ctx.fillText(text, out.width - pad, out.height - pad)
+    ctx.restore()
   }
 
   /** Render one scene's layer stack into `target`. */
