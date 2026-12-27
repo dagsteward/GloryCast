@@ -27,7 +27,16 @@ npm run dist           # Package distributable (electron-builder)
 npx vite build         # One-shot renderer build — fastest way to catch import/syntax errors
 ```
 
-The renderer has **no tsconfig** — Vite uses esbuild (no type-checking). The main process uses `tsconfig.main.json`. Running `npx vite build` inside `apps/desktop` is the fastest way to verify renderer correctness.
+The renderer **is** type-checked, by `tsconfig.renderer.json` — which never
+emits, since Vite builds the bundle with esbuild and esbuild strips types
+without reading them. That config also covers `media-engine` and `ai-core`
+through its path mappings. The main process uses `tsconfig.main.json`.
+`npm run type-check` runs both, and CI enforces them on every pull request.
+
+A clean type-check does **not** prove a page mounts. `array[0]` is typed as
+present, not `| undefined` (`noUncheckedIndexedAccess` is off), and a
+`useEffect` dep array naming a later `const` throws at render time. After
+editing a renderer page, open it in Electron and visit the route.
 
 ### Backend (`apps/backend`)
 ```bash
