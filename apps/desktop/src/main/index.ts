@@ -10,6 +10,7 @@ import { registerRecordings } from './recordings'
 import { registerAssets } from './assets'
 import { registerNdi } from './ndi'
 import { registerNdiReceive, stopAllNdiReceivers } from './ndiReceive'
+import { registerNdiSend, stopAllNdiSenders } from './ndiSend'
 import { registerBrowserSources, destroyAllBrowserSources } from './browserSource'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
@@ -306,6 +307,7 @@ async function bootstrap() {
   registerLicensing()
   registerCalls()
   registerNdiReceive(() => mainWindow)
+  registerNdiSend(() => mainWindow)
   registerUpdater(() => mainWindow)
   // Which server this copy talks to. Changing it needs a restart, so the
   // renderer is told that rather than left to wonder why nothing moved.
@@ -468,7 +470,7 @@ function buildAppMenu(): Menu {
   return Menu.buildFromTemplate(template)
 }
 
-app.on('before-quit', () => { stopAllNdiReceivers(); destroyAllBrowserSources() })
+app.on('before-quit', () => { stopAllNdiReceivers(); stopAllNdiSenders(); destroyAllBrowserSources() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

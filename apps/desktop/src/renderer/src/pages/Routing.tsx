@@ -3,6 +3,7 @@ import { useMediaEngine } from '../hooks/useMediaEngine'
 import { useAppStore } from '../stores/appStore'
 import { useOverlayStore } from '../stores/overlayStore'
 import { cn } from '../lib/utils'
+import { NdiOutputPanel } from '../components/routing/NdiOutputPanel'
 
 /**
  * Routing — every source against every bus it can reach.
@@ -164,6 +165,8 @@ export function RoutingPage() {
             </table>
           </div>
         )}
+
+        <NdiOutputPanel />
 
         {/* Stream destinations are outputs of the programme, not places a
             source can be routed independently — one compositor, one picture.
