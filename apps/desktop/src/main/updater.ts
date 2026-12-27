@@ -123,6 +123,30 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('update:state', () => _state)
   ipcMain.handle('update:version', () => app.getVersion())
 
+  // Check without being asked.
+  //
+  // Until 1.0.2 the only way to discover an update was to open Settings and
+  // press the button, so an operator had no way of learning that the release
+  // which fixed streaming even existed. A broadcast tool that cannot tell you
+  // it is broken is worse than one with no updater at all.
+  //
+  // Still never downloads on its own: autoDownload is off, so this only moves
+  // the state to "available" and the operator decides. It also refuses while
+  // anything is encoding, so a check can never disturb a service in progress.
+  const FIRST_CHECK_MS = 25_000          // let the window settle before any network work
+  const EVERY_MS = 6 * 60 * 60 * 1000    // and periodically, for a machine left running
+
+  const checkQuietly = async () => {
+    if (!packaged() || anythingEncoding()) return
+    // Nothing is shown for a routine check that finds nothing: the operator
+    // did not ask, so silence is the correct outcome.
+    try { await autoUpdater.checkForUpdates() } catch { /* offline is normal */ }
+  }
+
+  const first = setTimeout(checkQuietly, FIRST_CHECK_MS)
+  const repeat = setInterval(checkQuietly, EVERY_MS)
+  app.once('before-quit', () => { clearTimeout(first); clearInterval(repeat) })
+
   ipcMain.handle('update:check', async () => {
     if (!packaged()) {
       setState({ status: 'busy', detail: 'Updates only work in an installed copy, not a development build.' })

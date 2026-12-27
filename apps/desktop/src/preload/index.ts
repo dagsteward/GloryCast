@@ -111,6 +111,8 @@ contextBridge.exposeInMainWorld('glorycast', {
     // encode at its own bitrate, not a second destination on the wide one.
     state: (feed?: string) => ipcRenderer.invoke('encoder:state', feed),
     start: (feed: string, config: unknown) => ipcRenderer.invoke('encoder:start', feed, config),
+    /** The last lines FFmpeg printed, so a stuck stream can explain itself. */
+    diagnostics: (feed?: string) => ipcRenderer.invoke('encoder:diagnostics', feed),
     /** Omit the feed to stop every one of them. */
     stop: (feed?: string) => ipcRenderer.invoke('encoder:stop', feed),
     /**
