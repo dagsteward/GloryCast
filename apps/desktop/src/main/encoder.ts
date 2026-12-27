@@ -252,6 +252,16 @@ class Encoder extends EventEmitter {
   }
 
   /** Feed one MediaRecorder chunk to the encoder. */
+  /**
+   * The last lines FFmpeg printed, for showing an operator why a stream is
+   * sitting on "Connecting…". FFmpeg explains itself perfectly well; until
+   * 1.0.3 nothing ever showed what it said unless it exited non-zero, so a
+   * stream that connected and then delivered nothing looked like a mystery.
+   */
+  diagnostics(): string[] {
+    return [...this.stderrTail]
+  }
+
   write(chunk: Buffer): void {
     const stdin = this.process?.stdin
     if (!stdin || stdin.destroyed) return
@@ -366,6 +376,11 @@ export function registerEncoder(getWindow: () => BrowserWindow | null): void {
 
   // Detection is a property of the machine, not of a feed.
   ipcMain.handle('encoder:available', () => get(PRIMARY_FEED).detect())
+
+  ipcMain.handle('encoder:diagnostics', (_e, feed?: string) => {
+    const f = feed ?? PRIMARY_FEED
+    return { feed: f, lines: encoders.get(f)?.diagnostics() ?? [] }
+  })
 
   ipcMain.handle('encoder:state', (_e, feed?: string) =>
     feed

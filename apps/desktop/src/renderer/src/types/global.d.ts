@@ -145,6 +145,8 @@ export interface GloryCastAPI {
     available: () => Promise<boolean>
     state: (feed?: string) => Promise<string | Record<string, string>>
     start: (feed: string, config: unknown) => Promise<{ ok: true } | { ok: false; error: string }>
+    /** The last lines FFmpeg printed, so a stuck stream can explain itself. */
+    diagnostics: (feed?: string) => Promise<{ feed: string; lines: string[] }>
     /** Omit the feed to stop every one of them. */
     stop: (feed?: string) => Promise<{ ok: true }>
     chunk: (feed: string, data: ArrayBuffer) => void

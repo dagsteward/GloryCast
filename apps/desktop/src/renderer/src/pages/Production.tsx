@@ -191,6 +191,42 @@ export function ProductionPage() {
 
 export interface Graphic { ref: string; text: string; translation?: string }
 
+
+/**
+ * Shows FFmpeg's own last words once a start has taken suspiciously long.
+ *
+ * Silent for the first few seconds, because a normal connection takes a
+ * moment and an operator does not need log output for that.
+ */
+function StuckDiagnostics({ active }: { active: boolean }) {
+  const [lines, setLines] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!active) { setLines([]); return }
+    let cancelled = false
+    const tick = async () => {
+      const got = await window.glorycast?.encoder?.diagnostics?.().catch(() => null)
+      if (!cancelled && got?.lines?.length) setLines(got.lines.slice(-6))
+    }
+    const first = setTimeout(tick, 8000)
+    const repeat = setInterval(tick, 5000)
+    return () => { cancelled = true; clearTimeout(first); clearInterval(repeat) }
+  }, [active])
+
+  if (!active || lines.length === 0) return null
+
+  return (
+    <div className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-2">
+      <p className="text-[10px] font-semibold text-amber-300/90 mb-1">
+        Still connecting — this is what the encoder reports
+      </p>
+      <pre className="text-[9.5px] leading-snug text-white/60 whitespace-pre-wrap break-words max-h-24 overflow-y-auto font-mono">
+        {lines.join('\n')}
+      </pre>
+    </div>
+  )
+}
+
 function Panel({ title, right, children, className }: {
   title?: string; right?: React.ReactNode; children: React.ReactNode; className?: string
 }) {
@@ -1686,6 +1722,13 @@ function StreamingPanel({ streaming: _streaming, setStreaming }: { streaming: bo
             : live ? <><Circle size={9} className="fill-white" /> Stop Stream</>
             : <><Radio size={13} /> Go Live{enabled > 0 ? ` · ${enabled}` : ''}</>}
         </button>
+
+        {/* A stream that connects and then delivers nothing used to look
+            identical to one that is simply slow to start: "Connecting…" and
+            no more, for the whole service. FFmpeg always explains itself, so
+            after a few seconds show what it actually said. */}
+        <StuckDiagnostics active={stream.state === 'starting'} />
+
 
         {/* Recording is not a mode of streaming. Most recordings are made
             with nothing going out at all, and the decision to keep a copy is

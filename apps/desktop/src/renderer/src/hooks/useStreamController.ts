@@ -129,14 +129,27 @@ export function useStreamController(): StreamController {
     const api = window.glorycast
     if (!api) return
 
-    const onStats = (payload: unknown) => setStats(payload as StreamStats)
+    // The main process wraps every encoder event as { feed, ... }, because one
+    // production can run a wide feed and a vertical one at once. These handlers
+    // used to cast that wrapper straight to its payload, so `state` was an
+    // object, `state === 'live'` was never true, and the button sat on
+    // "Connecting…" for a whole service however well the stream was going.
+    const onStats = (payload: unknown) => {
+      const p = payload as { feed?: string; stats?: StreamStats }
+      if (p?.feed && p.feed !== PRIMARY_OUTPUT) return   // the wide feed drives the UI
+      if (p?.stats) setStats(p.stats)
+    }
     const onState = (payload: unknown) => {
-      const next = payload as StreamState
+      const p = payload as { feed?: string; state?: StreamState }
+      if (p?.feed && p.feed !== PRIMARY_OUTPUT) return
+      const next = p?.state
+      if (!next) return
       setState(next)
       setStreaming(next === 'live')
     }
     const onError = (payload: unknown) => {
-      setError(String(payload))
+      const p = payload as { feed?: string; error?: string }
+      setError(p?.error ? String(p.error) : String(payload))
       setState('error')
       setStreaming(false)
       stopRecorder()

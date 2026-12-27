@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Crown, Check } from 'lucide-react'
 import { useSystemStats, formatMemory } from '../../hooks/useSystemStats'
 import { useAppStore } from '../../stores/appStore'
@@ -16,6 +17,16 @@ export function StatusBar() {
   const fps          = useEngineStore(s => s.fps)
   const outputFormat = useEngineStore(s => s.outputFormat)
 
+  // Was hardcoded to "v1.0.0", so it went on claiming that through 1.0.1 and
+  // 1.0.2 and made it impossible to tell from a screenshot which build an
+  // operator was running — which cost a real diagnosis. Ask the main process.
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    void window.glorycast?.updates?.current()
+      .then(v => setVersion(typeof v === 'string' ? v : null))
+      .catch(() => setVersion(null))
+  }, [])
+
   const online = connectionStatus === 'connected'
   const dash = (v: string) => (available ? v : '—')
 
@@ -26,7 +37,7 @@ export function StatusBar() {
       <div className="flex items-center gap-3">
         <span className="flex items-center gap-1.5 text-white/55 font-medium">
           <Crown size={11} className="text-purple-400" />
-          GloryCast v1.0.0
+          GloryCast{version ? ` v${version}` : ''}
         </span>
 
         <span className={cn(
