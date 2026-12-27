@@ -1,6 +1,6 @@
 {
   "name": "@glorycast/desktop",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "GloryCast Desktop Application",
   "author": "GloryCast",
   "type": "module",
