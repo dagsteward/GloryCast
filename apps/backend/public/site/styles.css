@@ -1110,3 +1110,34 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
   .hero-photo img { transition: none; }
   .hero-photo img.is-on { animation: none; }
 }
+
+/* ── Legal pages ───────────────────────────────────────────────────────
+   Privacy, terms and licences. A measure narrow enough to read: these are
+   the pages people skim when they are deciding whether to trust you, and
+   full-width body text is how you guarantee nobody finishes them. */
+.legal { max-width: 760px; }
+.legal h1 { font-size: clamp(32px, 4.6vw, 46px); line-height: 1.08; letter-spacing: -.03em; margin: 0 0 6px; }
+.legal h2 {
+  margin: 38px 0 10px; font-size: 20px; letter-spacing: -.02em;
+  padding-top: 20px; border-top: 1px solid var(--line);
+}
+.legal h3 { margin: 22px 0 6px; font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; }
+.legal p, .legal li { font-size: 15.5px; line-height: 1.68; color: var(--ink-2); }
+.legal ul { margin: 12px 0; padding-left: 20px; }
+.legal li { margin-bottom: 9px; }
+.legal li b, .legal p b { color: var(--ink); font-weight: 650; }
+.legal a { color: var(--purple); text-decoration: underline; text-underline-offset: 2px; }
+
+.lic-table { width: 100%; border-collapse: collapse; margin: 14px 0 6px; }
+.lic-table td {
+  padding: 10px 0; font-size: 15px; color: var(--ink-2);
+  border-bottom: 1px solid var(--line-soft); vertical-align: top;
+}
+.lic-table td:last-child {
+  text-align: right; white-space: nowrap; color: var(--ink-3); font-size: 13.5px;
+}
+@media (max-width: 560px) {
+  /* Two columns of this at 375px gives four-word-wide cells. */
+  .lic-table td { display: block; border-bottom: 0; padding: 6px 0 0; }
+  .lic-table td:last-child { text-align: left; padding: 0 0 10px; border-bottom: 1px solid var(--line-soft); }
+}
