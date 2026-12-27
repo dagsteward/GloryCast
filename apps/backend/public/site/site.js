@@ -109,3 +109,71 @@
     if (window.innerWidth > 860) setOpen(false)
   })
 })();
+
+/* ── The hero rotator ──────────────────────────────────────────────────
+   Cycles the hero photograph through the kinds of show the software is
+   for. The dots are built here rather than in the markup so that a
+   visitor without JavaScript never sees a control that does nothing. */
+(function () {
+  var photo = document.getElementById('hero-photo')
+  var bar   = document.getElementById('hero-rotator')
+  var label = document.getElementById('rot-label')
+  var dots  = document.getElementById('rot-dots')
+  if (!photo || !bar || !label || !dots) return
+
+  var slides = [].slice.call(photo.querySelectorAll('img'))
+  if (slides.length < 2) return
+
+  var i = 0
+  var timer = null
+  var HOLD = 5600
+
+  slides.forEach(function (sl, n) {
+    var b = document.createElement('button')
+    b.type = 'button'
+    b.setAttribute('role', 'tab')
+    b.setAttribute('aria-selected', n === 0 ? 'true' : 'false')
+    // The dot is a 22px bar with no text, so it needs a name of its own.
+    b.setAttribute('aria-label', sl.getAttribute('data-label') || ('Slide ' + (n + 1)))
+    b.addEventListener('click', function () { show(n); restart() })
+    dots.appendChild(b)
+  })
+  var buttons = [].slice.call(dots.children)
+
+  function show(n) {
+    if (n === i) return
+    slides[i].classList.remove('is-on')
+    buttons[i].setAttribute('aria-selected', 'false')
+    i = n
+    slides[i].classList.add('is-on')
+    buttons[i].setAttribute('aria-selected', 'true')
+    label.textContent = slides[i].getAttribute('data-label') || ''
+  }
+
+  function next() { show((i + 1) % slides.length) }
+
+  function start() {
+    if (timer) return
+    // Someone who has asked for less motion gets the dots and no cycling.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    timer = setInterval(next, HOLD)
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null } }
+  function restart() { stop(); start() }
+
+  // A hero that keeps cross-fading in a tab nobody is looking at is pure
+  // battery for nothing, and on a phone that is somebody's morning.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stop(); else start()
+  })
+
+  // Likewise once the hero has been scrolled past.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) start(); else stop() })
+    }, { threshold: 0.12 }).observe(photo)
+  }
+
+  bar.removeAttribute('hidden')
+  start()
+})();
