@@ -64,6 +64,18 @@ const GRAPHICS_SOURCE_ID = '__graphics'
 const GRAPHICS_VERT_ID = '__graphics_v'
 
 /** The animated graphics layer, for pages that drive it directly. */
+/** The rate the compositor is built at, below. */
+const COMPOSITOR_FPS = 60
+
+/** Keep the status bar's resolution honest, now and on every change. */
+function publishOutputFormat(): void {
+  const f = useFormatStore.getState().format
+  useEngineStore.getState().setOutputFormat(`${f.height}p${COMPOSITOR_FPS}`)
+}
+useFormatStore.subscribe(() => {
+  if (useEngineStore.getState().outputFormat) publishOutputFormat()
+})
+
 export function getGraphicsRenderer(): GraphicsRenderer | null {
   getCompositor()
   return _graphics
@@ -128,7 +140,7 @@ export function getCompositor(): Compositor | null {
     // The producer's chosen output shape, not a fixed 16:9 — a vertical
     // programme has to be rendered vertical, not cropped from a wide one.
     const { width, height } = useFormatStore.getState().format
-    _compositor = new Compositor(undefined, { width, height, fps: 60 })
+    _compositor = new Compositor(undefined, { width, height, fps: COMPOSITOR_FPS })
 
     // A handle for driving the compositor from devtools while building and
     // diagnosing the feeds. Development only: never exposed in a shipped app.
@@ -153,7 +165,11 @@ export function getCompositor(): Compositor | null {
     })
 
     _compositor.start()
-    useEngineStore.getState().setOutputFormat('1080p60')
+    // Report the format actually in use. This read '1080p60' literally,
+    // so the status bar said 1080p whatever the operator had chosen - and
+    // on the free edition, which caps output at 720p, it would have been
+    // telling them they were streaming something they were not.
+    publishOutputFormat()
   } catch (err) {
     // No WebGL2 — the app must still run, just without composited output.
     console.error('[Compositor] unavailable:', err)

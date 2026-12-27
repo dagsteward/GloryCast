@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Smartphone, RotateCcw, ZoomIn, Scissors, Loader2 } from 'lucide-react'
+import { Smartphone, RotateCcw, ZoomIn, Scissors, Loader2, Lock } from 'lucide-react'
 import { getCompositor, ensureVerticalGraphics, disposeVerticalGraphics, getVerticalGraphics} from '../../hooks/useCompositor'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { useVerticalStore, VERTICAL_FEED, VERTICAL_SHAPES } from '../../stores/verticalStore'
 import { segmentedId } from '../../lib/backgroundRemover'
 import { cn } from '../../lib/utils'
+import { refuseVertical } from '../../lib/limits'
 import { monitorFrame } from '../../lib/monitorFrame'
 
 /**
@@ -295,14 +296,21 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
 /** Turning the feed on, for when the panel is not shown. */
 export function VerticalToggle() {
   const setEnabled = useVerticalStore(s => s.setEnabled)
+  // Shown locked rather than hidden. Someone deciding whether to buy should
+  // be able to see that the vertical feed is there.
+  const locked = refuseVertical()
   return (
     <button
-      onClick={() => setEnabled(true)}
-      title="Compose a second 9:16 feed for TikTok, Reels and Shorts"
-      className="flex items-center gap-1.5 text-[10px] font-bold text-white/45 hover:text-white/80 transition-colors"
+      onClick={() => { if (locked) { window.location.hash = '#/settings'; return } setEnabled(true) }}
+      title={locked ?? 'Compose a second 9:16 feed for TikTok, Reels and Shorts'}
+      className={cn(
+        'flex items-center gap-1.5 text-[10px] font-bold transition-colors',
+        locked ? 'text-white/25 hover:text-white/45' : 'text-white/45 hover:text-white/80',
+      )}
     >
       <Smartphone size={11} />
       ADD VERTICAL FEED
+      {locked && <Lock size={9} className="text-amber-300/70" />}
     </button>
   )
 }

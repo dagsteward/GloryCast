@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { getLimits, onLimitsChange } from '../lib/limits'
 import { useAppStore } from './appStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -111,6 +112,19 @@ export const useFormatStore = create<FormatState>((set, get) => ({
       return
     }
 
+    // The free edition's ceiling. Refused with the reason rather than
+    // silently serving a smaller frame: an operator who picked 1080p and
+    // got 720p without being told would rightly call that a bug.
+    const limits = getLimits()
+    if (format.height > limits.maxOutputHeight) {
+      set({ refusal: `${format.label} needs a licence — the free edition goes up to ${limits.maxOutputHeight}p. Activate a licence in Settings to use it.` })
+      return
+    }
+    if (format.height > format.width && !limits.vertical) {
+      set({ refusal: `Vertical output is part of the full edition. Activate a licence in Settings to use ${format.label}.` })
+      return
+    }
+
     try { localStorage.setItem(KEY, format.id) } catch { /* not worth failing over */ }
     set({ format, refusal: null })
   },
@@ -151,5 +165,36 @@ export const useFormatStore = create<FormatState>((set, get) => ({
     set({ custom, format })
   },
 }))
+
+/**
+ * Bring the chosen format inside the current ceiling.
+ *
+ * Called at startup and whenever the entitlement changes, because a licence
+ * can lapse while the app is open and a saved 4K choice outlives the trial
+ * that allowed it. Picking the tallest allowed 16:9 rather than refusing
+ * keeps the operator streaming; the banner already says why it changed.
+ */
+function clampToLimits(): void {
+  const { format, setFormat } = useFormatStore.getState()
+  const limits = getLimits()
+  const tooTall = format.height > limits.maxOutputHeight
+  const notAllowedVertical = format.height > format.width && !limits.vertical
+  if (!tooTall && !notAllowedVertical) return
+
+  const allowed = OUTPUT_FORMATS
+    .filter(f => f.height <= limits.maxOutputHeight)
+    .filter(f => limits.vertical || f.height <= f.width)
+    .sort((a, b) => b.height - a.height)[0]
+  if (!allowed || allowed.id === format.id) return
+
+  // Straight to state: setFormat would refuse while streaming, and this is
+  // the one case where the change is the safe outcome rather than the risk.
+  try { localStorage.setItem(KEY, allowed.id) } catch { /* not worth failing over */ }
+  useFormatStore.setState({ format: allowed })
+  void setFormat
+}
+
+clampToLimits()
+onLimitsChange(clampToLimits)
 
 export { DEFAULT_ID }

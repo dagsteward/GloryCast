@@ -33,8 +33,10 @@ export function LicenceBanner() {
   }
 
   const severity =
-    state === 'trial-expired' || state === 'expired' || state === 'invalid'
+    state === 'expired' || state === 'invalid'
       ? 'blocking'
+      : state === 'free'
+        ? 'info'
       : state === 'grace' || (state === 'trial' && daysRemaining <= 7) || state === 'licensed'
         ? 'warning'
         : 'info'

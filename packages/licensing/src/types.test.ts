@@ -3,6 +3,8 @@ import {
   evaluateEntitlement, normaliseKey, formatKey,
   TRIAL_DAYS, RENEWAL_GRACE_DAYS,
   type SignedLicense, type TrialRecord,
+  FREE_LIMITS,
+  UNLIMITED,
 } from './types'
 
 const DEVICE = 'machine-aaaa-bbbb'
@@ -79,12 +81,41 @@ describe('evaluateEntitlement', () => {
     expect(e.daysRemaining).toBeGreaterThan(0)
   })
 
-  it('ends a trial that has', () => {
+  it('drops an elapsed trial into the free edition rather than locking it', () => {
     const e = evaluateEntitlement({
       license: null, signatureValid: false, deviceId: DEVICE, trial: trial(TRIAL_DAYS + 1),
     })
-    expect(e.active).toBe(false)
+    expect(e.state).toBe('free')
+    // Active, because the free edition is a product and not a lockout.
+    expect(e.active).toBe(true)
     expect(e.daysRemaining).toBe(0)
+    // It may still broadcast. What it may NOT do is in the limits.
+    expect(e.blockNewBroadcast).toBe(false)
+    expect(e.watermark).toBe(true)
+    expect(e.limits).toEqual(FREE_LIMITS)
+  })
+
+  it('gives the trial and a paid licence everything', () => {
+    const inTrial = evaluateEntitlement({
+      license: null, signatureValid: false, deviceId: DEVICE, trial: trial(3),
+    })
+    expect(inTrial.limits).toEqual(UNLIMITED)
+
+    const paid = evaluateEntitlement({
+      license: licence(), signatureValid: true, deviceId: DEVICE, trial: null,
+    })
+    expect(paid.state).toBe('licensed')
+    expect(paid.limits).toEqual(UNLIMITED)
+  })
+
+  it('keeps the free ceilings meaningful', () => {
+    // If these ever match UNLIMITED the free edition has quietly become the
+    // paid one, and nobody would notice from the UI.
+    expect(FREE_LIMITS.maxSources).toBeLessThan(UNLIMITED.maxSources)
+    expect(FREE_LIMITS.maxOutputHeight).toBeLessThan(UNLIMITED.maxOutputHeight)
+    expect(FREE_LIMITS.vertical).toBe(false)
+    expect(FREE_LIMITS.ndi).toBe(false)
+    expect(FREE_LIMITS.guests).toBe(false)
   })
 
   it('always says something a person can act on', () => {
