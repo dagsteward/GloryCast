@@ -1723,6 +1723,12 @@ function StreamingPanel({ streaming: _streaming, setStreaming }: { streaming: bo
           })}
         </div>
 
+        {/* Not a failure: the encode is fine, it is just lower than the
+            picture deserves because a platform on this feed caps it. Said
+            plainly, or an operator sees a soft stream and blames the app. */}
+        {stream.notice && !stream.error && (
+          <p className="text-[10px] leading-snug text-sky-300/85 line-clamp-2">{stream.notice}</p>
+        )}
         {stream.error && (
           <p className="text-[10px] leading-snug text-red-400/90 line-clamp-2">{stream.error}</p>
         )}

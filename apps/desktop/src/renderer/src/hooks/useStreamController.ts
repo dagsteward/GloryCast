@@ -6,6 +6,7 @@ import { getCompositor } from './useCompositor'
 import { getAudioMixer } from './useAudioMixer'
 import { getStreamTransport, type StreamTransport } from '../lib/streamTransport'
 import { useAppStore } from '../stores/appStore'
+import { capBitrate } from '../lib/platformLimits'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // useStreamController — going live.
@@ -39,6 +40,8 @@ export interface StreamController {
   state: StreamState
   stats: StreamStats | null
   error: string | null
+  /** Not a failure — something the operator should know about the encode. */
+  notice: string | null
   /** False when streaming cannot start — the UI must disable Go Live. */
   encoderAvailable: boolean | null
   /**
@@ -104,6 +107,7 @@ export function useStreamController(): StreamController {
   const [state, setState] = useState<StreamState>('idle')
   const [stats, setStats] = useState<StreamStats | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [encoderAvailable, setEncoderAvailable] = useState<boolean | null>(null)
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null)
 
@@ -263,7 +267,17 @@ export function useStreamController(): StreamController {
         if (audioTrack) capture.addTrack(audioTrack)
         _captures.set(feed, capture)
 
-        const bitrate = bitrateFor(out.width, out.height, compositor.config.fps)
+        // What the picture deserves, then what the platforms will take.
+        // One feed is encoded once and fanned out, so the ceiling is the
+        // lowest among the destinations actually on it — exceeding it makes
+        // the strictest platform throttle or refuse while the others look
+        // fine, which is close to impossible to diagnose from the outside.
+        const wanted = bitrateFor(out.width, out.height, compositor.config.fps)
+        const cap = capBitrate(wanted, dests.map(d => d.id))
+        const bitrate = cap.kbps
+        if (cap.limitedBy) {
+          setNotice(`Encoding at ${cap.kbps} kbps — ${cap.limitedBy} does not accept more. Stream it on its own feed for higher quality.`)
+        }
 
         // Every live feed records a rolling buffer, so the clip button can
         // reach into the past. Cheap: a stream-copy branch on the tee, no
@@ -355,7 +369,7 @@ export function useStreamController(): StreamController {
     setStreaming(false)
   }, [setStreaming])
 
-  return { state, stats, error, encoderAvailable, unavailableReason, start, stop }
+  return { state, stats, error, notice, encoderAvailable, unavailableReason, start, stop }
 }
 
 function stopRecorder(): void {
