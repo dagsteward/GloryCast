@@ -1032,3 +1032,37 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
 @media (prefers-reduced-motion: reduce) {
   .sc img, .sc:hover img { transition: none; transform: none; }
 }
+
+/* ── Grouped features ──────────────────────────────────────────────────
+   Twenty-two capabilities in one flat grid is a wall. Grouped under five
+   headings, a visitor can find the part they came to check. */
+.fgroup { margin-top: 44px; }
+.fgroup:first-of-type { margin-top: 34px; }
+.fgroup-head { margin-bottom: 16px; }
+.fgroup-head h3 {
+  margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em;
+  color: var(--ink);
+  display: flex; align-items: center; gap: 11px;
+}
+/* A rule running off the heading, so each group reads as a band rather
+   than as another card. */
+.fgroup-head h3::after {
+  content: ""; flex: 1 1 auto; height: 1px; background: var(--line);
+}
+.fgroup-head p {
+  margin: 5px 0 0; font-size: 13.5px; color: var(--ink-3);
+}
+
+/* The grid draws its hairlines as a 1px gap over a line-coloured
+   background. That works only when the last row is full: a group of five
+   in three columns left the spare cell showing as a block of divider
+   colour, which read as a rendering fault.
+
+   So inside a group the container is paper and each card carries its own
+   right and bottom hairline. Any leftover space is then just paper, at
+   three columns, two or one, with no filler elements to keep in step with
+   the breakpoints. */
+.fgroup .grid { background: var(--paper); gap: 0; }
+.fgroup .grid .g {
+  box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line);
+}
