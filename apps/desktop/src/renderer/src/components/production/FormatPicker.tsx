@@ -25,6 +25,8 @@ export function FormatPicker({ compact = false }: { compact?: boolean }) {
   const setFormat = useFormatStore(s => s.setFormat)
   const addCustom = useFormatStore(s => s.addCustom)
   const removeCustom = useFormatStore(s => s.removeCustom)
+  const refusal      = useFormatStore(s => s.refusal)
+  const dismiss      = useFormatStore(s => s.dismissRefusal)
 
   // 16:9 is what a programme is unless someone deliberately changed it, so
   // anything else is worth saying out loud.
@@ -97,6 +99,21 @@ export function FormatPicker({ compact = false }: { compact?: boolean }) {
               <X size={12} />
             </button>
           </div>
+
+          {/* A declined change says so here. Silently ignoring the click
+              would look like the app had frozen, and the operator would
+              keep pressing it during a live show. */}
+          {refusal && (
+            <div className="mb-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-2">
+              <p className="text-[11px] leading-snug text-amber-200/90">{refusal}</p>
+              <button
+                onClick={dismiss}
+                className="mt-1.5 text-[10px] uppercase tracking-wider text-amber-200/60 hover:text-amber-200"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div className="max-h-[260px] overflow-y-auto space-y-0.5">
             {[...OUTPUT_FORMATS, ...custom].map(f => {

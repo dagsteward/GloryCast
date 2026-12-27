@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useAppStore } from './appStore'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Output format — the shape and size of the programme.
@@ -36,6 +37,9 @@ interface FormatState {
   /** Custom sizes the producer has made. Kept alongside the presets. */
   custom: OutputFormat[]
   setFormat: (id: string) => void
+  /** Why the last format change was declined, for the UI to show. */
+  refusal: string | null
+  dismissRefusal: () => void
   /**
    * Define an arbitrary size. Presets cover the common cases; this covers
    * the LED wall, the lobby screen and the platform that wants something
@@ -77,18 +81,41 @@ function load(): OutputFormat {
   }
 }
 
+/** Live-ness, read from the store that owns it. appStore does not import
+ *  this module, so there is no cycle and no need to parse persisted JSON. */
+function isStreamingNow(): boolean {
+  return useAppStore.getState().isStreaming === true
+}
+
 export const useFormatStore = create<FormatState>((set, get) => ({
   format: load(),
   custom: loadCustom(),
+  refusal: null,
 
   all: () => [...OUTPUT_FORMATS, ...get().custom],
 
   setFormat: (id) => {
     const format = get().all().find(f => f.id === id)
     if (!format) return
+
+    // Refused while live, and this is not timidity. Changing the format
+    // resizes the very canvas captureStream() is feeding MediaRecorder, so
+    // the encoder's input changes shape underneath it. VP8 cannot follow
+    // that mid-recording, FFmpeg reads the result as corrupt, and RTMP has
+    // no way to renegotiate resolution — the platform simply drops the
+    // stream. The operator sees "live" while the broadcast is already gone.
+    // There is no safe way to honour this request, so it is declined with
+    // a reason rather than half-performed.
+    if (get().format.id !== format.id && isStreamingNow()) {
+      set({ refusal: `Stop the stream before switching to ${format.label}. Changing output size mid-broadcast drops the feed, and the platform will not take it back without a restart.` })
+      return
+    }
+
     try { localStorage.setItem(KEY, format.id) } catch { /* not worth failing over */ }
-    set({ format })
+    set({ format, refusal: null })
   },
+
+  dismissRefusal: () => set({ refusal: null }),
 
   addCustom: (width, height, label) => {
     // Encoders want even dimensions; an odd one fails or is silently
