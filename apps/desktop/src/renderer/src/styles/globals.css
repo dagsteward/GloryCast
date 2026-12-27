@@ -6,11 +6,11 @@
 
 :root {
   /* Core palette */
-  --gc-black: #070709;
-  --gc-surface-1: #0d0d14;
-  --gc-surface-2: #12121c;
-  --gc-surface-3: #181826;
-  --gc-surface-4: #1e1e30;
+  --gc-black: #0a0a12;
+  --gc-surface-1: #12121d;
+  --gc-surface-2: #181826;
+  --gc-surface-3: #20202f;
+  --gc-surface-4: #28283c;
   --gc-border: rgba(255, 255, 255, 0.06);
   --gc-border-bright: rgba(255, 255, 255, 0.12);
 
@@ -33,7 +33,7 @@
   /* Text */
   --gc-text-primary: rgba(255, 255, 255, 0.95);
   --gc-text-secondary: rgba(255, 255, 255, 0.6);
-  --gc-text-muted: rgba(255, 255, 255, 0.35);
+  --gc-text-muted: rgba(255, 255, 255, 0.5);
 
   /* Effects */
   --gc-glass: rgba(255, 255, 255, 0.03);
@@ -42,8 +42,8 @@
   /* App chrome scale — single source of truth for page backgrounds.
      --gc-app   : the page root canvas (darkest)
      --gc-chrome: bars, headers, side rails, deep panels (one step up) */
-  --gc-app: #07070c;
-  --gc-chrome: #0a0a12;
+  --gc-app: #0b0b14;
+  --gc-chrome: #10101c;
   /* --gc-well: recessed surfaces INSIDE a panel — text wells, textareas,
      readouts. These were written as bg-black/30, which is correct on a dark
      canvas but stays black under Light, producing a dark box whose text has
@@ -567,4 +567,45 @@ select optgroup {
 .theme-light [class*="bg-gradient-to-"][class*="from-pink-6"] *,
 .theme-light [class*="bg-gradient-to-"][class*="from-rose-6"] * {
   color: inherit;
+}
+
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Legibility of the faintest text, and a little colour in the dark.
+
+   The dark theme leaned on white at 30–50% for labels, hints and units. On a
+   near-black panel that is under 3:1 against its background — below the floor
+   for readable text — and in a lit room, or on a projector, it disappears.
+   There are over five hundred of those in the interface, so they are lifted
+   here rather than by editing every one.
+
+   The lift is small and keeps the hierarchy intact: what was quiet is still
+   quiet, it is just legible. Light mode has its own mapping further up and is
+   deliberately excluded.
+   ──────────────────────────────────────────────────────────────────────────── */
+html:not(.theme-light) .text-white\/30 { color: rgba(255,255,255,0.46); }
+html:not(.theme-light) .text-white\/35 { color: rgba(255,255,255,0.52); }
+html:not(.theme-light) .text-white\/40 { color: rgba(255,255,255,0.56); }
+html:not(.theme-light) .text-white\/45 { color: rgba(255,255,255,0.60); }
+html:not(.theme-light) .text-white\/50 { color: rgba(255,255,255,0.64); }
+
+/* Hairline borders had the same problem: panel edges at 6–8% white were
+   invisible against the page, so the interface read as one flat black sheet
+   with no sense of what was a surface and what was a gap. */
+html:not(.theme-light) .border-white\/\[0\.06\] { border-color: rgba(255,255,255,0.10); }
+html:not(.theme-light) .border-white\/\[0\.07\] { border-color: rgba(255,255,255,0.11); }
+html:not(.theme-light) .border-white\/\[0\.08\] { border-color: rgba(255,255,255,0.12); }
+
+/* A wash of the brand violet across the page, so the darkest surface reads as
+   a considered colour rather than switched-off black. Fixed and behind
+   everything, so it costs one paint and never moves with scroll. */
+html:not(.theme-light) body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(124, 58, 237, 0.10), transparent 60%),
+    radial-gradient(1000px 600px at 100% 0%, rgba(249, 115, 22, 0.05), transparent 55%);
 }

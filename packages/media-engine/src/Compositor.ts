@@ -425,9 +425,54 @@ export class Compositor {
    * several layers (program + preview + a PiP) reference them.
    */
   private uploadSources(): void {
+    // Only what something is actually going to draw.
+    //
+    // Every registered source used to be pulled onto the GPU on every frame,
+    // whether or not any feed referenced it. An operator with six sources set
+    // up and one on air was paying for all six, sixty times a second, for the
+    // whole service.
+    //
+    // A source that appears in no scene contributes to no output, so skipping
+    // it cannot change a single pixel. Where there is any doubt the source is
+    // uploaded: a wasted upload costs a little GPU time, while a missing one
+    // would put black on air.
+    const wanted = this.sourcesInUse()
+
     for (const [id, source] of this.sources) {
+      if (!wanted.has(id)) continue
       this.textures.get(id)?.update(source)
     }
+  }
+
+  /**
+   * Every source id that some feed may draw this frame.
+   *
+   * Gathered from both programme and preview, every extra feed's own scene,
+   * and both sides of a transition in flight — a mix reads the outgoing scene
+   * as well as the incoming one, so dropping either would tear the shot it is
+   * mixing away from.
+   */
+  private sourcesInUse(): Set<string> {
+    const ids = new Set<string>()
+
+    const addScene = (scene: Scene | null, out?: OutputInternal): void => {
+      if (!scene) return
+      for (const layer of scene.layers) {
+        ids.add(layer.sourceId)
+        // A feed may swap one source for another on its way out (the vertical
+        // feed does this for graphics). Both ends have to survive: the scene
+        // names the one, the output draws the other.
+        const swapped = out?.substitute.get(layer.sourceId)
+        if (swapped) ids.add(swapped)
+      }
+    }
+
+    addScene(this.programScene)
+    addScene(this.previewScene)
+    addScene(this.transition?.incoming ?? null)
+    for (const out of this.outputs.values()) addScene(out.scene, out)
+
+    return ids
   }
 
   /**
