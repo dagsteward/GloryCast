@@ -166,3 +166,90 @@ or a native addon.
 About **one week** to a credible "NDI output" claim, assuming the spike says
 standard IPC is adequate at 30 fps. If it says otherwise, add an Electron
 upgrade (days) or a native addon (weeks).
+
+---
+
+# Built — 27 Dec 2026
+
+Shipped as `apps/desktop/src/main/ndiSend.ts`, a programme tap on the
+compositor, and a panel on the Routing page. Three things in this document
+turned out to be wrong, and they are left above rather than edited so the
+reasoning stays legible.
+
+## The plan said standard IPC was not adequate. It is.
+
+That conclusion came from measuring 1080p and nothing else. Re-measured with
+a real GL readback at five sizes, 90 frames a run, against a 33.3 ms budget:
+
+| | readback + IPC | 30fps budget | sustained |
+|---|---|---|---|
+| 720p | 7.5 ms | 22% | 65 fps |
+| 900p | 10.5 ms | 32% | 54 fps |
+| 1080p | 15.6 ms | 47% | 43 fps |
+| 1440p | 25.3 ms | 76% | 30 fps |
+| 4K | 58.2 ms | 175% | 15 fps |
+
+1080p also came in at 26.6 ms on a colder run, so it varies by roughly the
+spread between two rows — worth knowing before quoting a single figure at
+anyone.
+
+So **option A ships**, and B, C and D are all unnecessary for now. No
+`utilityProcess`, no Electron upgrade, no native addon. The earlier
+`ipcRenderer.send` figure of 23.22 ms a frame was measured with a freshly
+allocated 1080p array each time; the readback path reuses two buffers and
+costs substantially less.
+
+## 1080p is not the only size worth sending
+
+The scope assumed one resolution. The right answer is a choice, because the
+two audiences want opposite things:
+
+- **Conferencing** (Zoom, Teams, Meet) caps an incoming camera at 1080p and
+  in practice sends 720p. Sending more pixels buys the viewer nothing and
+  costs the operator frames. 720p is the default for this reason.
+- **A dedicated receiver** — a second switcher, a recorder, a hardware
+  decoder — genuinely wants the quality. 1080p and 1440p are comfortable,
+  and 4K is offered with its own frame rate rather than a pretence: it
+  cannot hold 30fps on this hardware, so the UI caps it at 15 and says why.
+
+## No swizzle is needed
+
+The scope said to emit BGRA from the shader. NDI takes RGBA directly, which
+is what `readPixels` already gives, so the whole question disappears — the
+FourCC is simply `RGBA`.
+
+This was got wrong first time: the constant said BGRA while the bytes were
+RGBA, and a loopback read the bars back as
+`white|cyan|yellow|green|magenta|blue|red` against SMPTE's
+`white|yellow|cyan|green|magenta|red|blue` — red and blue transposed in
+exactly the pattern a mislabelled channel order gives.
+
+## koffi's type registry is global
+
+Receive and send both need `NDIlib_video_frame_v2_t`, and koffi throws
+`Duplicate type name` on the second registration — so whichever module
+loaded second broke the other, and which one that was depended on whether
+the operator opened Production or Routing first. The declarations now live
+once in `ndiTypes.ts`.
+
+## Verified end to end
+
+On this machine, GloryCast receiving its own sender:
+
+```
+  sending   : GloryCast Programme  1280x720 @30
+  on network: MSI (GloryCast Programme)
+  received  : 1280x720
+  bars L->R : white | yellow | cyan | green | magenta | red | blue
+  top row   : green    bottom row: black
+```
+
+Colour order correct, orientation correct, discovery working.
+
+**Not verified:** NDI Virtual Input itself, which is the last link in the
+chain to Zoom. It is NewTek's own software and this is an ordinary NDI
+source, so there is no reason to expect trouble — but it has not been run,
+and that should be said plainly rather than assumed.
+
+**Still absent:** audio, a sender for the vertical feed, and macOS, where
+the runtime lookup exists but has never been exercised.

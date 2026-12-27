@@ -105,6 +105,24 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.on('ndi:frame', h)
       return () => ipcRenderer.removeListener('ndi:frame', h)
     },
+
+    /* Sending GloryCast's own output, so Zoom and Teams can take it as a
+       camera through NDI Virtual Input. */
+    send: {
+      /** Whether this machine can send at all, and why not if it cannot. */
+      available: (): Promise<{ ok: boolean; runtime: string | null; error: string | null }> =>
+        ipcRenderer.invoke('ndi:send:available'),
+      start: (args: { id: string; name: string; width: number; height: number; fps: number }):
+        Promise<{ ok: boolean; error: string | null }> => ipcRenderer.invoke('ndi:send:start', args),
+      /** Fire-and-forget: a frame must not wait on a round trip. */
+      frame: (args: { id: string; width: number; height: number; data: Uint8Array }): void =>
+        ipcRenderer.send('ndi:send:frame', args),
+      stop: (id: string): Promise<boolean> => ipcRenderer.invoke('ndi:send:stop', id),
+      status: (): Promise<Array<{
+        id: string; name: string; width: number; height: number
+        fps: number; sent: number; connections: number
+      }>> => ipcRenderer.invoke('ndi:send:status'),
+    },
   },
 
   clips: {

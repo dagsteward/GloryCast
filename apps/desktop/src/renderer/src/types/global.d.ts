@@ -148,6 +148,23 @@ export interface GloryCastAPI {
     receiveAvailable: () => Promise<{
       available: boolean; runtime?: string | null; error?: string | null
     }>
+
+    /**
+     * Sending GloryCast's output as an NDI source, which NDI Virtual Input
+     * then presents to Zoom, Teams and Meet as an ordinary webcam.
+     */
+    send?: {
+      available: () => Promise<{ ok: boolean; runtime: string | null; error: string | null }>
+      start: (args: { id: string; name: string; width: number; height: number; fps: number })
+        => Promise<{ ok: boolean; error: string | null }>
+      /** Fire-and-forget: a frame must not wait on a round trip. */
+      frame: (args: { id: string; width: number; height: number; data: Uint8Array }) => void
+      stop: (id: string) => Promise<boolean>
+      status: () => Promise<Array<{
+        id: string; name: string; width: number; height: number
+        fps: number; sent: number; connections: number
+      }>>
+    }
   }
 
   clips?: {

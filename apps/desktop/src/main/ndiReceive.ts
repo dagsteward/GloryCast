@@ -14,6 +14,7 @@
  */
 import { ipcMain, type BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
+import { defineNdiStructs } from './ndiTypes'
 
 /** Where an NDI runtime is normally found, best first. */
 const RUNTIME_CANDIDATES = [
@@ -60,28 +61,9 @@ function api(): NdiApi | null {
     const koffi = require('koffi')
     const lib = koffi.load(dll)
 
-    const Source = koffi.struct('NDIlib_source_t', {
-      p_ndi_name: 'const char *',
-      p_url_address: 'const char *',
-    })
-    koffi.struct('NDIlib_recv_create_v3_t', {
-      source_to_connect_to: Source,
-      color_format: 'int',
-      bandwidth: 'int',
-      allow_video_fields: 'bool',
-      p_ndi_recv_name: 'const char *',
-    })
-    koffi.struct('NDIlib_video_frame_v2_t', {
-      xres: 'int', yres: 'int', FourCC: 'int',
-      frame_rate_N: 'int', frame_rate_D: 'int',
-      picture_aspect_ratio: 'float',
-      frame_format_type: 'int',
-      timecode: 'int64_t',
-      p_data: 'uint8_t *',
-      line_stride_in_bytes: 'int',
-      p_metadata: 'const char *',
-      timestamp: 'int64_t',
-    })
+    // Shared with ndiSend: koffi's type registry is global to the process
+    // and refuses a second registration of the same name.
+    defineNdiStructs(koffi)
 
     _api = {
       initialize:    lib.func('bool NDIlib_initialize()'),
