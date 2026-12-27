@@ -660,13 +660,17 @@ const BACKGROUND_COLORS: { hex: string; label: string }[] = [
   { hex: '#FACC15', label: 'Gold' },
 ]
 
-const CATEGORIES: { label: string; types: SourceType[] }[] = [
-  { label: 'ALL SOURCES',     types: ALL_TYPES },
-  { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
-  { label: 'MEDIA',           types: ['media', 'image', 'color'] },
-  { label: 'NDI / NETWORK',   types: ['ndi', 'network'] },
-  { label: 'CALLS',           types: ['guest'] },
-  { label: 'VIRTUAL',         types: ['color', 'timer', 'clock', 'pattern', 'image'] },
+// `empty` is written out rather than derived from the label, because
+// lowercasing a tab name makes poor sentences: ALL SOURCES became "No all
+// sources yet", and NDI / NETWORK became "No ndi / network yet", which
+// reads like a typo and quietly lowercased an acronym.
+const CATEGORIES: { label: string; empty: string; types: SourceType[] }[] = [
+  { label: 'ALL SOURCES',   empty: 'No sources yet',               types: ALL_TYPES },
+  { label: 'VIDEO',         empty: 'No video sources yet',         types: ['camera', 'screen', 'pattern'] },
+  { label: 'MEDIA',         empty: 'No media yet',                 types: ['media', 'image', 'color'] },
+  { label: 'NDI / NETWORK', empty: 'No NDI or network feeds yet',  types: ['ndi', 'network'] },
+  { label: 'CALLS',         empty: 'No guests on a call yet',      types: ['guest'] },
+  { label: 'VIRTUAL',       empty: 'No virtual sources yet',       types: ['color', 'timer', 'clock', 'pattern', 'image'] },
 ]
 
 const SOURCE_ICON: Record<string, typeof Camera> = {
@@ -990,7 +994,7 @@ function SourcesPanel() {
         <div className="p-8 text-center text-white/30">
           <Plus size={22} className="mx-auto mb-2 opacity-40" />
           <p className="text-[12px]">
-            No {cat.label.toLowerCase()} yet — click{' '}
+            {cat.empty} — click{' '}
             <button onClick={() => setMenuOpen(true)} className="text-purple-300 font-medium hover:text-purple-200 underline underline-offset-2">
               Add Source
             </button>
