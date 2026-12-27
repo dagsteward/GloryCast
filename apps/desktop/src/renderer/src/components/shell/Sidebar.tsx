@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useState, useRef, useEffect } from 'react'
-import { ChevronRight, Plus, Crown, Trash2, GripVertical } from 'lucide-react'
+import { ChevronRight, Plus, Crown, Trash2, GripVertical, Camera } from 'lucide-react'
 import { useSceneStore } from '../../stores/sceneStore'
 import { useWorkspace, useFeature } from '../../stores/workspaceStore'
 import { cn } from '../../lib/utils'
@@ -19,6 +19,7 @@ export function Sidebar() {
   const addScene      = useSceneStore(s => s.addScene)
   const renameScene   = useSceneStore(s => s.renameScene)
   const removeScene   = useSceneStore(s => s.removeScene)
+  const captureScene  = useSceneStore(s => s.captureScene)
   const reorderScene  = useSceneStore(s => s.reorderScene)
 
   const [editing, setEditing] = useState<string | null>(null)
@@ -169,6 +170,23 @@ export function Sidebar() {
 
               {!isEditing && (
                 <>
+                  {/* Save what is on screen into this scene. Without this
+                      there is no way to put anything in a scene, and
+                      selecting one could only ever move the highlight. */}
+                  <button
+                    onClick={e => { e.stopPropagation(); captureScene(scene.id) }}
+                    title={scene.shot
+                      ? `Replace ${scene.name} with what is on screen now`
+                      : `Save what is on screen now into ${scene.name}`}
+                    className={cn(
+                      'shrink-0 w-4 h-4 rounded flex items-center justify-center transition-colors',
+                      active
+                        ? 'text-white/55 hover:text-white hover:bg-black/25'
+                        : 'text-white/20 hover:text-emerald-300 hover:bg-white/[0.08]',
+                    )}
+                  >
+                    <Camera size={9} />
+                  </button>
                   <button
                     onClick={e => {
                       e.stopPropagation()

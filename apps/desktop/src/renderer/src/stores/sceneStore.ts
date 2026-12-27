@@ -1,5 +1,9 @@
 import { create } from 'zustand'
 import { devtools, persist } from 'zustand/middleware'
+import { useMediaEngine, type SourceFit, type SourceTransform } from '../hooks/useMediaEngine'
+import { useOverlayStore, type OverlayChannel } from './overlayStore'
+import { usePipStore } from './pipStore'
+import { resolveShot } from '../lib/sceneRecall'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // sceneStore — the ordered run-of-service the operator works through.
@@ -10,6 +14,27 @@ import { devtools, persist } from 'zustand/middleware'
 // and the switcher agree on what is on air.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * What a scene actually holds.
+ *
+ * Sources are referenced by id and deliberately not copied into the scene.
+ * A scene is a arrangement of the inputs you have, not a second copy of
+ * them — and source ids are stable across restarts now, so a scene saved
+ * today still resolves tomorrow.
+ *
+ * An id that no longer exists is skipped on recall rather than treated as
+ * an error: unplugging one camera should not make a whole scene unusable.
+ */
+export interface SceneShot {
+  programId: string | null
+  previewId: string | null
+  /** Per-source framing, for the sources this scene actually uses. */
+  fits: Record<string, SourceFit>
+  transforms: Record<string, SourceTransform>
+  overlays: OverlayChannel[]
+  pip: { sourceId: string | null; corner: string; size: number; radius: number }
+}
+
 export interface ServiceScene {
   id: string
   name: string
@@ -17,6 +42,8 @@ export interface ServiceScene {
   layerCount: number
   /** Marks the scene the operator has flagged as next in the run sheet. */
   isNext: boolean
+  /** The saved arrangement. Absent until the operator saves one. */
+  shot?: SceneShot
 }
 
 interface SceneState {
@@ -25,6 +52,10 @@ interface SceneState {
   activeSceneId: string | null
 
   setActiveScene: (id: string) => void
+  /** Save what is on screen now into this scene. */
+  captureScene: (id: string) => void
+  /** Put this scene's saved arrangement back on screen. */
+  applyScene: (id: string) => void
   addScene: (name?: string) => void
   renameScene: (id: string, name: string) => void
   removeScene: (id: string) => void
@@ -66,7 +97,83 @@ export const useSceneStore = create<SceneState>()(
         scenes: DEFAULT_SCENES,
         activeSceneId: DEFAULT_SCENES[0].id,
 
-        setActiveScene: (id) => set({ activeSceneId: id }, false, 'setActiveScene'),
+        setActiveScene: (id) => {
+          set({ activeSceneId: id }, false, 'setActiveScene')
+          // Selecting a scene puts its arrangement back. A scene with
+          // nothing saved only moves the highlight, which is what every
+          // scene did before they could hold anything.
+          get().applyScene(id)
+        },
+
+        captureScene: (id) => {
+          const eng = useMediaEngine.getState()
+          const pip = usePipStore.getState()
+
+          // Only the sources this arrangement refers to are recorded. Saving
+          // the framing of every source in the rack would mean recalling one
+          // scene silently re-framed inputs it does not even use.
+          const used = new Set<string>()
+          if (eng.programId) used.add(eng.programId)
+          if (eng.previewId) used.add(eng.previewId)
+          if (pip.sourceId) used.add(pip.sourceId)
+          for (const c of useOverlayStore.getState().channels) if (c.sourceId) used.add(c.sourceId)
+
+          const fits: Record<string, SourceFit> = {}
+          const transforms: Record<string, SourceTransform> = {}
+          for (const src of eng.sources) {
+            if (!used.has(src.id)) continue
+            if (src.fit) fits[src.id] = src.fit
+            if (src.transform) transforms[src.id] = src.transform
+          }
+
+          set(s => ({
+            scenes: s.scenes.map(sc => sc.id === id ? { ...sc, shot: {
+              programId: eng.programId,
+              previewId: eng.previewId,
+              fits,
+              transforms,
+              overlays: useOverlayStore.getState().channels.map(c => ({ ...c })),
+              pip: { sourceId: pip.sourceId, corner: pip.corner, size: pip.size, radius: pip.radius },
+            }, layerCount: used.size } : sc),
+          }), false, 'captureScene')
+        },
+
+        applyScene: (id) => {
+          const scene = get().scenes.find(s => s.id === id)
+          const shot = scene?.shot
+          if (!shot) return
+
+          const eng = useMediaEngine.getState()
+          // What survives is decided by resolveShot, which is pure and
+          // tested: a missing source costs you that source and nothing else.
+          const r = resolveShot(shot, new Set(eng.sources.map(s => s.id)))
+
+          // Framing first, so the shot is already correct the moment it
+          // appears rather than snapping into place after the cut.
+          for (const [sid, fit] of r.fits) eng.setSourceFit(sid, fit as never)
+          for (const [sid, t] of r.transforms) eng.setSourceTransform(sid, t as never)
+
+          const overlays = useOverlayStore.getState()
+          r.overlays.forEach((c, i) => {
+            overlays.assign(i, c.sourceId)
+            overlays.setLayout(i, shot.overlays[i]!.layout)
+            overlays.setSize(i, shot.overlays[i]!.size)
+            overlays.setVisible(i, c.visible)
+          })
+
+          const pip = usePipStore.getState()
+          pip.setSource(r.pipSourceId)
+          pip.setCorner(shot.pip.corner as never)
+          pip.setSize(shot.pip.size)
+          pip.setRadius(shot.pip.radius)
+
+          // Programme last. Everything it depends on is in place by now, so
+          // the cut shows the finished arrangement rather than assembling it
+          // on air. A null programme means the saved source has gone: what
+          // is already on air is left alone rather than cut to black.
+          if (r.previewId) eng.assignToPreview(r.previewId)
+          if (r.programId) eng.assignToProgram(r.programId)
+        },
 
         addScene: (name) => set((s) => {
           const scene: ServiceScene = {
