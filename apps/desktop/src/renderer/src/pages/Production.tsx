@@ -13,7 +13,8 @@ import {
   Play, Radio, MonitorSmartphone, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
   RotateCw, Pause, Circle, Link2, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall } from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock,
+} from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
@@ -48,6 +49,7 @@ const MONITOR_MAX_H = '42vh'
 import { Knob } from '../components/audio/Knob'
 import { Fader } from '../components/audio/Fader'
 import { Meter } from '../components/audio/Meter'
+import { refuseSource, refuseNdi } from '../lib/limits'
 
 // Canonical 66-book names for reference lookup (matches bundled Bible keys).
 const BIBLE_BOOKS = [
@@ -774,6 +776,12 @@ function SourcesPanel() {
 
   const [tab, setTab] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
+
+  // Re-read on every render: the entitlement can arrive after the page has
+  // mounted, and a menu that decided once would be wrong for that first
+  // minute - in whichever direction costs the user more.
+  const sourceLocked = refuseSource(sources.length)
+  const ndiLocked    = refuseNdi() ?? sourceLocked
   // How the operator likes to see their sources is a preference, not session
   // state: it survives a restart, like the default fit does.
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
@@ -919,17 +927,17 @@ function SourcesPanel() {
               <div className="absolute right-0 top-8 z-40 w-56 rounded-lg bg-chrome border border-white/10 shadow-2xl p-1.5">
                 {menuView === 'root' && (
                   <div className="space-y-0.5">
-                    <AddItem icon={Camera}  label="Camera"        onClick={openCameraPicker} />
-                    <AddItem icon={Mic}     label="Microphone"    onClick={openMicPicker} />
-                    <AddItem icon={Monitor} label="Screen Share"  onClick={addScreen} />
-                    <AddItem icon={Link2}   label="NDI / Network" onClick={() => setMenuView('network')} />
-                    <AddItem icon={Globe}   label="Browser Source" onClick={() => setMenuView('browser')} />
-                    <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} />
-                    <AddItem icon={ImageIcon} label="Image"       onClick={() => imageRef.current?.click()} />
-                    <AddItem icon={Palette} label="Color"         onClick={addColor} />
-                    <AddItem icon={TimerIcon} label="Countdown"   onClick={addTimer} />
-                    <AddItem icon={Clock}   label="Clock"         onClick={addClock} />
-                    <AddItem icon={Cpu}     label="Test Pattern"  onClick={addBars} />
+                    <AddItem icon={Camera}  label="Camera"        onClick={openCameraPicker} locked={sourceLocked} />
+                    <AddItem icon={Mic}     label="Microphone"    onClick={openMicPicker} locked={sourceLocked} />
+                    <AddItem icon={Monitor} label="Screen Share"  onClick={addScreen} locked={sourceLocked} />
+                    <AddItem icon={Link2}   label="NDI / Network" onClick={() => setMenuView('network')} locked={ndiLocked} />
+                    <AddItem icon={Globe}   label="Browser Source" onClick={() => setMenuView('browser')} locked={sourceLocked} />
+                    <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} locked={sourceLocked} />
+                    <AddItem icon={ImageIcon} label="Image"       onClick={() => imageRef.current?.click()} locked={sourceLocked} />
+                    <AddItem icon={Palette} label="Color"         onClick={addColor} locked={sourceLocked} />
+                    <AddItem icon={TimerIcon} label="Countdown"   onClick={addTimer} locked={sourceLocked} />
+                    <AddItem icon={Clock}   label="Clock"         onClick={addClock} locked={sourceLocked} />
+                    <AddItem icon={Cpu}     label="Test Pattern"  onClick={addBars} locked={sourceLocked} />
                   </div>
                 )}
 
@@ -1267,7 +1275,26 @@ function SourcesPanel() {
   )
 }
 
-function AddItem({ icon: Icon, label, onClick }: { icon: typeof Camera; label: string; onClick: () => void }) {
+function AddItem({ icon: Icon, label, onClick, locked }: {
+  icon: typeof Camera; label: string; onClick: () => void
+  /** The reason this is unavailable, or null. Shown rather than hidden: a
+      feature you cannot see is a product that looks smaller than it is. */
+  locked?: string | null
+}) {
+  if (locked) {
+    return (
+      <button
+        type="button"
+        title={locked}
+        onClick={() => { window.location.hash = '#/settings' }}
+        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-[12px] text-white/30 hover:bg-white/[0.04] cursor-pointer"
+      >
+        <Icon size={13} className="text-white/20" />
+        <span className="truncate">{label}</span>
+        <Lock size={10} className="ml-auto shrink-0 text-amber-300/70" />
+      </button>
+    )
+  }
   return (
     <button onClick={onClick} className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-[12px] text-white/70 hover:bg-white/[0.06] hover:text-white">
       <Icon size={13} className="text-purple-300" /> {label}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { refuseGuests } from '../../lib/limits'
 import { PhoneCall, PhoneOff, Copy, Check, UserMinus, Loader2, Mic } from 'lucide-react'
 import { copyText } from '../../lib/copyText'
 import { useCallStore, type CallApi } from '../../stores/callStore'
@@ -41,6 +42,12 @@ export function CallPanel() {
       // and never hands it to this window. In a plain browser there is no
       // bridge and no licence, so it asks the API directly -- which works
       // for a signed-in console and says so plainly when it does not.
+      // Checked before the room is created, not after: opening a LiveKit
+      // room costs the server something, and a guest should never be sent
+      // a link into a call this copy may not hold.
+      const locked = refuseGuests()
+      if (locked) throw new Error(locked)
+
       const bridge = window.glorycast?.call
       if (bridge) {
         const res = await bridge.openRoom()

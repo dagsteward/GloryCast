@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { TRIAL_DAYS, type Entitlement } from '@glorycast/licensing'
+import { TRIAL_DAYS, UNLIMITED, type Entitlement } from '@glorycast/licensing'
+import { setLimits } from '../lib/limits'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // useLicence — entitlement state for the UI.
@@ -18,6 +19,7 @@ const LOADING: Entitlement = {
   license: null,
   watermark: false,
   blockNewBroadcast: false,
+  limits: UNLIMITED,
 }
 
 export interface LicenceController {
@@ -32,6 +34,13 @@ export interface LicenceController {
 
 export function useLicence(): LicenceController {
   const [entitlement, setEntitlement] = useState<Entitlement>(LOADING)
+
+  // Everything outside React - the media engine, the compositor, the call
+  // bridge - reads the ceilings from lib/limits rather than this hook.
+  const publish = useCallback((e: Entitlement) => {
+    setEntitlement(e)
+    setLimits(e.limits ?? UNLIMITED)
+  }, [])
   const [loading, setLoading] = useState(true)
   const [deviceId, setDeviceId] = useState<string | null>(null)
 
@@ -41,13 +50,13 @@ export function useLicence(): LicenceController {
       // Browser dev preview: there is no installation to licence, so treat it
       // as unrestricted rather than showing a trial countdown that means
       // nothing.
-      setEntitlement({ ...LOADING, message: '' })
+      publish({ ...LOADING, message: '' })
       setLoading(false)
       return
     }
     try {
       const status = await api.status()
-      setEntitlement(status)
+      publish(status)
     } catch {
       // Keep the last known state rather than locking the operator out
       // because an IPC call failed.
@@ -77,7 +86,7 @@ export function useLicence(): LicenceController {
 
     const result = await api.activate(key)
     if (result.ok) {
-      setEntitlement(result.entitlement)
+      publish(result.entitlement)
       return { ok: true }
     }
     return { ok: false, error: result.error }
@@ -85,7 +94,7 @@ export function useLicence(): LicenceController {
 
   const deactivate = useCallback(async () => {
     const result = await window.glorycast?.licence?.deactivate()
-    if (result?.ok) setEntitlement(result.entitlement)
+    if (result?.ok) publish(result.entitlement)
   }, [])
 
   return { entitlement, loading, deviceId, activate, deactivate, refresh }

@@ -56,8 +56,8 @@ export interface SignedLicense {
 export type EntitlementState =
   /** Inside the free trial. */
   | 'trial'
-  /** Trial elapsed, nothing purchased. */
-  | 'trial-expired'
+  /** Trial elapsed, nothing purchased: the free edition, which never ends. */
+  | 'free'
   /** Paid and current. */
   | 'licensed'
   /** Past expiry but inside the renewal grace window. */
@@ -85,6 +85,51 @@ export interface Entitlement {
   watermark: boolean
   /** True when starting a NEW stream or recording is blocked. */
   blockNewBroadcast: boolean
+  /** What this entitlement is allowed to do. */
+  limits: Limits
+}
+
+/**
+ * What an edition may do.
+ *
+ * The free edition is not a crippled trial that nags: it is a real, if
+ * small, product that keeps working for ever. Everything here is a ceiling,
+ * never a countdown, so nothing a user has already built stops working on
+ * a particular morning.
+ */
+export interface Limits {
+  /** Most sources that may exist at once. Infinity when unlimited. */
+  maxSources: number
+  /** Tallest output, in pixels. Infinity when unlimited. */
+  maxOutputHeight: number
+  /** The simultaneous vertical feed. */
+  vertical: boolean
+  /** NDI send and receive. */
+  ndi: boolean
+  /** Remote guests joining by browser. */
+  guests: boolean
+}
+
+/** Everything, for the trial and for a paid licence. */
+export const UNLIMITED: Limits = {
+  maxSources: Infinity,
+  maxOutputHeight: Infinity,
+  vertical: true,
+  ndi: true,
+  guests: true,
+}
+
+/**
+ * The free edition. Enough for a one- or two-camera show at 720p, which is
+ * a real broadcast and not a demo; the things people buy this product for -
+ * the vertical feed, NDI and remote guests - are the things a licence adds.
+ */
+export const FREE_LIMITS: Limits = {
+  maxSources: 4,
+  maxOutputHeight: 720,
+  vertical: false,
+  ndi: false,
+  guests: false,
 }
 
 /** Local trial bookkeeping. */
@@ -138,6 +183,7 @@ export function evaluateEntitlement(input: {
         license: license.payload,
         watermark: true,
         blockNewBroadcast: true,
+        limits: FREE_LIMITS,
       }
     }
 
@@ -152,6 +198,7 @@ export function evaluateEntitlement(input: {
         license: license.payload,
         watermark: true,
         blockNewBroadcast: true,
+        limits: FREE_LIMITS,
       }
     }
 
@@ -170,6 +217,7 @@ export function evaluateEntitlement(input: {
         license: license.payload,
         watermark: false,
         blockNewBroadcast: false,
+        limits: UNLIMITED,
       }
     }
 
@@ -187,6 +235,7 @@ export function evaluateEntitlement(input: {
         license: license.payload,
         watermark: false,
         blockNewBroadcast: false,
+        limits: UNLIMITED,
       }
     }
 
@@ -198,6 +247,7 @@ export function evaluateEntitlement(input: {
       license: license.payload,
       watermark: true,
       blockNewBroadcast: true,
+      limits: FREE_LIMITS,
     }
   }
 
@@ -211,6 +261,7 @@ export function evaluateEntitlement(input: {
       license: null,
       watermark: false,
       blockNewBroadcast: false,
+      limits: UNLIMITED,
     }
   }
 
@@ -233,17 +284,21 @@ export function evaluateEntitlement(input: {
       // by the time they must decide.
       watermark: false,
       blockNewBroadcast: false,
+      limits: UNLIMITED,
     }
   }
 
   return {
-    state: 'trial-expired',
-    active: false,
+    state: 'free',
+    // Active: the free edition is a product, not a lockout. What it may do
+    // is in `limits`, and streaming is one of the things it may do.
+    active: true,
     daysRemaining: 0,
-    message: 'Your free trial has ended. Activate a licence to continue streaming.',
+    message: 'Free edition — 4 sources, 720p. Activate a licence for the rest.',
     license: null,
     watermark: true,
-    blockNewBroadcast: true,
+    blockNewBroadcast: false,
+    limits: FREE_LIMITS,
   }
 }
 

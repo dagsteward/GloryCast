@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { refuseVertical } from '../lib/limits'
 
 /**
  * The vertical programme feed: whether it exists, and how each shot is
@@ -102,7 +103,13 @@ function persist(s: Pick<VerticalState, 'enabled' | 'shape' | 'framing' | 'fit' 
 export const useVerticalStore = create<VerticalState>((set, get) => ({
   ...load(),
 
-  setEnabled: (enabled) => { set({ enabled }); persist({ ...get(), enabled }) },
+  setEnabled: (enabled) => {
+    // Gated in the store, not only in the button, so no other route into
+    // the vertical feed - a scene recall, a restored session - can turn on
+    // something the free edition does not include.
+    if (enabled && refuseVertical()) return
+    set({ enabled }); persist({ ...get(), enabled })
+  },
   setShape: (shape) => { set({ shape }); persist({ ...get(), shape }) },
   setSource: (sourceId) => set({ sourceId }),
   setFit: (fit) => { set({ fit }); persist({ ...get(), fit }) },
