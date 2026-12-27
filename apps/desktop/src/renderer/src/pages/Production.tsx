@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { gradeStream } from '../lib/streamHealth'
 import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
 import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/production/VerticalMonitor'
 import { monitorFrame } from '../lib/monitorFrame'
@@ -1657,13 +1658,35 @@ function StreamingPanel({ streaming: _streaming, setStreaming }: { streaming: bo
 
   const blocked = stream.encoderAvailable === false
 
+  // Dropped frames are cumulative, so the grade needs the change between
+  // readings: 40 frames lost in the first minute of a two-hour service is
+  // history, 40 lost since the last reading is happening now.
+  const lastDropped = useRef(0)
+  const [sinceLast, setSinceLast] = useState(0)
+  useEffect(() => {
+    const d = stream.stats?.dropped ?? 0
+    setSinceLast(Math.max(0, d - lastDropped.current))
+    lastDropped.current = d
+  }, [stream.stats])
+
+  const health = gradeStream(stream.stats, sinceLast)
+
   return (
     <Panel
       title="Streaming"
       right={
-        <span className="text-[10px] text-white/40 tabular-nums">
-          {stream.stats ? `${stream.stats.bitrate} · ${stream.stats.speed.toFixed(2)}x` : `${enabled} selected`}
-        </span>
+        health ? (
+          <span
+            title={health.detail}
+            className={cn('flex items-center gap-1.5 rounded-full border px-2 py-[3px] text-[10px] font-semibold tracking-wide', health.pill, health.tone)}
+          >
+            <span className={cn('w-1.5 h-1.5 rounded-full bg-current', health.grade !== 'clean' && 'animate-pulse')} />
+            {health.label}
+            <span className="font-normal opacity-60 tabular-nums">{stream.stats?.bitrate}</span>
+          </span>
+        ) : (
+          <span className="text-[10px] text-white/40 tabular-nums">{enabled} selected</span>
+        )
       }
       className="h-[230px]"
     >
