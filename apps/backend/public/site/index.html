@@ -53,18 +53,38 @@
 <!-- ── Hero ─────────────────────────────────────────────────────────── -->
 <div class="hero">
   <div class="hero-photo" id="hero-photo">
-    <img class="is-on" src="img/hero.jpg" width="1800" height="1200" alt="" fetchpriority="high" decoding="async" data-label="Live production">
-    <img src="img/worship.jpg"    alt="" loading="lazy" decoding="async" data-label="Places of worship">
-    <img src="img/creator.jpg"    alt="" loading="lazy" decoding="async" data-label="Creators and broadcasters">
-    <img src="img/conference.jpg" alt="" loading="lazy" decoding="async" data-label="Conferences and events">
-    <img src="img/education.jpg"  alt="" loading="lazy" decoding="async" data-label="Education and training">
+    <img class="is-on" src="img/hero.jpg" width="1800" height="1200" alt="" fetchpriority="high" decoding="async"
+         data-label="Live production"
+         data-shot="img/ui-production.jpg" data-shot-title="GloryCast — Production"
+         data-h1a="One production." data-h1b="Every shape of screen."
+         data-lede="Most of your audience is watching on a phone. GloryCast composes a wide feed and a vertical feed from the same show &mdash; each framed on its own, not cropped from the other &mdash; and streams both at once.">
+    <img src="img/worship.jpg" alt="" loading="lazy" decoding="async"
+         data-label="Places of worship"
+         data-shot="img/ui-light-production.jpg" data-shot-title="GloryCast — Production  ·  Light theme"
+         data-h1a="Sunday morning," data-h1b="on every screen at once."
+         data-lede="Cameras, slides and the people at home, run from one desk. The wide feed goes to the livestream and the vertical feed to phones &mdash; both from the same service, neither an afterthought.">
+    <img src="img/creator.jpg" alt="" loading="lazy" decoding="async"
+         data-label="Creators and broadcasters"
+         data-shot="img/ui-light-graphics.jpg" data-shot-title="GloryCast — Graphics  ·  Light theme"
+         data-h1a="Your channel," data-h1b="properly produced."
+         data-lede="Lower thirds, tickers and countdowns composited straight onto programme, with clips pulled from the last few minutes while you are still live.">
+    <img src="img/conference.jpg" alt="" loading="lazy" decoding="async"
+         data-label="Conferences and events"
+         data-shot="img/ui-production.jpg" data-shot-title="GloryCast — Production"
+         data-h1a="Stage, speakers and stream," data-h1b="from one desk."
+         data-lede="Switch cameras, bring remote guests in from a browser, and send the room to YouTube, LinkedIn or any RTMP server &mdash; all at the same time.">
+    <img src="img/education.jpg" alt="" loading="lazy" decoding="async"
+         data-label="Education and training"
+         data-shot="img/ui-light-graphics.jpg" data-shot-title="GloryCast — Graphics  ·  Light theme"
+         data-h1a="Teach once," data-h1b="reach every screen."
+         data-lede="Record the session while it streams, caption the speaker on screen, and keep a vertical cut for the students who only ever watch on a phone.">
   </div>
   <div class="wrap hero-grid">
 
     <div class="hero-copy">
       <p class="eyebrow"><i class="live-dot"></i> Live production studio</p>
-      <h1>One production.<br><span class="accent">Every shape of screen.</span></h1>
-      <p class="lede">
+      <h1 id="hero-h1"><span id="hero-h1a">One production.</span><br><span class="accent" id="hero-h1b">Every shape of screen.</span></h1>
+      <p class="lede" id="hero-lede">
         Most of your audience is watching on a phone. GloryCast composes a wide
         feed and a vertical feed from the same show &mdash; each framed on its own,
         not cropped from the other &mdash; and streams both at once.
@@ -89,9 +109,9 @@
           <span class="dot" style="background:#ff5f57"></span>
           <span class="dot" style="background:#febc2e"></span>
           <span class="dot" style="background:#28c840"></span>
-          <span class="shot-title">GloryCast &mdash; Production</span>
+          <span class="shot-title" id="hero-shot-title">GloryCast &mdash; Production</span>
         </div>
-        <img src="/screenshot-production.jpg" alt="GloryCast production view: programme, preview and vertical monitors, source grid, audio mixer and scripture panel" fetchpriority="high" decoding="async">
+        <img id="hero-shot" src="img/ui-production.jpg" alt="The GloryCast production view: programme and preview monitors, the source grid, transitions and the overlay bus" fetchpriority="high" decoding="async">
       </div>
       <figure class="hero-phone" aria-label="The same show, framed vertically for phones">
         <svg class="phone-art" viewBox="0 0 180 320" role="img"

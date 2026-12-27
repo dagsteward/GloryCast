@@ -140,19 +140,62 @@
   })
   var buttons = [].slice.call(dots.children)
 
+  // The copy and the screenshot belong to the slide as much as the photograph
+  // does: a hero that changes only its backdrop is saying the same thing five
+  // times over a different picture.
+  var h1a   = document.getElementById('hero-h1a')
+  var h1b   = document.getElementById('hero-h1b')
+  var lede  = document.getElementById('hero-lede')
+  var shot  = document.getElementById('hero-shot')
+  var stitle = document.getElementById('hero-shot-title')
+
+  // Fetch each screenshot once, up front but idly, so a slide change swaps a
+  // decoded image instead of showing a gap while the network answers.
+  var warmed = false
+  function warmShots() {
+    if (warmed) return
+    warmed = true
+    for (var k = 0; k < slides.length; k++) {
+      var src = slides[k].getAttribute('data-shot')
+      if (src) { var im = new Image(); im.decoding = 'async'; im.src = src }
+    }
+  }
+
+  function setCopy(el, html) {
+    if (el && html != null) el.innerHTML = html
+  }
+
   function show(n) {
     if (n === i) return
     slides[i].classList.remove('is-on')
     buttons[i].setAttribute('aria-selected', 'false')
     i = n
-    slides[i].classList.add('is-on')
+    var s = slides[i]
+    s.classList.add('is-on')
     buttons[i].setAttribute('aria-selected', 'true')
-    label.textContent = slides[i].getAttribute('data-label') || ''
+    label.textContent = s.getAttribute('data-label') || ''
+
+    setCopy(h1a,  s.getAttribute('data-h1a'))
+    setCopy(h1b,  s.getAttribute('data-h1b'))
+    setCopy(lede, s.getAttribute('data-lede'))
+    setCopy(stitle, s.getAttribute('data-shot-title'))
+
+    var src = s.getAttribute('data-shot')
+    if (shot && src && shot.getAttribute('src') !== src) {
+      // Cross-fade rather than cut: a screenshot that snaps draws the eye to
+      // the swap instead of to the software.
+      shot.style.opacity = '0'
+      var swap = new Image()
+      swap.onload = function () { shot.src = src; shot.style.opacity = '1' }
+      swap.onerror = function () { shot.style.opacity = '1' }
+      swap.src = src
+    }
   }
 
   function next() { show((i + 1) % slides.length) }
 
   function start() {
+    warmShots()
     if (timer) return
     // Someone who has asked for less motion gets the dots and no cycling.
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
