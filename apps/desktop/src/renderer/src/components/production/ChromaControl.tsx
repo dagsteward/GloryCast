@@ -88,6 +88,23 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
   const removing = Boolean(source.removeBackground)
   const anyKey = ck.enabled || removing
 
+  /**
+   * Set a background, turning a key on first when none is.
+   *
+   * A background with nothing cut out draws behind a full, opaque frame — so
+   * it is invisible, and the operator fairly concludes the feature is broken.
+   * Auto is preferred because it needs no green screen; where the model is
+   * unavailable the chroma key goes on instead, which at least does something
+   * visible that can then be adjusted.
+   */
+  function chooseBackground(next: Parameters<typeof setBackground>[1]): void {
+    if (!anyKey) {
+      if (canRemove === false) setChroma(sourceId, { enabled: true })
+      else setRemoval(sourceId, true)
+    }
+    setBackground(sourceId, next)
+  }
+
   /** Average the top-left corner of the live picture and key on that. */
   function sample() {
     const el = document.querySelector<HTMLVideoElement>(`video[data-source="${sourceId}"]`)
@@ -186,24 +203,36 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
         </>
       )}
 
-      {anyKey && (
+      {/* Always shown, even with no key on yet.
+          This section used to be hidden behind `anyKey`, which was logical —
+          with nothing cut out there is no "behind" — but it meant studio
+          backdrops were invisible until you had already found and switched on
+          a key you had no reason to want yet. Nobody found them. Now picking
+          a background turns the key on for you (see `chooseBackground`), so
+          "put me on a studio set" is one click from the source tile. */}
+      {(
         <div className="pt-2 border-t border-white/[0.07] space-y-1.5">
           <p className="text-[9px] font-bold uppercase tracking-wider text-white/40">
             Behind the subject
           </p>
+          {!anyKey && (
+            <p className="text-[9px] leading-snug text-white/45">
+              Picking one switches the subject out of the real room for you.
+            </p>
+          )}
           <div className="grid grid-cols-5 gap-1">
             <BgButton label="None"  icon={Ban}      active={bg.kind === 'none'}
               onClick={() => setBackground(sourceId, NO_BACKGROUND)} />
             <BgButton label="Blur"  icon={Droplets} active={bg.kind === 'blur'}
               title="A blurred copy of the real room"
-              onClick={() => setBackground(sourceId, { kind: 'blur' })} />
+              onClick={() => chooseBackground({ kind: 'blur' })} />
             <BgButton label="Colour" icon={Wand2}   active={bg.kind === 'colour'}
-              onClick={() => setBackground(sourceId, { kind: 'colour', colour: bg.colour ?? '#101014' })} />
+              onClick={() => chooseBackground({ kind: 'colour', colour: bg.colour ?? '#101014' })} />
             <BgButton label="Image" icon={ImageIcon} active={bg.kind === 'image'}
               onClick={() => fileRef.current?.click()} />
             <BgButton label="Studio" icon={Clapperboard} active={bg.kind === 'studio'}
               title="A drawn studio set, sharp at any output size"
-              onClick={() => setBackground(sourceId, { kind: 'studio', preset: bg.preset ?? 'cyclorama' })} />
+              onClick={() => chooseBackground({ kind: 'studio', preset: bg.preset ?? 'cyclorama' })} />
           </div>
 
           {bg.kind === 'studio' && (
@@ -239,7 +268,7 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
               // survives a reload and a packaged build where the file may
               // sit outside anything the renderer is allowed to read.
               const reader = new FileReader()
-              reader.onload = () => setBackground(sourceId, { kind: 'image', dataUrl: String(reader.result) })
+              reader.onload = () => chooseBackground({ kind: 'image', dataUrl: String(reader.result) })
               reader.readAsDataURL(f)
             }}
           />

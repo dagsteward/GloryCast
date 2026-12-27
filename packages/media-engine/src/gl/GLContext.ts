@@ -284,7 +284,21 @@ export class SourceTexture {
     gl.bindTexture(gl.TEXTURE_2D, this.texture)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+
+    // texImage2D *reallocates* the texture's GPU storage on every call. This
+    // runs once per source per frame, so a four-camera 1080p show was asking
+    // the driver for 240 fresh allocations a second and freeing as many —
+    // which showed up as the single heaviest cost in a profile of the running
+    // app, and is what made the interface stutter under a real load.
+    //
+    // The shape of a camera frame does not change between frames, so allocate
+    // once and overwrite the pixels thereafter. texSubImage2D writes into the
+    // storage that is already there.
+    if (this.uploaded && w === this.width && h === this.height) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    }
 
     this.width = w
     this.height = h

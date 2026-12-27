@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useState, useEffect, useRef } from 'react'
 import { gradeStream } from '../lib/streamHealth'
 import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
@@ -626,8 +627,12 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
 // in the multiview while being impossible to put on air. That is what
 // happened to callers — 'guest' was absent, so a caller could be seen and
 // heard and never taken to programme.
+// Every source type there is. A type missing here is invisible on the default
+// tab however well the rest of it works, which is exactly what happened to
+// browser sources: they were added to the menu and to NDI / NETWORK, but not
+// to this list, so they appeared everywhere except where people look first.
 const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color',
-  'timer', 'clock', 'ndi', 'network', 'guest', 'microphone']
+  'timer', 'clock', 'ndi', 'network', 'browser', 'guest', 'microphone']
 /**
  * Colour sources.
  *
@@ -770,6 +775,7 @@ function SourcesPanel() {
   const removeSource    = useMediaEngine(s => s.removeSource)
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
   const [keyFor, setKeyFor] = useState<string | null>(null)
+  const [keyAt, setKeyAt] = useState<{ x: number; y: number } | null>(null)
   const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
   const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
   const setMediaMuted   = useMediaEngine(s => s.setMediaMuted)
@@ -1230,9 +1236,18 @@ function SourcesPanel() {
                     remove. */}
                 {s.hasVideo && (s.type === 'camera' || s.type === 'ndi' ||
                                 s.type === 'network' || s.type === 'media' ||
-                                s.type === 'screen' || s.type === 'guest') && (
+                                s.type === 'screen' || s.type === 'guest' ||
+                                s.type === 'browser' || s.type === 'pattern') && (
                   <button
-                    onClick={e => { e.stopPropagation(); setKeyFor(keyFor === s.id ? null : s.id) }}
+                    onClick={e => {
+                      e.stopPropagation()
+                      if (keyFor === s.id) { setKeyFor(null); return }
+                      // Measured from the trigger, because the panel is drawn
+                      // at the top of the document rather than inside the tile.
+                      const r = e.currentTarget.getBoundingClientRect()
+                      setKeyAt({ x: r.left, y: r.bottom + 4 })
+                      setKeyFor(s.id)
+                    }}
                     title="Remove the background — a green screen, or no screen at all"
                     className={cn(
                       'absolute top-1 right-1 h-5 px-1.5 rounded flex items-center gap-1 transition-opacity',
@@ -1251,16 +1266,33 @@ function SourcesPanel() {
                     </span>
                   </button>
                 )}
-                {keyFor === s.id && (
+                {/* Rendered into the document body, not into the tile.
+                    The tile is `overflow-hidden` so it can clip the thumbnail
+                    to its rounded corners — which also clipped this panel away
+                    completely. It opened just below the tile's bottom edge, so
+                    every pixel of it fell outside the clip and nothing appeared
+                    on screen at all. The studio backdrops were in the DOM the
+                    whole time and simply could not be seen. A portal escapes
+                    the clip; the position comes from the trigger's rect. */}
+                {keyFor === s.id && keyAt && createPortal(
                   <>
-                    <div className="fixed inset-0 z-30" onClick={e => { e.stopPropagation(); setKeyFor(null) }} />
+                    <div className="fixed inset-0 z-[90]" onClick={() => setKeyFor(null)} />
                     <div
-                      className="absolute z-40 left-0 top-full mt-1 w-56 rounded-lg bg-chrome border border-white/10 shadow-2xl p-2"
+                      className="fixed z-[91] w-56 rounded-lg bg-chrome border border-white/10 shadow-2xl p-2"
+                      style={{
+                        left: Math.min(keyAt.x, window.innerWidth - 240),
+                        // Flip above the trigger when there is no room below,
+                        // so a tile near the bottom of the screen still works.
+                        top: Math.min(keyAt.y, Math.max(8, window.innerHeight - 380)),
+                        maxHeight: 'calc(100vh - 24px)',
+                        overflowY: 'auto',
+                      }}
                       onClick={e => e.stopPropagation()}
                     >
                       <ChromaControl sourceId={s.id} />
                     </div>
-                  </>
+                  </>,
+                  document.body,
                 )}
                 <div className="px-1.5 py-1 bg-chrome flex items-center gap-1">
                   <Icon size={9} className="text-white/40 shrink-0" />

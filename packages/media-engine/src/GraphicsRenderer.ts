@@ -628,13 +628,35 @@ export class GraphicsRenderer {
    */
   private images = new Map<string, HTMLImageElement>()
 
+  /** URLs that failed to load, so a dead logo is reported once, not silently. */
+  private imageFailures = new Set<string>()
+
   private imageFor(url: string): HTMLImageElement | null {
     const cached = this.images.get(url)
     if (cached) return cached.complete && cached.naturalWidth > 0 ? cached : null
+
     const img = new Image()
-    // Needed for a logo served from another origin, or the canvas taints
-    // and the whole composite stops being readable.
-    img.crossOrigin = 'anonymous'
+
+    // Only for a genuinely remote image.
+    //
+    // This used to be set for every URL, which broke the two kinds a logo
+    // actually arrives as. A blob: URL from the file picker and a gcmedia://
+    // URL from the Media Library are both local, and neither sends the CORS
+    // header that `anonymous` then demands — so the load failed and the logo
+    // never appeared, with nothing on screen saying why. A cross-origin logo
+    // still needs it, or reading the composite back taints the canvas and the
+    // whole preview and encoder path stops working.
+    if (/^https?:/i.test(url)) img.crossOrigin = 'anonymous'
+
+    // A failure is otherwise invisible: the element reports complete with a
+    // zero width forever, so drawLogo skips it on every frame and the
+    // operator is left with a graphic that simply does nothing.
+    img.onerror = () => {
+      if (this.imageFailures.has(url)) return
+      this.imageFailures.add(url)
+      console.error(`[graphics] logo image failed to load: ${url}`)
+    }
+
     img.src = url
     this.images.set(url, img)
     return null
