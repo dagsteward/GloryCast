@@ -173,16 +173,36 @@ function createMainWindow(): BrowserWindow {
 }
 
 function createStageDisplay(): BrowserWindow {
-  const displays = screen.getAllDisplays()
-  const secondDisplay = displays.find(d => d.id !== screen.getPrimaryDisplay().id)
+  const primary = screen.getPrimaryDisplay()
+  const secondDisplay = screen.getAllDisplays().find(d => d.id !== primary.id)
+
+  // With a second monitor this is a fullscreen projection: no title bar, no
+  // taskbar entry, nothing of the app's chrome in front of the stage.
+  //
+  // With only one monitor the same settings were a trap. The window opened at
+  // 0,0 at full desktop size, so it covered the entire application, and it had
+  // neither a title bar to drag nor a taskbar entry to find — the operator
+  // clicked "Open Stage Display" and lost their studio behind a black
+  // rectangle with no way back. On a single screen it is therefore an ordinary
+  // movable window, inset from the corner so it is plainly a separate thing.
+  const bounds = secondDisplay
+    ? secondDisplay.bounds
+    : (() => {
+        const { x, y, width, height } = primary.workArea
+        const w = Math.round(width * 0.6)
+        const h = Math.round(height * 0.6)
+        return { x: x + width - w - 40, y: y + height - h - 40, width: w, height: h }
+      })()
 
   stageDisplayWindow = new BrowserWindow({
-    x: secondDisplay?.bounds.x ?? 0,
-    y: secondDisplay?.bounds.y ?? 0,
-    width: secondDisplay?.bounds.width ?? 1920,
-    height: secondDisplay?.bounds.height ?? 1080,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     backgroundColor: '#000000',
-    titleBarStyle: 'hidden',
+    title: 'GloryCast — Stage Display',
+    titleBarStyle: secondDisplay ? 'hidden' : 'default',
+    frame: !secondDisplay,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -193,7 +213,14 @@ function createStageDisplay(): BrowserWindow {
     },
     fullscreen: !!secondDisplay,
     show: false,
-    skipTaskbar: true,
+    // Always findable when it is not a fullscreen projection.
+    skipTaskbar: !!secondDisplay,
+  })
+
+  // Escape always closes it, on either layout. A projection with no chrome
+  // needs one keystroke that is guaranteed to work.
+  stageDisplayWindow.webContents.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') closeStageDisplay()
   })
 
   if (DEV_SERVER_URL) {

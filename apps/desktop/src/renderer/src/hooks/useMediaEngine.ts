@@ -82,6 +82,13 @@ export interface MediaSourceMeta {
   background?: VirtualBackground
   /** Cut the subject out with the segmentation model, no screen needed. */
   removeBackground?: boolean
+  /** How to rebuild this source on the next launch. Absent means it cannot
+   *  be rebuilt, which is true of screen shares, guests and file-backed
+   *  sources — see SourceSpec. */
+  spec?: SourceSpec
+  /** Set when a restored source could not be reacquired, e.g. the camera is
+   *  no longer plugged in. The source is kept so scenes still resolve. */
+  missing?: boolean
   /** Media clips only — transport and per-clip audio. */
   playing?: boolean
   loop?: boolean
@@ -329,6 +336,39 @@ export type SourceFit = 'cover' | 'contain' | 'fill' | 'blur'
  */
 export interface SourceTransform { x: number; y: number; scale: number }
 
+/**
+ * What a source needs to exist again after a restart.
+ *
+ * Only kinds that can honestly be rebuilt carry one. A screen share cannot:
+ * the operating system requires a fresh pick each session. A call guest
+ * cannot: the guest is not here. A media or image file cannot either, because
+ * both are held as blob URLs that die with the window — restoring those needs
+ * a real path, which is separate work.
+ */
+/** One source as written to disk. */
+export interface SavedSource {
+  id: string
+  label: string
+  type: SourceType
+  deviceId?: string
+  spec: SourceSpec
+  fit?: SourceFit
+  transform?: SourceTransform
+  chroma?: ChromaKey
+  background?: VirtualBackground
+  removeBackground?: boolean
+}
+
+export type SourceSpec =
+  | { kind: 'camera';     deviceId: string; label: string }
+  | { kind: 'microphone'; deviceId: string; label: string }
+  | { kind: 'color';      color: string; label: string }
+  | { kind: 'pattern' }
+  | { kind: 'clock' }
+  | { kind: 'countdown';  minutes: number; label: string }
+  | { kind: 'text';       text: string; label: string }
+  | { kind: 'network';    protocol: NetworkProtocol; url?: string; label: string }
+
 export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
 
 /**
@@ -544,6 +584,8 @@ interface MediaEngineState {
    *  `url` when one is given (HTTP/MJPEG/MP4/WebM/HLS playable by <video>). */
   addNetworkSource:  (opts: { protocol: NetworkProtocol; url?: string; label?: string }) => string
   removeSource:      (id: string) => void
+  /** Rebuild last session's sources, keeping their ids so scenes resolve. */
+  restoreSaved:      (saved: SavedSource[]) => Promise<void>
   /** Reorder the source pool — drag one source onto another's slot. */
   reorderSources:    (fromId: string, toId: string) => void
   assignToPreview:   (id: string) => void
@@ -606,6 +648,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         set(s => ({
           sources: [...s.sources, {
             id, label, type: 'camera', deviceId,
+            spec: { kind: 'camera', deviceId, label },
             active: true, hasVideo: true, hasAudio: false,
           }],
         }))
@@ -693,6 +736,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           sources: [...s.sources, {
             id, label, type: 'microphone', deviceId,
             active: true, hasVideo: false, hasAudio: true,
+            spec: { kind: 'microphone', deviceId, label },
           }],
         }))
         return id
@@ -863,6 +907,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         sources: [...s.sources, {
           id, label: 'Test Pattern', type: 'pattern',
           active: true, hasVideo: true, hasAudio: false,
+          spec: { kind: 'pattern' },
         }],
       }))
       return id
@@ -875,6 +920,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       set(s => ({ sources: [...s.sources, {
         id, label: label || 'Color Source', type: 'color',
         active: true, hasVideo: true, hasAudio: false,
+        spec: { kind: 'color', color, label: label || 'Color Source' },
       }] }))
       return id
     },
@@ -976,6 +1022,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       set(s => ({ sources: [...s.sources, {
         id, label: label || `Countdown ${minutes}m`, type: 'timer',
         active: true, hasVideo: true, hasAudio: false,
+        spec: { kind: 'countdown', minutes, label: label || `Countdown ${minutes}m` },
       }] }))
       return id
     },
@@ -986,6 +1033,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       set(s => ({ sources: [...s.sources, {
         id, label: 'Clock', type: 'clock',
         active: true, hasVideo: true, hasAudio: false,
+        spec: { kind: 'clock' },
       }] }))
       return id
     },
@@ -1017,6 +1065,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           id, label: label?.trim() || defaultLabel[protocol], type, protocol, url,
           active: false, hasVideo: true, hasAudio: true,
           status: url ? 'connecting' : 'offline',
+          spec: { kind: 'network', protocol, url, label: label?.trim() || defaultLabel[protocol] },
         }],
       }))
 
@@ -1112,6 +1161,87 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     assignToPreview:  (id) => set({ previewId: id }),
     assignToProgram:  (id) => set({ programId: id }),
     cutToProgram:     ()   => set(s => ({ programId: s.previewId, previewId: null })),
+
+    // ── Persistence ─────────────────────────────────────────────────────────
+
+    /**
+     * Rebuild the sources saved from the last session.
+     *
+     * The saved id is reused deliberately. Scenes, overlays and the PiP all
+     * refer to sources by id, and they are persisted; handing a restored
+     * camera a fresh id would leave every one of those pointing at nothing,
+     * which is the "Missing source" the operator sees today.
+     *
+     * A camera that is no longer plugged in is kept and flagged `missing`
+     * rather than dropped, for the same reason: dropping it would silently
+     * break the scenes built around it, and the operator would have no idea
+     * which source had gone.
+     */
+    restoreSaved: async (saved) => {
+      for (const item of saved) {
+        if (get().sources.some(x => x.id === item.id)) continue
+        const { id, spec } = item
+        let stream: MediaStream | null = null
+        let missing = false
+
+        try {
+          switch (spec.kind) {
+            case 'camera':
+              stream = await navigator.mediaDevices.getUserMedia({
+                video: spec.deviceId === 'default'
+                  ? { width: 1280, height: 720 }
+                  : { deviceId: { exact: spec.deviceId }, width: 1280, height: 720 },
+                audio: false,
+              })
+              break
+            case 'microphone':
+              stream = await navigator.mediaDevices.getUserMedia({
+                video: false,
+                audio: spec.deviceId && spec.deviceId !== 'default'
+                  ? { deviceId: { exact: spec.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+                  : { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+              })
+              break
+            case 'color':     stream = createColorStream(spec.color); break
+            case 'pattern':   stream = createTestPatternStream(); break
+            case 'clock':     stream = createClockStream(); break
+            case 'countdown': stream = createCountdownStream(Date.now() + Math.max(0, spec.minutes) * 60000, spec.label); break
+            case 'text':      stream = createTextStream(spec.text); break
+            case 'network':   break // reconnected below, via addNetworkSource
+          }
+        } catch {
+          // The device is gone: unplugged, claimed by another application, or
+          // renamed by the OS. Keep the source so scenes still resolve.
+          missing = true
+        }
+
+        if (spec.kind === 'network') {
+          get().addNetworkSource({ protocol: spec.protocol, url: spec.url, label: spec.label })
+          continue
+        }
+
+        if (stream) _streams.set(id, stream)
+        if (item.fit) _fits.set(id, item.fit)
+
+        set(st => ({ sources: [...st.sources, {
+          id,
+          label: item.label,
+          type: item.type,
+          deviceId: item.deviceId,
+          active: !missing,
+          hasVideo: spec.kind !== 'microphone',
+          hasAudio: spec.kind === 'microphone',
+          fit: item.fit,
+          transform: item.transform,
+          chroma: item.chroma,
+          background: item.background,
+          removeBackground: item.removeBackground,
+          spec,
+          missing,
+          ...(missing ? { error: 'Not found on this machine — reconnect the device, or remove this source.' } : {}),
+        }] }))
+      }
+    },
 
     // ── Appearance ──────────────────────────────────────────────────────────
     setAppearance: (patch) => {
