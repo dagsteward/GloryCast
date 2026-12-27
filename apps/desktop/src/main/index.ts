@@ -282,12 +282,30 @@ async function bootstrap() {
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",
       "style-src 'self' 'unsafe-inline'",
-      "script-src 'self'",
+      // blob: is here for one reason: the segmentation runtime is handed to
+      // MediaPipe as blob URLs, because a packaged renderer runs from file://
+      // where fetch() of its own files is refused. MediaPipe loads that
+      // runtime by injecting a <script> and spawning a worker, and both were
+      // refused by `script-src 'self'` — so background removal failed in
+      // every packaged build with nothing but an opaque Event to show for it,
+      // while a dev run (no CSP at all) worked perfectly.
+      //
+      // This does not admit remote code. A blob: URL can only be minted by
+      // script already running in this page, so anything able to use it has
+      // script execution already; 'self' still bars every remote origin.
+      // 'wasm-unsafe-eval', not 'unsafe-eval': it permits WebAssembly
+      // compilation and nothing else, leaving eval() and new Function() as
+      // barred as they were. The segmentation runtime is a wasm module, so
+      // without it the blob loads, runs, and then aborts on
+      // WebAssembly.instantiate — the third and last thing standing between
+      // this feature and a customer.
+      "script-src 'self' blob: 'wasm-unsafe-eval'",
+      "worker-src 'self' blob:",
       "font-src 'self' data:",
       // The API origin is baked in at build time; allow it plus secure
       // transports. Without this the packaged app silently fails every
       // request to a deployed backend.
-      `connect-src 'self' ${apiOrigin} ${apiOrigin.replace(/^http/, 'ws')} wss: https:`,
+      `connect-src 'self' blob: ${apiOrigin} ${apiOrigin.replace(/^http/, 'ws')} wss: https:`,
     ].join('; ')
     session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
       cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } })

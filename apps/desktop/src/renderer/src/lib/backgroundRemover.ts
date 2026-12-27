@@ -77,6 +77,19 @@ async function segmenter(): Promise<ImageSegmenter | null> {
         readAsset('models/selfie_segmenter.tflite'),
       ])
 
+      const missing = [
+        wasmJs ? null : 'mediapipe/vision_wasm_internal.js',
+        wasmBin ? null : 'mediapipe/vision_wasm_internal.wasm',
+        model ? null : 'models/selfie_segmenter.tflite',
+      ].filter(Boolean)
+      if (missing.length) {
+        // Not fatal on its own: a browser build has no asset bridge and falls
+        // back to fetching the same files. In Electron it means they were
+        // never packaged, and naming them is the difference between a
+        // five-minute fix and another release that ships the same hole.
+        console.warn('[background] bundled assets not found, falling back to fetch:', missing.join(', '))
+      }
+
       const fileset = wasmJs && wasmBin
         ? {
             wasmLoaderPath: blobUrl(wasmJs, 'text/javascript'),
@@ -99,7 +112,14 @@ async function segmenter(): Promise<ImageSegmenter | null> {
         outputConfidenceMasks: true,
       })
       return _segmenter
-    } catch {
+    } catch (err) {
+      // Said out loud. This used to swallow the error, and the caller reads a
+      // null as "this machine cannot segment" and quietly falls back to a
+      // chroma key on green — which does nothing at all in a room with no
+      // green screen, so picking a backdrop appeared to be ignored with
+      // nothing anywhere to say why. A missing model is a packaging fault and
+      // has to look like one.
+      console.error('[background] segmentation unavailable:', err)
       return null
     } finally {
       _loading = null

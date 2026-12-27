@@ -99,8 +99,17 @@ export function ChromaControl({ sourceId }: { sourceId: string }) {
    */
   function chooseBackground(next: Parameters<typeof setBackground>[1]): void {
     if (!anyKey) {
-      if (canRemove === false) setChroma(sourceId, { enabled: true })
-      else setRemoval(sourceId, true)
+      if (canRemove === false) {
+        // Turning the key on at its default colour keys on green, and in a
+        // room with no green screen that removes nothing — so the backdrop
+        // went behind a picture with no hole in it and the click looked
+        // ignored. Sampling the shot keys on whatever is actually behind the
+        // subject, which is wrong often enough to need adjusting but is
+        // always visibly something.
+        sample()
+      } else {
+        setRemoval(sourceId, true)
+      }
     }
     setBackground(sourceId, next)
   }
