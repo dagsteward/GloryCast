@@ -62,3 +62,5 @@ export {
   type GraphicTheme,
   type GraphicDef,
 } from './GraphicsRenderer.js'
+
+export { ProgrammeAudioTap, type AudioTapBlock } from './audioTap'

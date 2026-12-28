@@ -40,6 +40,12 @@ interface SendApi {
   initialize: () => boolean
   sendCreate: (settings: unknown) => unknown
   sendVideoAsync: (send: unknown, frame: Record<string, unknown> | null) => void
+  /**
+   * Synchronous, unlike video: it returns once NDI has taken the samples, so
+   * there is no buffer to keep alive afterwards. Audio is small enough that
+   * the copy costs nothing worth measuring.
+   */
+  sendAudio: (send: unknown, frame: Record<string, unknown>) => void
   sendConnections: (send: unknown, timeoutMs: number) => number
   sendDestroy: (send: unknown) => void
 }
@@ -79,6 +85,7 @@ function api(): SendApi | null {
       initialize:      lib.func('bool NDIlib_initialize()'),
       sendCreate:      lib.func('void * NDIlib_send_create(const NDIlib_send_create_t *)'),
       sendVideoAsync:  lib.func('void NDIlib_send_send_video_async_v2(void *, const NDIlib_video_frame_v2_t *)'),
+      sendAudio:       lib.func('void NDIlib_send_send_audio_v2(void *, const NDIlib_audio_frame_v2_t *)'),
       sendConnections: lib.func('int NDIlib_send_get_no_connections(void *, uint32_t)'),
       sendDestroy:     lib.func('void NDIlib_send_destroy(void *)'),
     }
@@ -103,6 +110,8 @@ interface Sender {
   fps: number
   /** Frames handed to NDI since this sender started. */
   sent: number
+  /** Audio samples handed over, per channel — the proof sound is flowing. */
+  audioSamples: number
   /** How many receivers are watching, refreshed as frames go out. */
   connections: number
   /**
@@ -150,7 +159,7 @@ function startSender(id: string, name: string, width: number, height: number, fp
 
   _senders.set(id, {
     handle, name, width, height, fps,
-    sent: 0, connections: 0, held: null, lastPoll: 0,
+    sent: 0, audioSamples: 0, connections: 0, held: null, lastPoll: 0,
   })
   return null
 }
@@ -172,6 +181,35 @@ function stopSender(id: string): void {
  * sender is gone, so the renderer can stop reading pixels when nobody is
  * there to see them.
  */
+function pushAudio(id: string, data: Buffer, channels: number, samples: number, rate: number): void {
+  const s = _senders.get(id)
+  const a = api()
+  if (!s || !a) return
+
+  // Planar float32: every sample of channel 0, then every sample of channel 1.
+  // That is the layout Web Audio hands out, so nothing is interleaved or
+  // converted on the way through — the stride is simply the channel length.
+  const expected = channels * samples * 4
+  if (data.length < expected) return
+
+  try {
+    a.sendAudio(s.handle, {
+      sample_rate: rate,
+      no_channels: channels,
+      no_samples: samples,
+      timecode: 0n as unknown as number,  // 0 lets NDI timestamp it, as with video
+      p_data: data,
+      channel_stride_in_bytes: samples * 4,
+      p_metadata: null,
+      timestamp: 0n as unknown as number,
+    })
+    s.audioSamples += samples
+  } catch {
+    // A failed audio frame is a gap, not a reason to tear the sender down —
+    // losing a few milliseconds of sound beats dropping the video with it.
+  }
+}
+
 function pushFrame(id: string, data: Buffer, width: number, height: number): number {
   const s = _senders.get(id)
   const a = api()
@@ -231,6 +269,16 @@ export function registerNdiSend(getWindow: () => BrowserWindow | null): void {
     return { ok: error === null, error }
   })
 
+  ipcMain.on('ndi:send:audio', (_e, p: {
+    id: string; channels: number; samples: number; rate: number; data: ArrayBuffer | Uint8Array
+  }) => {
+    try {
+      pushAudio(p.id, Buffer.from(p.data as ArrayBuffer), p.channels, p.samples, p.rate)
+    } catch {
+      // Same reasoning as a dropped audio frame: never let it reach the window.
+    }
+  })
+
   ipcMain.on('ndi:send:frame', (_e, args: {
     id: string; width: number; height: number; data: Uint8Array
   }) => {
@@ -242,7 +290,7 @@ export function registerNdiSend(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle('ndi:send:status', () => [..._senders.entries()].map(([id, s]) => ({
     id, name: s.name, width: s.width, height: s.height, fps: s.fps,
-    sent: s.sent, connections: s.connections,
+    sent: s.sent, audioSamples: s.audioSamples, connections: s.connections,
   })))
 
   void getWindow

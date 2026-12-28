@@ -149,6 +149,12 @@ export interface GloryCastAPI {
       available: boolean; runtime?: string | null; error?: string | null
     }>
 
+    /** Sound from a received source, when it carries any. */
+    onAudio?: (cb: (f: {
+      id: string; channels: number; samples: number
+      rate: number; stride: number; data: Uint8Array
+    }) => void) => () => void
+
     /**
      * Sending GloryCast's output as an NDI source, which NDI Virtual Input
      * then presents to Zoom, Teams and Meet as an ordinary webcam.
@@ -159,10 +165,14 @@ export interface GloryCastAPI {
         => Promise<{ ok: boolean; error: string | null }>
       /** Fire-and-forget: a frame must not wait on a round trip. */
       frame: (args: { id: string; width: number; height: number; data: Uint8Array }) => void
+      /** Also fire-and-forget: audio that waits on a round trip is audio that drops out. */
+      audio: (args: {
+        id: string; channels: number; samples: number; rate: number; data: Uint8Array
+      }) => void
       stop: (id: string) => Promise<boolean>
       status: () => Promise<Array<{
         id: string; name: string; width: number; height: number
-        fps: number; sent: number; connections: number
+        fps: number; sent: number; audioSamples: number; connections: number
       }>>
     }
   }

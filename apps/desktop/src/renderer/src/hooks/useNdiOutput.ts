@@ -15,6 +15,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { getCompositor } from './useCompositor'
+import { getAudioMixer } from './useAudioMixer'
 
 export type NdiSize = '720p' | '1080p' | '1440p' | '4k'
 
@@ -81,6 +82,13 @@ const SENDER_ID = 'program'
 
 interface NdiOutputState {
   enabled: boolean
+  /** Whether the mix is reaching NDI, and why not if it is not. */
+  audioRunning: boolean
+  audioError: string | null
+  /** Samples per channel handed over, so the panel can prove sound is moving. */
+  audioSamples: number
+  /** The context's real rate — 44.1k machines exist, and assuming 48k misreports the time. */
+  audioRate: number
   /** What the source is called on the network, and in Zoom's camera list. */
   name: string
   size: NdiSize
@@ -104,6 +112,10 @@ interface NdiOutputState {
 
 export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
   enabled: false,
+  audioRunning: false,
+  audioError: null,
+  audioSamples: 0,
+  audioRate: 48000,
   name: 'GloryCast Programme',
   size: '720p',
   fps: 30,
@@ -174,13 +186,39 @@ export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
       },
     })
 
+    // Audio is attached after the video, and its failure is not fatal: a
+    // picture with no sound is a problem the operator can see and work
+    // around, but losing the picture because the mixer was not running yet
+    // would be worse than the thing it was meant to fix.
+    try {
+      await getAudioMixer()?.attachProgrammeAudioTap(block => {
+        // Planar float32, laid out channel after channel, which is what NDI
+        // reads directly — no interleaving and no conversion on the way.
+        const { channels, samples, sampleRate } = block
+        if (get().audioRate !== sampleRate) set({ audioRate: sampleRate })
+        const flat = new Float32Array(channels.length * samples)
+        for (let c = 0; c < channels.length; c++) flat.set(channels[c], c * samples)
+        send.audio({
+          id: SENDER_ID,
+          channels: channels.length,
+          samples,
+          rate: sampleRate,
+          data: new Uint8Array(flat.buffer),
+        })
+      })
+      set({ audioRunning: true })
+    } catch (err) {
+      set({ audioRunning: false, audioError: err instanceof Error ? err.message : String(err) })
+    }
+
     set({ enabled: true, error: null, runtimeMissing: false, framesSent: 0 })
   },
 
   async disable() {
     getCompositor()?.attachProgramTap(null)
+    await getAudioMixer()?.attachProgrammeAudioTap(null)
     await window.glorycast?.ndi?.send?.stop(SENDER_ID)
-    set({ enabled: false, connections: 0 })
+    set({ enabled: false, connections: 0, audioRunning: false, audioError: null })
   },
 
   async refresh() {
@@ -188,7 +226,7 @@ export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
     if (!send) return
     const rows = await send.status()
     const mine = rows.find(r => r.id === SENDER_ID)
-    set({ connections: mine?.connections ?? 0 })
+    set({ connections: mine?.connections ?? 0, audioSamples: mine?.audioSamples ?? 0 })
   },
 }), {
   name: 'gc-ndi-output',

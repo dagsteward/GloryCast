@@ -12,10 +12,13 @@
 // feed WILL clip at some point and clipping the stream is unrecoverable.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { ProgrammeAudioTap, type AudioTapBlock } from './audioTap'
+
 export interface ChannelState {
   id: string
   label: string
   /** Linear gain, 0..2 (unity = 1). */
+
   gain: number
   muted: boolean
   soloed: boolean
@@ -300,6 +303,7 @@ export class AudioMixer {
   private readonly sends = new Map<string, Map<string, number>>()
   private auxSeq = 0
   private readonly masterBuffer: Float32Array<ArrayBuffer>
+  private programmeTap: ProgrammeAudioTap | null = null
   private masterPeakHold = 0
   private masterClipped = false
 
@@ -482,6 +486,30 @@ export class AudioMixer {
 
   get outputStream(): MediaStream {
     return this.destination.stream
+  }
+
+  /**
+   * Hand the finished mix to something that wants the samples themselves —
+   * NDI output, today — or pass null to stop.
+   *
+   * Tapped at the analyser, after the limiter, which is the same point the
+   * operator monitors. Tapping anywhere else would mean the sound going out
+   * over NDI was not the sound in the room's headphones, and a mismatch like
+   * that is only ever discovered by the audience.
+   */
+  async attachProgrammeAudioTap(
+    onBlock: ((block: AudioTapBlock) => void) | null,
+  ): Promise<void> {
+    if (!onBlock) {
+      this.programmeTap?.stop()
+      return
+    }
+    this.programmeTap ??= new ProgrammeAudioTap(this.context, 2)
+    await this.programmeTap.start(this.masterAnalyser, onBlock)
+  }
+
+  get programmeAudioTapRunning(): boolean {
+    return this.programmeTap?.running ?? false
   }
 
   get sampleRate(): number {
