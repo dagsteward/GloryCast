@@ -43,6 +43,76 @@ export class BillingService {
     return this.stripe
   }
 
+  /**
+   * What each configured price actually is, according to Stripe.
+   *
+   * A price ID in an environment variable says nothing about the price's
+   * shape, and the shape is what decides whether checkout works: Stripe
+   * refuses a recurring price in payment mode and a one-time price in
+   * subscription mode. Both failures happen at session creation — in front
+   * of a customer who has already decided to pay, with the error visible
+   * to them and not to us.
+   *
+   * So the shapes are checked here, where finding a mistake costs nothing.
+   */
+  async priceReport(): Promise<{
+    enabled: boolean
+    prices: Record<string, unknown>
+    problems: string[]
+  }> {
+    const problems: string[] = []
+    const prices: Record<string, unknown> = {}
+    if (!this.stripe) return { enabled: false, prices, problems: ['Stripe is not configured.'] }
+
+    // The mode each kind is sold in, and therefore the shape it needs.
+    const wanted: Array<[string, string | undefined, boolean]> = [
+      ['perpetual', this.config.get<string>('stripe.pricePerpetual'), false],
+      ['renewal', this.config.get<string>('stripe.priceRenewal'), false],
+      ['renewal-monthly', this.config.get<string>('stripe.priceRenewalMonthly'), true],
+    ]
+
+    for (const [kind, id, mustRecur] of wanted) {
+      if (!id) {
+        prices[kind] = { configured: false }
+        problems.push(`${kind}: no price is configured, so it cannot be bought.`)
+        continue
+      }
+      try {
+        const price = await this.stripe.prices.retrieve(id)
+        const recurs = Boolean(price.recurring)
+        prices[kind] = {
+          configured: true,
+          active: price.active,
+          amount: price.unit_amount,
+          currency: price.currency,
+          recurring: recurs,
+          interval: price.recurring?.interval ?? null,
+        }
+        if (recurs !== mustRecur) {
+          problems.push(
+            mustRecur
+              ? `${kind}: this price is one-time, but it is sold as a subscription. `
+                + 'Checkout will fail. Create a recurring monthly price instead.'
+              : `${kind}: this price is recurring, but it is sold as a single `
+                + 'payment. Checkout will fail. Create a one-time price instead.',
+          )
+        }
+        if (mustRecur && recurs && price.recurring?.interval !== 'month') {
+          problems.push(`${kind}: bills every ${price.recurring?.interval}, not monthly.`)
+        }
+        if (!price.active) {
+          problems.push(`${kind}: this price is archived in Stripe and will be refused.`)
+        }
+      } catch (e) {
+        // The detail goes to the log, not to an anonymous caller.
+        this.logger.error(`Price ${kind} (${id}) could not be read: ${e instanceof Error ? e.message : e}`)
+        prices[kind] = { configured: true, readable: false }
+        problems.push(`${kind}: Stripe does not recognise this price id.`)
+      }
+    }
+    return { enabled: this.enabled, prices, problems }
+  }
+
   /** Hosted Checkout for the perpetual licence, or for a renewal. */
   async createCheckout(input: {
     kind: 'perpetual' | 'renewal' | 'renewal-monthly'

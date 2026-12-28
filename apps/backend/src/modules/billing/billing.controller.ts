@@ -31,6 +31,22 @@ export class BillingController {
     return { enabled: this.billing.enabled }
   }
 
+  /**
+   * What Stripe says each configured price actually is.
+   *
+   * Public on purpose: everything here — the amount, the currency, whether
+   * it recurs — is shown to the buyer at checkout anyway, and publishing it
+   * means the pricing page can be checked against what will really be
+   * charged. A page promising $7.99 while Stripe charges $9.99 is a problem
+   * worth being able to catch from outside.
+   */
+  @Public()
+  @Get('prices')
+  @ApiOperation({ summary: 'Check each configured price against Stripe' })
+  async prices() {
+    return this.billing.priceReport()
+  }
+
   @Public()
   @Post('checkout')
   @ApiOperation({ summary: 'Start a hosted Stripe Checkout session' })
