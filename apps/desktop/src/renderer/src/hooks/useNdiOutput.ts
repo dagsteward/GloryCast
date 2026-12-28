@@ -16,6 +16,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { getCompositor } from './useCompositor'
 import { getAudioMixer } from './useAudioMixer'
+import { useVerticalStore, VERTICAL_FEED } from '../stores/verticalStore'
 
 export type NdiSize = '720p' | '1080p' | '1440p' | '4k'
 
@@ -79,6 +80,23 @@ export const NDI_SIZES: Record<NdiSize, {
 }
 
 const SENDER_ID = 'program'
+const VERTICAL_SENDER_ID = 'vertical'
+
+/**
+ * What each vertical rate costs, measured on this machine with a 720p
+ * programme sender also running, as nearly every operator will have.
+ *
+ * The jump between 15 and 25 is not a gentle curve — it is the point where
+ * composing a second 1080x1920 picture stops fitting in the frame budget,
+ * and everything downstream of the compositor slows with it.
+ */
+export const VERTICAL_RATES: Array<{
+  fps: number; note: string; safe: boolean
+}> = [
+  { fps: 15, note: 'leaves the compositor around 50fps — comfortable', safe: true },
+  { fps: 25, note: 'drops the compositor to about 21fps, so the stream stutters too', safe: false },
+  { fps: 30, note: 'drops the compositor to about 22fps, so the stream stutters too', safe: false },
+]
 
 interface NdiOutputState {
   enabled: boolean
@@ -102,6 +120,28 @@ interface NdiOutputState {
   connections: number
   framesSent: number
 
+  /**
+   * The vertical feed as a second NDI source, so a phone-shaped programme
+   * can go to a conferencing app or another switcher without anyone first
+   * cropping the wide one and losing two thirds of it.
+   *
+   * No size of its own: it takes the vertical feed's shape, because a
+   * second shape picker would only let the operator choose one that does
+   * not match, and a 9:16 feed squeezed into 16:9 is the bug this whole
+   * pipeline exists to avoid.
+   */
+  verticalEnabled: boolean
+  verticalName: string
+  verticalFps: number
+  verticalError: string | null
+  verticalFramesSent: number
+  verticalConnections: number
+
+  setVerticalName: (name: string) => void
+  setVerticalFps: (fps: number) => void
+  enableVertical: () => Promise<void>
+  disableVertical: () => Promise<void>
+
   setName: (name: string) => void
   setSize: (size: NdiSize) => void
   setFps: (fps: number) => void
@@ -123,6 +163,28 @@ export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
   runtimeMissing: false,
   connections: 0,
   framesSent: 0,
+
+  verticalEnabled: false,
+  verticalName: 'GloryCast Vertical',
+  // 15, not 30, and the reason is measured rather than cautious. A
+  // 1080x1920 feed has to be composed separately from programme, and on this
+  // hardware doing that thirty times a second alongside a 720p programme
+  // sender takes the whole compositor from 97fps to 22 — below the output
+  // rate, so the stream itself stutters. At 15 it holds 50. A default that
+  // quietly degrades the main broadcast to improve a secondary feed has its
+  // priorities backwards.
+  verticalFps: 15,
+  verticalError: null,
+  verticalFramesSent: 0,
+  verticalConnections: 0,
+
+  setVerticalName: name => set({ verticalName: name.slice(0, 64) }),
+  setVerticalFps: fps => {
+    set({ verticalFps: fps })
+    if (get().verticalEnabled) {
+      void get().disableVertical().then(() => get().enableVertical())
+    }
+  },
 
   setName: name => set({ name: name.slice(0, 64) }),
 
@@ -221,12 +283,59 @@ export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
     set({ enabled: false, connections: 0, audioRunning: false, audioError: null })
   },
 
+  async enableVertical() {
+    const send = window.glorycast?.ndi?.send
+    if (!send) { set({ verticalError: 'This build cannot send NDI.' }); return }
+
+    const vert = useVerticalStore.getState()
+    if (!vert.enabled) {
+      set({ verticalError: 'Turn the vertical feed on first — there is nothing to send yet.' })
+      return
+    }
+
+    const compositor = getCompositor()
+    if (!compositor) { set({ verticalError: 'The compositor is not running yet.' }); return }
+
+    const { width, height } = vert.shape
+    const fps = get().verticalFps
+
+    const started = await send.start({
+      id: VERTICAL_SENDER_ID, name: get().verticalName, width, height, fps,
+    })
+    if (!started.ok) { set({ verticalError: started.error, verticalEnabled: false }); return }
+
+    let n = 0
+    compositor.attachProgramTap({
+      width, height, fps,
+      onFrame: (data, w, h) => {
+        send.frame({ id: VERTICAL_SENDER_ID, width: w, height: h, data })
+        if (++n % 30 === 0) set({ verticalFramesSent: n })
+      },
+    }, VERTICAL_FEED)
+
+    // Deliberately no audio on this sender. It would be the same mix twice
+    // on the network, and a receiver taking both would hear it doubled —
+    // the vertical feed is a reframing of the same show, not a second one.
+    set({ verticalEnabled: true, verticalError: null, verticalFramesSent: 0 })
+  },
+
+  async disableVertical() {
+    getCompositor()?.attachProgramTap(null, VERTICAL_FEED)
+    await window.glorycast?.ndi?.send?.stop(VERTICAL_SENDER_ID)
+    set({ verticalEnabled: false, verticalConnections: 0 })
+  },
+
   async refresh() {
     const send = window.glorycast?.ndi?.send
     if (!send) return
     const rows = await send.status()
     const mine = rows.find(r => r.id === SENDER_ID)
-    set({ connections: mine?.connections ?? 0, audioSamples: mine?.audioSamples ?? 0 })
+    const vert = rows.find(r => r.id === VERTICAL_SENDER_ID)
+    set({
+      connections: mine?.connections ?? 0,
+      audioSamples: mine?.audioSamples ?? 0,
+      verticalConnections: vert?.connections ?? 0,
+    })
   },
 }), {
   name: 'gc-ndi-output',
@@ -240,12 +349,21 @@ export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
    * what an upgrade looks like.
    */
   migrate: (stored: unknown) => {
-    const s = (stored ?? {}) as Partial<{ name: string; size: string; fps: number }>
+    const s = (stored ?? {}) as Partial<{
+      name: string; size: string; fps: number
+      verticalName: string; verticalFps: number
+    }>
     const size: NdiSize = (s.size && s.size in NDI_SIZES) ? s.size as NdiSize : '720p'
     return {
       name: typeof s.name === 'string' && s.name.trim() ? s.name : 'GloryCast Programme',
       size,
       fps: Math.max(1, Math.min(NDI_SIZES[size].maxFps, Math.round(Number(s.fps) || 30))),
+      // Carried through rather than dropped: a migration that quietly resets
+      // a name the operator typed is a small betrayal they will not report,
+      // they will just retype it and trust the settings slightly less.
+      verticalName: typeof s.verticalName === 'string' && s.verticalName.trim()
+        ? s.verticalName : 'GloryCast Vertical',
+      verticalFps: Math.max(1, Math.min(60, Math.round(Number(s.verticalFps) || 15))),
     }
   },
   // Belt and braces: migrate only runs when the version differs, and a
@@ -258,5 +376,8 @@ export const useNdiOutput = create<NdiOutputState>()(persist((set, get) => ({
   // Deliberately not persisting `enabled`: an app that starts sending on
   // launch, before the operator has looked at it, is a surprise on a
   // service morning. Settings persist; the switch does not.
-  partialize: s => ({ name: s.name, size: s.size, fps: s.fps }),
+  partialize: s => ({
+    name: s.name, size: s.size, fps: s.fps,
+    verticalName: s.verticalName, verticalFps: s.verticalFps,
+  }),
 }))
