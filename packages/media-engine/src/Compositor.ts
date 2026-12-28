@@ -394,7 +394,7 @@ export class Compositor {
       this.uploadSources()
       this.renderProgram(now)
       this.renderPreview(now)
-      this.renderTap(now)
+      this.renderTaps(now)
     } catch (err) {
       this.stop()
       this.emit('error', err instanceof Error ? err : new Error(String(err)))
@@ -821,7 +821,12 @@ export class Compositor {
    * bottom-up, so they are reversed on the way out; the reversal rides along
    * with a copy that has to happen regardless, and costs close to nothing.
    */
-  private tap: {
+  /**
+   * One tap per feed, keyed by output id. A single tap would mean the
+   * vertical NDI sender and the programme one could not run at once, which
+   * is precisely the pairing the dual-format pipeline exists for.
+   */
+  private taps = new Map<string, {
     width: number
     height: number
     intervalMs: number
@@ -833,17 +838,26 @@ export class Compositor {
         hop copies it, so it is free again the moment the call returns. */
     out: Uint8Array
     lastAt: number
-  } | null = null
+  }>()
 
+  /**
+   * Tap a feed's composited picture, for anything that wants the pixels
+   * rather than a canvas — NDI output, today.
+   *
+   * `outputId` selects which feed. Omitted, it is the primary programme;
+   * pass the vertical feed's id to tap that instead, and the two run
+   * independently, each at its own shape and rate.
+   */
   attachProgramTap(opts: {
     width: number
     height: number
     fps: number
     onFrame: (data: Uint8Array, width: number, height: number) => void
-  } | null): void {
-    if (this.tap) {
-      this.tap.target.dispose()
-      this.tap = null
+  } | null, outputId: string = PRIMARY_OUTPUT): void {
+    const existing = this.taps.get(outputId)
+    if (existing) {
+      existing.target.dispose()
+      this.taps.delete(outputId)
     }
     if (!opts) return
 
@@ -851,7 +865,7 @@ export class Compositor {
     // odd one breaks chroma subsampling downstream.
     const w = Math.max(2, Math.round(opts.width / 2) * 2)
     const h = Math.max(2, Math.round(opts.height / 2) * 2)
-    this.tap = {
+    this.taps.set(outputId, {
       width: w,
       height: h,
       intervalMs: 1000 / Math.max(1, Math.min(60, opts.fps)),
@@ -860,33 +874,51 @@ export class Compositor {
       raw: new Uint8Array(w * h * 4),
       out: new Uint8Array(w * h * 4),
       lastAt: 0,
-    }
+    })
   }
 
-  /** True while something is taking programme frames. */
+  /** True while something is taking frames from this feed. */
+  isTappingOutput(outputId: string = PRIMARY_OUTPUT): boolean {
+    return this.taps.has(outputId)
+  }
+
+  /** True while anything at all is being tapped. */
   get isTapping(): boolean {
-    return this.tap !== null
+    return this.taps.size > 0
   }
 
-  private renderTap(now: number): void {
-    const tap = this.tap
-    if (!tap) return
-    if (now - tap.lastAt < tap.intervalMs - 0.5) return
-    tap.lastAt = now
+  private renderTaps(now: number): void {
+    for (const [outputId, tap] of this.taps) {
+      if (now - tap.lastAt < tap.intervalMs - 0.5) continue
+      tap.lastAt = now
 
-    const gl = this.gl
-    // Programme's own scene, composed for this size rather than scaled from
-    // the canvas — so a tap at 720p is a 720p composition, not a resample.
-    this.drawScene(this.programScene, tap.target)
-    tap.target.bind()
-    gl.readPixels(0, 0, tap.width, tap.height, gl.RGBA, gl.UNSIGNED_BYTE, tap.raw)
+      const out = this.outputs.get(outputId)
+      // A tap on a feed that has gone away draws nothing rather than
+      // falling back to programme: silently sending the wrong picture is
+      // worse than sending none, because nobody looks for it.
+      if (outputId !== PRIMARY_OUTPUT && !out) continue
 
-    const rowBytes = tap.width * 4
-    for (let y = 0; y < tap.height; y++) {
-      const src = (tap.height - 1 - y) * rowBytes
-      tap.out.set(tap.raw.subarray(src, src + rowBytes), y * rowBytes)
+      const gl = this.gl
+
+      // Composed into the tap's own target rather than read from the feed's.
+      //
+      // Reading out.from looked like an obvious saving — renderOutput has
+      // already composed this feed on this very frame — and it produced a
+      // uniformly black picture. Feeds share one scratch surface and each
+      // has a column on it (originX), so reading at 0,0 is not reading that
+      // feed. The duplicate composition is the price of correctness here.
+      const scene = out?.scene ?? this.programScene
+      this.drawScene(scene, tap.target, out)
+      tap.target.bind()
+      gl.readPixels(0, 0, tap.width, tap.height, gl.RGBA, gl.UNSIGNED_BYTE, tap.raw)
+
+      const rowBytes = tap.width * 4
+      for (let y = 0; y < tap.height; y++) {
+        const src = (tap.height - 1 - y) * rowBytes
+        tap.out.set(tap.raw.subarray(src, src + rowBytes), y * rowBytes)
+      }
+      tap.onFrame(tap.out, tap.width, tap.height)
     }
-    tap.onFrame(tap.out, tap.width, tap.height)
   }
 
   // ─── Output capture ────────────────────────────────────────────────────────

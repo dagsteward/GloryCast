@@ -253,3 +253,60 @@ and that should be said plainly rather than assumed.
 
 **Still absent:** audio, a sender for the vertical feed, and macOS, where
 the runtime lookup exists but has never been exercised.
+
+
+## The vertical feed as a second source — 28 Dec 2026
+
+Both feeds now publish at once, as `GloryCast Programme` and
+`GloryCast Vertical`. Taps are keyed by output id rather than there being
+one per compositor, which is what allows the pair.
+
+The vertical sender has no size of its own: it takes the vertical feed's
+shape. A second size picker would only let the operator choose one that did
+not match what was being composed, and a 9:16 feed squeezed into 16:9 is the
+exact failure the dual-format pipeline exists to prevent.
+
+Audio goes on the programme source only. The same mix on both would be the
+same sound twice on the network, and a receiver taking both would hear it
+doubled — the vertical feed is a reframing of one show, not a second one.
+
+### It costs more than its pixel count suggests
+
+The vertical picture has to be composed separately from programme, so the
+tap pays for a whole second composition rather than just a readback. The
+readback alone is only 4.8 ms at 1080x1920. The composition is most of it:
+
+| | compositor |
+|---|---|
+| nothing sending | 144 fps |
+| programme 720p at 30 | 97–109 fps |
+| + vertical 1080x1920 at **15** | **50–63 fps** |
+| + vertical 1080x1920 at 25 | 21 fps |
+| + vertical 1080x1920 at 30 | 22 fps |
+
+The jump between 15 and 25 is not a gentle curve: it is where the second
+composition stops fitting in the frame budget. At 25 and above the whole
+compositor falls below the output rate, so **the main stream stutters too**
+— which is why the default is 15 and the panel states the cost of each
+choice rather than implying they are equivalent.
+
+### A saving that was not one
+
+Reading `out.from` instead of composing again looked obviously right:
+`renderOutput` has already composed that feed on the same frame. It produced
+a uniformly black picture. Feeds share one scratch surface and each has a
+column on it (`originX`), so reading at 0,0 is not reading that feed. The
+duplicate composition is the price of correctness, and the measured numbers
+above are what it costs.
+
+### Verified
+
+```
+  senders   : program 1280x720@30 | vertical 1080x1920@15
+  on network: MSI (GloryCast Programme) | MSI (GloryCast Vertical)
+  received  : 1080x1920  (aspect 0.563, 9:16 = 0.563)
+  mid column: green | green | green | green | black
+```
+
+Green down the middle is right: a 9:16 crop of colour bars sits on the
+centre bar, and the pattern's lower strip is black.
