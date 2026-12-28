@@ -80,7 +80,10 @@ export default () => ({
     // customer eligible for updates. Left empty, checkout refuses rather
     // than charging for a price nobody configured.
     pricePerpetual: process.env.STRIPE_PRICE_PERPETUAL ?? '',
-    priceRenewal:   process.env.STRIPE_PRICE_RENEWAL   ?? '',
+    priceRenewal:
+      process.env.STRIPE_PRICE_RENEWAL_ONCE
+      ?? process.env.STRIPE_PRICE_RENEWAL
+      ?? '',
     // The same update eligibility paid monthly instead of yearly. This one
     // must be a RECURRING price in Stripe; the other two must not be.
     priceRenewalMonthly: process.env.STRIPE_PRICE_RENEWAL_MONTHLY ?? '',
