@@ -1,6 +1,6 @@
 {
   "name": "@glorycast/backend",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "GloryCast AI \u2014 Core API Server (NestJS)",
   "private": true,
   "scripts": {
