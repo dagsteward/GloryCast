@@ -27,7 +27,7 @@ export interface LicenceController {
   loading: boolean
   /** Null outside the desktop app. */
   deviceId: string | null
-  activate: (key: string) => Promise<{ ok: boolean; error?: string }>
+  activate: (key: string) => Promise<{ ok: boolean; error?: string; seatsFull?: boolean }>
   deactivate: () => Promise<void>
   refresh: () => Promise<void>
 }
@@ -90,7 +90,7 @@ export function useLicence(): LicenceController {
       publish(result.entitlement)
       return { ok: true }
     }
-    return { ok: false, error: result.error }
+    return { ok: false, error: result.error, seatsFull: result.seatsFull }
   }, [])
 
   const deactivate = useCallback(async () => {

@@ -21,9 +21,14 @@ export function LicenceDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  // Set only when the server refused because every machine is in use. The
+  // offer to buy one belongs here and nowhere else: it is the one moment
+  // the operator actually wants it.
+  const [seatsFull, setSeatsFull] = useState(false)
+  const [bought, setBought] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open) { setError(null); setDone(false); setKey('') }
+    if (!open) { setError(null); setDone(false); setKey(''); setSeatsFull(false); setBought(null) }
   }, [open])
 
   // Escape closes, as with any modal.
@@ -38,6 +43,7 @@ export function LicenceDialog({ open, onClose }: { open: boolean; onClose: () =>
     if (!key.trim() || busy) return
     setBusy(true)
     setError(null)
+    setSeatsFull(false)
 
     const result = await activate(key)
     setBusy(false)
@@ -47,6 +53,7 @@ export function LicenceDialog({ open, onClose }: { open: boolean; onClose: () =>
       setTimeout(onClose, 1400)
     } else {
       setError(result.error ?? 'Activation failed.')
+      setSeatsFull(Boolean(result.seatsFull))
     }
   }
 
@@ -147,6 +154,38 @@ export function LicenceDialog({ open, onClose }: { open: boolean; onClose: () =>
 
                   {error && (
                     <p className="text-[11.5px] leading-relaxed text-red-400/90">{error}</p>
+                  )}
+
+                  {seatsFull && (
+                    <div className="rounded-lg border border-[rgb(var(--accent))]/30 bg-[rgb(var(--accent))]/[0.07] p-3 space-y-2">
+                      <p className="text-[11.5px] leading-relaxed text-[var(--gc-text-2)]">
+                        Add a machine for <b className="text-[var(--gc-text-1)]">$99</b>, bought once
+                        like the licence. Or free one up by deactivating GloryCast on a machine you
+                        are no longer using.
+                      </p>
+                      <button
+                        onClick={async () => {
+                          const r = await window.glorycast?.licence?.addMachines(key.trim())
+                          setBought(
+                            r?.ok
+                              ? (r.copied
+                                  ? 'Opened in your browser — your licence key is on the clipboard, ready to paste.'
+                                  : 'Opened in your browser.')
+                              : 'Could not open the browser. The page is at /pricing.html on your GloryCast server.',
+                          )
+                        }}
+                        className="w-full h-9 rounded-lg text-[12px] font-semibold bg-[rgb(var(--accent))] text-white hover:brightness-110 transition"
+                      >
+                        Add a machine — $99
+                      </button>
+                      {bought && (
+                        <p className="text-[11px] leading-relaxed text-[var(--gc-text-3)]">{bought}</p>
+                      )}
+                      <p className="text-[11px] leading-relaxed text-[var(--gc-text-3)]">
+                        Once paid, come back and activate again — there is no new key and nothing
+                        to reinstall.
+                      </p>
+                    </div>
                   )}
 
                   <button
