@@ -54,5 +54,18 @@ export function defineNdiStructs(koffi: KoffiLike): void {
     timestamp: 'int64_t',
   })
 
+  // Planar 32-bit float, which is exactly what Web Audio produces — so the
+  // programme mix reaches NDI without a format conversion anywhere.
+  koffi.struct('NDIlib_audio_frame_v2_t', {
+    sample_rate: 'int',
+    no_channels: 'int',
+    no_samples: 'int',
+    timecode: 'int64_t',
+    p_data: 'float *',
+    channel_stride_in_bytes: 'int',
+    p_metadata: 'const char *',
+    timestamp: 'int64_t',
+  })
+
   _defined = true
 }

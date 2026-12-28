@@ -5,13 +5,14 @@
  * Meet, so the panel says so plainly rather than assuming NDI is the point.
  */
 import { useEffect } from 'react'
-import { Radio, AlertCircle, ExternalLink, Users } from 'lucide-react'
+import { Radio, AlertCircle, ExternalLink, Users, Volume2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useNdiOutput, NDI_SIZES, type NdiSize } from '../../hooks/useNdiOutput'
 
 export function NdiOutputPanel() {
   const {
     enabled, name, size, fps, error, runtimeMissing, connections, framesSent,
+    audioRunning, audioError, audioSamples, audioRate,
     setName, setSize, setFps, enable, disable, refresh,
   } = useNdiOutput()
 
@@ -156,6 +157,18 @@ export function NdiOutputPanel() {
           <span className="flex items-center gap-1.5 text-[10px] text-white/55">
             <Radio size={11} className="text-teal-300" />
             {framesSent.toLocaleString()} frames sent
+          </span>
+          <span
+            className="flex items-center gap-1.5 text-[10px] text-white/55"
+            title={audioError ?? undefined}
+          >
+            <Volume2 size={11} className={audioRunning ? 'text-teal-300' : 'text-amber-300'} />
+            {audioRunning
+              ? (audioSamples > 0
+                  // Samples mean nothing to an operator; seconds of sound do.
+                  ? `${Math.floor(audioSamples / (audioRate || 48000)).toLocaleString()}s of audio`
+                  : 'audio starting')
+              : 'video only — no audio'}
           </span>
           <span className="flex items-center gap-1.5 text-[10px] text-white/55">
             <Users size={11} className={connections > 0 ? 'text-teal-300' : 'text-white/25'} />

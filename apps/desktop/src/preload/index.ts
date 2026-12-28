@@ -106,6 +106,13 @@ contextBridge.exposeInMainWorld('glorycast', {
       return () => ipcRenderer.removeListener('ndi:frame', h)
     },
 
+    /** Sound from a received source, when it carries any. */
+    onAudio: (cb: (f: { id: string; channels: number; samples: number; rate: number; stride: number; data: Uint8Array }) => void) => {
+      const h = (_e: unknown, f: { id: string; channels: number; samples: number; rate: number; stride: number; data: Uint8Array }) => cb(f)
+      ipcRenderer.on('ndi:audio', h)
+      return () => ipcRenderer.removeListener('ndi:audio', h)
+    },
+
     /* Sending GloryCast's own output, so Zoom and Teams can take it as a
        camera through NDI Virtual Input. */
     send: {
@@ -117,10 +124,14 @@ contextBridge.exposeInMainWorld('glorycast', {
       /** Fire-and-forget: a frame must not wait on a round trip. */
       frame: (args: { id: string; width: number; height: number; data: Uint8Array }): void =>
         ipcRenderer.send('ndi:send:frame', args),
+      /** Also fire-and-forget: audio that waits on a round trip is audio that drops out. */
+      audio: (args: {
+        id: string; channels: number; samples: number; rate: number; data: Uint8Array
+      }): void => ipcRenderer.send('ndi:send:audio', args),
       stop: (id: string): Promise<boolean> => ipcRenderer.invoke('ndi:send:stop', id),
       status: (): Promise<Array<{
         id: string; name: string; width: number; height: number
-        fps: number; sent: number; connections: number
+        fps: number; sent: number; audioSamples: number; connections: number
       }>> => ipcRenderer.invoke('ndi:send:status'),
     },
   },

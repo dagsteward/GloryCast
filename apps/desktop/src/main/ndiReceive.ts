@@ -41,8 +41,15 @@ export function findNdiRuntime(): string | null {
 interface NdiApi {
   initialize: () => boolean
   recvCreate: (settings: unknown) => unknown
-  recvCapture: (recv: unknown, frame: Record<string, unknown>, a: null, m: null, ms: number) => number
+  recvCapture: (
+    recv: unknown,
+    frame: Record<string, unknown>,
+    audio: Record<string, unknown> | null,
+    m: null,
+    ms: number,
+  ) => number
   recvFreeVideo: (recv: unknown, frame: unknown) => void
+  recvFreeAudio: (recv: unknown, frame: unknown) => void
   recvDestroy: (recv: unknown) => void
   decode: (ptr: unknown, type: string, len: number) => Buffer
 }
@@ -68,7 +75,8 @@ function api(): NdiApi | null {
     _api = {
       initialize:    lib.func('bool NDIlib_initialize()'),
       recvCreate:    lib.func('void * NDIlib_recv_create_v3(const NDIlib_recv_create_v3_t *)'),
-      recvCapture:   lib.func('int NDIlib_recv_capture_v2(void *, _Out_ NDIlib_video_frame_v2_t *, void *, void *, uint32_t)'),
+      recvCapture:   lib.func('int NDIlib_recv_capture_v2(void *, _Out_ NDIlib_video_frame_v2_t *, _Out_ NDIlib_audio_frame_v2_t *, void *, uint32_t)'),
+      recvFreeAudio: lib.func('void NDIlib_recv_free_audio_v2(void *, const NDIlib_audio_frame_v2_t *)'),
       recvFreeVideo: lib.func('void NDIlib_recv_free_video_v2(void *, const NDIlib_video_frame_v2_t *)'),
       recvDestroy:   lib.func('void NDIlib_recv_destroy(void *)'),
       decode:        koffi.decode,
@@ -90,6 +98,9 @@ interface Receiver {
   width: number
   height: number
   frames: number
+  /** Samples per channel received, so a silent source is distinguishable
+   *  from one sending no audio at all. */
+  audioSamples: number
 }
 
 const _receivers = new Map<string, Receiver>()
@@ -103,7 +114,37 @@ const _receivers = new Map<string, Receiver>()
 function startPump(win: BrowserWindow, r: Receiver, a: NdiApi): void {
   r.timer = setInterval(() => {
     const frame: Record<string, unknown> = {}
-    const type = a.recvCapture(r.handle, frame, null, null, 0)
+    const audio: Record<string, unknown> = {}
+    const type = a.recvCapture(r.handle, frame, audio, null, 0)
+
+    // 2 is audio. Sources that carry sound deliver it interleaved with the
+    // picture on the same capture call, so ignoring it does not merely lose
+    // the sound — it leaves NDI's buffers unfreed.
+    if (type === 2) {
+      const channels = audio.no_channels as number
+      const samples = audio.no_samples as number
+      try {
+        if (channels > 0 && samples > 0) {
+          const stride = audio.channel_stride_in_bytes as number
+          const raw = a.decode(audio.p_data, 'uint8_t', stride * channels)
+          r.audioSamples += samples
+          if (!win.isDestroyed()) {
+            win.webContents.send('ndi:audio', {
+              id: r.id,
+              channels,
+              samples,
+              rate: audio.sample_rate as number,
+              stride,
+              data: raw,
+            })
+          }
+        }
+      } finally {
+        a.recvFreeAudio(r.handle, audio)
+      }
+      return
+    }
+
     if (type !== 1) return
 
     const w = frame.xres as number
@@ -151,7 +192,7 @@ export function registerNdiReceive(getWindow: () => BrowserWindow | null): void 
     })
     if (!handle) return { ok: false, error: `Could not open "${payload.name}".` }
 
-    const r: Receiver = { id: payload.id, handle, timer: null as never, width: 0, height: 0, frames: 0 }
+    const r: Receiver = { id: payload.id, handle, timer: null as never, width: 0, height: 0, frames: 0, audioSamples: 0 }
     _receivers.set(payload.id, r)
     startPump(win, r, a)
     return { ok: true }
