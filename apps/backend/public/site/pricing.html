@@ -55,7 +55,7 @@
       <p class="eyebrow">Pricing</p>
       <h2>Buy it once. It stays yours.</h2>
       <p class="section-lede center">
-        No monthly fee, no seat counting, nothing that stops working because a
+        No monthly fee, no per-viewer charges, nothing that stops working because a
         card expired. One payment for a licence that keeps running on your own
         machine, for as long as you use it.
       </p>
@@ -161,7 +161,7 @@
           <h3>What you never pay for</h3>
           <ul class="never">
             <li>Per destination — stream to as many places as you like</li>
-            <li>Per seat, per operator, per camera</li>
+            <li>Per operator, per viewer, per camera</li>
             <li>Removing a watermark</li>
             <li>Cloud minutes, encoding minutes or storage</li>
             <li>A higher tier to reach 4K, NDI or vertical</li>
@@ -170,11 +170,27 @@
              us to read.</p>
         </div>
 
-        <div class="side-card rise">
+        <div class="side-card rise" id="seats-card">
           <h3>Need more machines?</h3>
-          <p>Multi-site, a teaching campus, a hire fleet —
-             <a href="/support.html">tell us the shape of it</a>
-             and we will price it properly.</p>
+          <p>A licence covers two. Add as many as you need at <b>$99 each</b>,
+             bought once like the licence itself — they do not expire and
+             there is nothing further to pay.</p>
+
+          <label class="renew-label" for="seat-key">Your licence key</label>
+          <input class="renew-key" id="seat-key" type="text" spellcheck="false"
+                 autocomplete="off" placeholder="GC-XXXX-XXXX-XXXX-XXXX"
+                 aria-describedby="seat-error">
+          <div class="renew-opts">
+            <button class="btn btn-ghost" id="seat-buy" style="width:100%">
+              <b>Add machines — $99 each</b><i>Choose how many at checkout</i>
+            </button>
+          </div>
+          <p class="price-err" id="seat-error" role="status"></p>
+          <p class="renew-note">The new machines can be activated straight away
+             — nothing to reinstall, and no new key. Multi-site, a teaching
+             campus or a hire fleet?
+             <a href="/support.html">Tell us the shape of it</a> and we will
+             price it properly.</p>
         </div>
       </div>
     </div>
