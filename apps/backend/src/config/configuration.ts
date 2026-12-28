@@ -80,10 +80,16 @@ export default () => ({
     // customer eligible for updates. Left empty, checkout refuses rather
     // than charging for a price nobody configured.
     pricePerpetual: process.env.STRIPE_PRICE_PERPETUAL ?? '',
-    priceRenewal:   process.env.STRIPE_PRICE_RENEWAL   ?? '',
+    priceRenewal:
+      process.env.STRIPE_PRICE_RENEWAL_ONCE
+      ?? process.env.STRIPE_PRICE_RENEWAL
+      ?? '',
     // The same update eligibility paid monthly instead of yearly. This one
     // must be a RECURRING price in Stripe; the other two must not be.
     priceRenewalMonthly: process.env.STRIPE_PRICE_RENEWAL_MONTHLY ?? '',
+    // The same twelve months charged automatically once a year. Must be a
+    // RECURRING yearly price; STRIPE_PRICE_RENEWAL must not be.
+    priceRenewalAnnual: process.env.STRIPE_PRICE_RENEWAL_ANNUAL ?? '',
     /** Seats a perpetual licence grants, and its term before renewal. */
     seats:    parseInt(process.env.STRIPE_LICENCE_SEATS ?? '2', 10),
     termDays: parseInt(process.env.STRIPE_LICENCE_DAYS  ?? '365', 10),
@@ -91,6 +97,9 @@ export default () => ({
     // February subscriber briefly ineligible between payments, and nobody
     // would thank us for the arithmetic being technically correct.
     termDaysMonthly: parseInt(process.env.STRIPE_LICENCE_DAYS_MONTHLY ?? '32', 10),
+    // Same reasoning a year out: Stripe charges on the anniversary, and a
+    // term of exactly 365 days would lapse in the hours before it does.
+    termDaysAnnual: parseInt(process.env.STRIPE_LICENCE_DAYS_ANNUAL ?? '370', 10),
   },
 
   throttle: {

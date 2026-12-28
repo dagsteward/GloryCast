@@ -83,20 +83,30 @@
    key is checked for shape here only to spare a round trip — whether it
    exists at all is the server's business, and only the server can say. */
 (function () {
-  const btn = document.getElementById('renew')
-  if (!btn) return
-  const monthly = document.getElementById('renew-monthly')
   const field = document.getElementById('renew-key')
+  if (!field) return
   const err = document.getElementById('renew-error')
-  const labels = new Map([[btn, btn.innerHTML]])
-  if (monthly) labels.set(monthly, monthly.innerHTML)
+
+  // Every button sends the same request but for its own kind. Keeping that
+  // in one table means a fourth way to pay is one line, not another copy of
+  // this handler.
+  const BUTTONS = [
+    ['renew-annual', 'renewal-annual'],
+    ['renew-monthly', 'renewal-monthly'],
+    ['renew', 'renewal'],
+  ]
+  const labels = new Map()
+  for (const [id] of BUTTONS) {
+    const el = document.getElementById(id)
+    if (el) labels.set(el, el.innerHTML)
+  }
+  if (!labels.size) return
 
   // Loose on purpose. Anchoring the exact group count would reject a future
   // key format and tell a paying customer their valid key is wrong.
   const PLAUSIBLE = /^GC-[0-9A-Z-]{8,}$/i
 
-  const go = async (kind) => {
-    const pressed = kind === 'renewal-monthly' ? monthly : btn
+  const go = async (kind, pressed) => {
     err.textContent = ''
     const key = (field.value || '').trim().toUpperCase()
     if (!key) {
@@ -137,11 +147,17 @@
     }
   }
 
-  btn.addEventListener('click', () => go('renewal'))
-  if (monthly) monthly.addEventListener('click', () => go('renewal-monthly'))
-  // Enter in the field is what anyone typing a key will press. It takes the
-  // yearly option, which is the cheaper of the two.
-  field.addEventListener('keydown', e => { if (e.key === 'Enter') go('renewal') })
+  for (const [id, kind] of BUTTONS) {
+    const el = document.getElementById(id)
+    if (el) el.addEventListener('click', () => go(kind, el))
+  }
+  // Enter is what anyone typing a key will press. It takes the yearly
+  // subscription: the cheapest option, and the one most people want.
+  field.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return
+    const el = document.getElementById('renew-annual')
+    if (el) go('renewal-annual', el)
+  })
 })();
 
 /* ── The mobile menu ───────────────────────────────────────────────────
