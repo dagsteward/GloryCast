@@ -54,7 +54,7 @@ export class BillingController {
     @Body() body: { kind?: string; email?: string; organisation?: string; licenceKey?: string },
     @Req() req: FastifyRequest,
   ) {
-    const KINDS = ['perpetual', 'renewal', 'renewal-monthly'] as const
+    const KINDS = ['perpetual', 'renewal', 'renewal-annual', 'renewal-monthly'] as const
     type Kind = typeof KINDS[number]
     const kind = (body?.kind ?? 'perpetual') as Kind
     if (!KINDS.includes(kind)) {

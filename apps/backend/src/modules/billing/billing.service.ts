@@ -65,13 +65,15 @@ export class BillingService {
     if (!this.stripe) return { enabled: false, prices, problems: ['Stripe is not configured.'] }
 
     // The mode each kind is sold in, and therefore the shape it needs.
-    const wanted: Array<[string, string | undefined, boolean]> = [
-      ['perpetual', this.config.get<string>('stripe.pricePerpetual'), false],
-      ['renewal', this.config.get<string>('stripe.priceRenewal'), false],
-      ['renewal-monthly', this.config.get<string>('stripe.priceRenewalMonthly'), true],
+    const wanted: Array<[string, string | undefined, 'once' | 'month' | 'year']> = [
+      ['perpetual', this.config.get<string>('stripe.pricePerpetual'), 'once'],
+      ['renewal', this.config.get<string>('stripe.priceRenewal'), 'once'],
+      ['renewal-annual', this.config.get<string>('stripe.priceRenewalAnnual'), 'year'],
+      ['renewal-monthly', this.config.get<string>('stripe.priceRenewalMonthly'), 'month'],
     ]
 
-    for (const [kind, id, mustRecur] of wanted) {
+    for (const [kind, id, shape] of wanted) {
+      const mustRecur = shape !== 'once'
       if (!id) {
         prices[kind] = { configured: false }
         problems.push(`${kind}: no price is configured, so it cannot be bought.`)
@@ -97,8 +99,10 @@ export class BillingService {
                 + 'payment. Checkout will fail. Create a one-time price instead.',
           )
         }
-        if (mustRecur && recurs && price.recurring?.interval !== 'month') {
-          problems.push(`${kind}: bills every ${price.recurring?.interval}, not monthly.`)
+        if (mustRecur && recurs && price.recurring?.interval !== shape) {
+          problems.push(
+            `${kind}: bills every ${price.recurring?.interval}, not every ${shape}.`,
+          )
         }
         if (!price.active) {
           problems.push(`${kind}: this price is archived in Stripe and will be refused.`)
@@ -115,7 +119,7 @@ export class BillingService {
 
   /** Hosted Checkout for the perpetual licence, or for a renewal. */
   async createCheckout(input: {
-    kind: 'perpetual' | 'renewal' | 'renewal-monthly'
+    kind: 'perpetual' | 'renewal' | 'renewal-annual' | 'renewal-monthly'
     email?: string
     organisation?: string
     /** Renewals name the licence being extended. */
@@ -139,16 +143,21 @@ export class BillingService {
       )
     }
 
-    const price =
-      input.kind === 'renewal-monthly'
-        ? this.config.get<string>('stripe.priceRenewalMonthly')
-        : input.kind === 'renewal'
-          ? this.config.get<string>('stripe.priceRenewal')
-          : this.config.get<string>('stripe.pricePerpetual')
+    const PRICE_FOR: Record<string, string> = {
+      'perpetual': 'stripe.pricePerpetual',
+      'renewal': 'stripe.priceRenewal',
+      'renewal-annual': 'stripe.priceRenewalAnnual',
+      'renewal-monthly': 'stripe.priceRenewalMonthly',
+    }
+    const price = this.config.get<string>(PRICE_FOR[input.kind])
     if (!price) {
       throw new BadRequestException('That product is not on sale yet.')
     }
-    const isRenewal = input.kind === 'renewal' || input.kind === 'renewal-monthly'
+    // Every renewal extends a licence that already exists, however it is paid.
+    const isRenewal = input.kind.startsWith('renewal')
+    // The two that keep charging until cancelled.
+    const isSubscription =
+      input.kind === 'renewal-monthly' || input.kind === 'renewal-annual'
     if (isRenewal && !input.licenceKey) {
       throw new BadRequestException('A renewal needs the licence it is renewing.')
     }
@@ -163,7 +172,7 @@ export class BillingService {
     }
 
     const session = await stripe.checkout.sessions.create({
-      mode: input.kind === 'renewal-monthly' ? 'subscription' : 'payment',
+      mode: isSubscription ? 'subscription' : 'payment',
       line_items: [{ price, quantity: 1 }],
       customer_email: input.email || undefined,
       // Stripe collects the organisation so the licence is issued in the
@@ -254,11 +263,22 @@ export class BillingService {
           this.logger.error(`Invoice ${invoice.id} names no subscription`)
           break
         }
-        await this.licensing.renew(
-          subId,
-          this.config.get<number>('stripe.termDaysMonthly') ?? 32,
-        )
-        this.logger.log(`Monthly renewal paid for subscription ${subId}`)
+        // The invoice says what was billed. Taking the term from the line
+        // item rather than assuming monthly is what lets one handler serve
+        // both subscriptions — and stops a yearly renewal being credited
+        // with a month.
+        const line = (invoice as unknown as {
+          lines?: { data?: Array<{ price?: { recurring?: { interval?: string } } }> }
+        }).lines?.data?.[0]
+        const interval = line?.price?.recurring?.interval
+        const term = interval === 'year'
+          ? this.config.get<number>('stripe.termDaysAnnual') ?? 370
+          : this.config.get<number>('stripe.termDaysMonthly') ?? 32
+        if (interval !== 'year' && interval !== 'month') {
+          this.logger.warn(`Invoice ${invoice.id} bills every ${interval}; treating as monthly`)
+        }
+        await this.licensing.renew(subId, term)
+        this.logger.log(`Renewal paid for subscription ${subId}, ${term} days`)
         break
       }
 
@@ -346,11 +366,11 @@ export class BillingService {
     const kind = session.metadata?.kind ?? 'perpetual'
     const email = session.customer_details?.email ?? session.customer_email ?? ''
 
-    if (kind === 'renewal' || kind === 'renewal-monthly') {
+    if (kind.startsWith('renewal')) {
       const key = session.metadata?.licenceKey ?? ''
       if (!key) { this.logger.error(`Renewal ${session.id} names no licence`); return }
 
-      if (kind === 'renewal-monthly') {
+      if (kind === 'renewal-monthly' || kind === 'renewal-annual') {
         // The subscription id has to be stored now. Every later invoice names
         // only the subscription, so without this the second month has no way
         // to find the licence it paid for.
@@ -361,12 +381,11 @@ export class BillingService {
           this.logger.error(`Monthly renewal ${session.id} has no subscription`)
           return
         }
-        await this.licensing.extendByKey(
-          key,
-          this.config.get<number>('stripe.termDaysMonthly') ?? 32,
-          subId,
-        )
-        this.logger.log(`Renewed ${key} monthly, subscription ${subId}`)
+        const term = kind === 'renewal-annual'
+          ? this.config.get<number>('stripe.termDaysAnnual') ?? 370
+          : this.config.get<number>('stripe.termDaysMonthly') ?? 32
+        await this.licensing.extendByKey(key, term, subId)
+        this.logger.log(`Renewed ${key} by subscription ${subId}, ${term} days`)
         return
       }
 
