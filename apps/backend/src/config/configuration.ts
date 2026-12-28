@@ -90,6 +90,9 @@ export default () => ({
     // The same twelve months charged automatically once a year. Must be a
     // RECURRING yearly price; STRIPE_PRICE_RENEWAL must not be.
     priceRenewalAnnual: process.env.STRIPE_PRICE_RENEWAL_ANNUAL ?? '',
+    // One extra machine, bought outright like the licence itself. Must be a
+    // one-time price; the buyer chooses how many at checkout.
+    priceSeat: process.env.STRIPE_PRICE_SEAT ?? '',
     /** Seats a perpetual licence grants, and its term before renewal. */
     seats:    parseInt(process.env.STRIPE_LICENCE_SEATS ?? '2', 10),
     termDays: parseInt(process.env.STRIPE_LICENCE_DAYS  ?? '365', 10),

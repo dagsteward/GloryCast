@@ -379,6 +379,53 @@ export class LicensingService {
    * A perpetual licence has no subscription to renew against, so renewals
    * are matched on the key the customer already holds.
    */
+  /**
+   * Add machines to a licence that has been paid for.
+   *
+   * Seats are enforced at activation against this number, so raising it is
+   * all that is needed: nothing is reissued and the customer reinstalls
+   * nothing. The machine they were refused five minutes ago will be
+   * accepted on the next try.
+   *
+   * Idempotent on the Stripe session, because Stripe retries a webhook
+   * until it gets a 2xx and can deliver the same event twice in normal
+   * operation. Seats are cumulative, so a repeat would quietly hand out
+   * machines nobody paid for — the one kind of mistake a customer will
+   * never report.
+   */
+  async addSeatsByKey(key: string, machines: number, providerRef: string): Promise<void> {
+    const normalised = key.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const license = await this.prisma.license.findUnique({ where: { key: normalised } })
+    if (!license) {
+      this.logger.warn(`Seats paid for unknown licence ${normalised}`)
+      return
+    }
+    if (!Number.isInteger(machines) || machines < 1) {
+      this.logger.error(`Refusing to add ${machines} seats to ${normalised}`)
+      return
+    }
+    const detail =
+      `${machines} machine${machines === 1 ? '' : 's'}, now ${license.seats + machines} (${providerRef})`
+
+    await this.prisma.$transaction(async tx => {
+      const already = await tx.licenseEvent.findFirst({
+        where: { licenseId: license.id, type: 'seats-added', detail: { contains: providerRef } },
+      })
+      if (already) {
+        this.logger.log(`Seats for ${providerRef} already added; ignoring the repeat`)
+        return
+      }
+      await tx.license.update({
+        where: { id: license.id },
+        data: { seats: { increment: machines } },
+      })
+      await tx.licenseEvent.create({
+        data: { licenseId: license.id, type: 'seats-added', detail },
+      })
+      this.logger.log(`${normalised}: ${license.seats} -> ${license.seats + machines} seats`)
+    })
+  }
+
   async extendByKey(
     key: string,
     termDays = 365,

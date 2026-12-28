@@ -74,89 +74,99 @@
   })
 })();
 
-/* ── Renewing a licence ────────────────────────────────────────────────
-   The $79 renewal has existed in the API since Stripe went in, but the page
-   only described it, so anyone whose year was up had to write in and ask.
-
-   Unlike the purchase button this one needs the licence key: a renewal
-   extends a specific licence, and the API rightly refuses without one. The
-   key is checked for shape here only to spare a round trip — whether it
-   exists at all is the server's business, and only the server can say. */
+/* ── Buying against a licence you already own ──────────────────────────
+   Two cards work this way: renewing, and adding machines. Both take a
+   licence key, offer one or more ways to pay, and hand off to Stripe. The
+   only differences are which element ids they use and which kinds they
+   sell, so they share this rather than keeping two copies of the same
+   eighty lines in step. */
 (function () {
-  const field = document.getElementById('renew-key')
-  if (!field) return
-  const err = document.getElementById('renew-error')
-
-  // Every button sends the same request but for its own kind. Keeping that
-  // in one table means a fourth way to pay is one line, not another copy of
-  // this handler.
-  const BUTTONS = [
-    ['renew-annual', 'renewal-annual'],
-    ['renew-monthly', 'renewal-monthly'],
-    ['renew', 'renewal'],
-  ]
-  const labels = new Map()
-  for (const [id] of BUTTONS) {
-    const el = document.getElementById(id)
-    if (el) labels.set(el, el.innerHTML)
-  }
-  if (!labels.size) return
-
   // Loose on purpose. Anchoring the exact group count would reject a future
   // key format and tell a paying customer their valid key is wrong.
   const PLAUSIBLE = /^GC-[0-9A-Z-]{8,}$/i
 
-  const go = async (kind, pressed) => {
-    err.textContent = ''
-    const key = (field.value || '').trim().toUpperCase()
-    if (!key) {
-      err.textContent = 'Enter the licence key you want to renew.'
-      field.focus()
-      return
-    }
-    if (!PLAUSIBLE.test(key)) {
-      err.textContent = 'That does not look like a licence key — they begin GC- '
-        + 'and you will find yours in Settings, or in the email it arrived in.'
-      field.focus()
-      return
-    }
+  const wire = ({ field, error, buttons, fallback }) => {
+    const f = document.getElementById(field)
+    if (!f) return
+    const err = document.getElementById(error)
 
-    // Both disable: a second click during checkout opens a second session.
-    labels.forEach((_, b) => { b.disabled = true })
-    pressed.textContent = 'Opening secure checkout…'
-    try {
-      const res = await fetch('/api/v1/billing/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind, licenceKey: key }),
-      })
-      const body = await res.json().catch(() => null)
-      const data = body && body.data ? body.data : body
-      if (!res.ok || !data || !data.url) {
-        // The API's own wording is better than anything generic: it knows
-        // whether the key was unrecognised or checkout is simply down.
-        const m = body && (body.message || body.error)
-        throw new Error(
-          Array.isArray(m) ? m.join(', ')
-            : m || 'Checkout is not available right now. Please try again shortly.')
+    const labels = new Map()
+    for (const [id] of buttons) {
+      const el = document.getElementById(id)
+      if (el) labels.set(el, el.innerHTML)
+    }
+    if (!labels.size) return
+
+    const go = async (kind, pressed) => {
+      err.textContent = ''
+      const key = (f.value || '').trim().toUpperCase()
+      if (!key) {
+        err.textContent = 'Enter the licence key first.'
+        f.focus()
+        return
       }
-      window.location.assign(data.url)
-    } catch (e) {
-      err.textContent = e.message
-      labels.forEach((html, b) => { b.disabled = false; b.innerHTML = html })
+      if (!PLAUSIBLE.test(key)) {
+        err.textContent = 'That does not look like a licence key — they begin GC- '
+          + 'and you will find yours in Settings, or in the email it arrived in.'
+        f.focus()
+        return
+      }
+
+      // All of them disable: a second click opens a second session.
+      labels.forEach((_, b) => { b.disabled = true })
+      pressed.textContent = 'Opening secure checkout…'
+      try {
+        const res = await fetch('/api/v1/billing/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind, licenceKey: key }),
+        })
+        const body = await res.json().catch(() => null)
+        const data = body && body.data ? body.data : body
+        if (!res.ok || !data || !data.url) {
+          // The API's own wording is better than anything generic: it knows
+          // whether the key was unrecognised or checkout is simply down.
+          const m = body && (body.message || body.error)
+          throw new Error(
+            Array.isArray(m) ? m.join(', ')
+              : m || 'Checkout is not available right now. Please try again shortly.')
+        }
+        window.location.assign(data.url)
+      } catch (e) {
+        err.textContent = e.message
+        labels.forEach((html, b) => { b.disabled = false; b.innerHTML = html })
+      }
     }
+
+    for (const [id, kind] of buttons) {
+      const el = document.getElementById(id)
+      if (el) el.addEventListener('click', () => go(kind, el))
+    }
+    // Enter is what anyone typing a key will press.
+    f.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return
+      const el = document.getElementById(fallback)
+      if (el) go(buttons.find(b => b[0] === fallback)[1], el)
+    })
   }
 
-  for (const [id, kind] of BUTTONS) {
-    const el = document.getElementById(id)
-    if (el) el.addEventListener('click', () => go(kind, el))
-  }
-  // Enter is what anyone typing a key will press. It takes the yearly
-  // subscription: the cheapest option, and the one most people want.
-  field.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return
-    const el = document.getElementById('renew-annual')
-    if (el) go('renewal-annual', el)
+  wire({
+    field: 'renew-key',
+    error: 'renew-error',
+    buttons: [
+      ['renew-annual', 'renewal-annual'],
+      ['renew-monthly', 'renewal-monthly'],
+      ['renew', 'renewal'],
+    ],
+    // The cheapest option, and the one most people want.
+    fallback: 'renew-annual',
+  })
+
+  wire({
+    field: 'seat-key',
+    error: 'seat-error',
+    buttons: [['seat-buy', 'seat']],
+    fallback: 'seat-buy',
   })
 })();
 

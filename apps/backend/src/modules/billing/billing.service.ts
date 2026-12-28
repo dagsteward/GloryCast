@@ -70,6 +70,7 @@ export class BillingService {
       ['renewal', this.config.get<string>('stripe.priceRenewal'), 'once'],
       ['renewal-annual', this.config.get<string>('stripe.priceRenewalAnnual'), 'year'],
       ['renewal-monthly', this.config.get<string>('stripe.priceRenewalMonthly'), 'month'],
+      ['seat', this.config.get<string>('stripe.priceSeat'), 'once'],
     ]
 
     for (const [kind, id, shape] of wanted) {
@@ -123,7 +124,7 @@ export class BillingService {
 
   /** Hosted Checkout for the perpetual licence, or for a renewal. */
   async createCheckout(input: {
-    kind: 'perpetual' | 'renewal' | 'renewal-annual' | 'renewal-monthly'
+    kind: 'perpetual' | 'renewal' | 'renewal-annual' | 'renewal-monthly' | 'seat'
     email?: string
     organisation?: string
     /** Renewals name the licence being extended. */
@@ -152,18 +153,24 @@ export class BillingService {
       'renewal': 'stripe.priceRenewal',
       'renewal-annual': 'stripe.priceRenewalAnnual',
       'renewal-monthly': 'stripe.priceRenewalMonthly',
+      'seat': 'stripe.priceSeat',
     }
     const price = this.config.get<string>(PRICE_FOR[input.kind])
     if (!price) {
       throw new BadRequestException('That product is not on sale yet.')
     }
-    // Every renewal extends a licence that already exists, however it is paid.
-    const isRenewal = input.kind.startsWith('renewal')
+    // Renewals and extra machines both act on a licence that already
+    // exists, so both need to name one.
+    const isRenewal = input.kind.startsWith('renewal') || input.kind === 'seat'
     // The two that keep charging until cancelled.
     const isSubscription =
       input.kind === 'renewal-monthly' || input.kind === 'renewal-annual'
     if (isRenewal && !input.licenceKey) {
-      throw new BadRequestException('A renewal needs the licence it is renewing.')
+      throw new BadRequestException(
+        input.kind === 'seat'
+          ? 'Adding machines needs the licence they are being added to.'
+          : 'A renewal needs the licence it is renewing.',
+      )
     }
     // Check the licence exists BEFORE taking the money. Otherwise a typo in
     // the key charges the customer and extends nothing, and the only trace
@@ -171,13 +178,23 @@ export class BillingService {
     if (isRenewal) {
       const licence = await this.licensing.lookup(input.licenceKey!)
       if (!licence) {
-        throw new BadRequestException('That licence key was not recognised, so there is nothing to renew.')
+        throw new BadRequestException(
+          input.kind === 'seat'
+            ? 'That licence key was not recognised, so there is nothing to add machines to.'
+            : 'That licence key was not recognised, so there is nothing to renew.',
+        )
       }
     }
 
     const session = await stripe.checkout.sessions.create({
       mode: isSubscription ? 'subscription' : 'payment',
-      line_items: [{ price, quantity: 1 }],
+      line_items: [{
+        price,
+        quantity: 1,
+        ...(input.kind === 'seat'
+          ? { adjustable_quantity: { enabled: true, minimum: 1, maximum: 20 } }
+          : {}),
+      }],
       customer_email: input.email || undefined,
       // Stripe collects the organisation so the licence is issued in the
       // buyer's name rather than whatever they typed on our page.
@@ -369,6 +386,34 @@ export class BillingService {
 
     const kind = session.metadata?.kind ?? 'perpetual'
     const email = session.customer_details?.email ?? session.customer_email ?? ''
+
+    if (kind === 'seat') {
+      const key = session.metadata?.licenceKey ?? ''
+      if (!key) { this.logger.error(`Seat purchase ${session.id} names no licence`); return }
+
+      let machines = 0
+      try {
+        const stripe = this.client()
+        const items = await stripe.checkout.sessions.listLineItems(session.id, { limit: 1 })
+        machines = items.data[0]?.quantity ?? 0
+      } catch (e) {
+        this.logger.error(
+          `Seat purchase ${session.id}: could not read the quantity `
+          + `(${e instanceof Error ? e.message : e}). Nothing added.`,
+        )
+        return
+      }
+      if (machines < 1) {
+        // Guessing 1 would be the wrong instinct: someone who bought five
+        // machines would get one, and would have to notice and complain.
+        this.logger.error(`Seat purchase ${session.id} has no quantity; nothing added`)
+        return
+      }
+
+      await this.licensing.addSeatsByKey(key, machines, session.id)
+      this.logger.log(`Added ${machines} machine(s) to ${key} from session ${session.id}`)
+      return
+    }
 
     if (kind.startsWith('renewal')) {
       const key = session.metadata?.licenceKey ?? ''
