@@ -38,7 +38,14 @@ export class BillingController {
     @Body() body: { kind?: string; email?: string; organisation?: string; licenceKey?: string },
     @Req() req: FastifyRequest,
   ) {
-    const kind = body?.kind === 'renewal' ? 'renewal' : 'perpetual'
+    const KINDS = ['perpetual', 'renewal', 'renewal-monthly'] as const
+    type Kind = typeof KINDS[number]
+    const kind = (body?.kind ?? 'perpetual') as Kind
+    if (!KINDS.includes(kind)) {
+      throw new BadRequestException(
+        `Unknown purchase kind. Expected one of: ${KINDS.join(', ')}.`,
+      )
+    }
 
     // The return URL is taken from configuration, never from the request.
     // An attacker who could name it would send a paying customer to their

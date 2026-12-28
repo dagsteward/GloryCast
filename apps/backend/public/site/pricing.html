@@ -97,6 +97,12 @@
 
         <button class="btn btn-primary btn-lg" id="buy" style="width:100%">Buy GloryCast — $299</button>
         <p class="price-err" id="buy-error"></p>
+        <ul class="assure">
+          <li><b>Try it first.</b> 30 days, full edition, no card asked for.</li>
+          <li><b>Key arrives by email.</b> Usually within a minute of paying.</li>
+          <li><b>No card kept on file.</b> One charge, nothing recurring.</li>
+          <li><b>VAT worked out at checkout</b> from your billing address.</li>
+        </ul>
         <p class="price-note">
           Secure checkout by Stripe. Card details never reach our servers.
         </p>
@@ -121,11 +127,43 @@
              frees its place.</p>
         </div>
 
-        <div class="side-card rise">
+        <div class="side-card rise" id="renew-card">
           <h3>Staying up to date — $79 a year</h3>
           <p>Optional. Your licence never expires, and the version you have keeps
              working whether or not you renew. Renewing is only for the versions
              released after your first year.</p>
+
+          <label class="renew-label" for="renew-key">Already own GloryCast?
+             Renew with your licence key.</label>
+          <input class="renew-key" id="renew-key" type="text" spellcheck="false"
+                 autocomplete="off" placeholder="GC-XXXX-XXXX-XXXX-XXXX"
+                 aria-describedby="renew-error">
+          <div class="renew-opts">
+            <button class="btn btn-ghost" id="renew" style="width:100%">
+              <b>$79 once a year</b><i>Best value — $17 less than monthly</i>
+            </button>
+            <button class="btn btn-ghost" id="renew-monthly" style="width:100%">
+              <b>$7.99 a month</b><i>Spread the cost — cancel any time</i>
+            </button>
+          </div>
+          <p class="price-err" id="renew-error" role="status"></p>
+          <p class="renew-note">The yearly payment is a single charge with no card
+             kept on file. The monthly one is a subscription you can stop whenever
+             you like, and your licence keeps working either way — renewing
+             only decides which future versions you are entitled to.</p>
+        </div>
+
+        <div class="side-card rise">
+          <h3>What you never pay for</h3>
+          <ul class="never">
+            <li>Per destination — stream to as many places as you like</li>
+            <li>Per seat, per operator, per camera</li>
+            <li>Removing a watermark</li>
+            <li>Cloud minutes, encoding minutes or storage</li>
+            <li>A higher tier to reach 4K, NDI or vertical</li>
+          </ul>
+          <p class="never-why">It runs on your machine, so there is no meter for
+             us to read.</p>
         </div>
 
         <div class="side-card rise">

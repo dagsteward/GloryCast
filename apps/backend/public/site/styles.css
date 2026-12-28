@@ -1154,3 +1154,98 @@ footer { background: var(--paper-2); border-top: 1px solid var(--line-soft); pad
 @media (prefers-reduced-motion: reduce) {
   #hero-shot { transition: none; }
 }
+
+/* ── Renewing a licence ────────────────────────────────────────────────
+   The $79 renewal was described on this page long before it could be
+   bought. These are the controls that let someone act on it: a key field
+   and the two ways to pay for the same twelve months. */
+.renew-label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.renew-key {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 600 14px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: .04em;
+  box-sizing: border-box;
+}
+.renew-key::placeholder { color: #a9a9b8; font-weight: 500; letter-spacing: .02em; }
+.renew-key:focus {
+  outline: none;
+  border-color: var(--purple);
+  box-shadow: 0 0 0 3px var(--purple-wash);
+}
+/* Stacked rather than side by side: at this column width two buttons in a
+   row leave each too narrow for its price and its reason to exist. */
+.renew-opts { display: grid; gap: 8px; margin-top: 10px; }
+.renew-opts .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 12px;
+  height: auto;
+  line-height: 1.3;
+}
+.renew-opts .btn b { font-size: 15px; font-weight: 700; }
+.renew-opts .btn i {
+  font-style: normal;
+  font-size: 12px;
+  color: #6c6c7a;
+  font-weight: 500;
+}
+.renew-opts .btn:disabled { opacity: .55; cursor: default; }
+.renew-note { font-size: 12.5px; color: #6c6c7a; margin: 10px 0 0; line-height: 1.5; }
+#renew-error:empty { min-height: 0; margin: 0; }
+
+/* ── Buying reassurance ────────────────────────────────────────────────
+   The objections that stop a purchase, answered where the decision is
+   made rather than three sections further down. Every claim here is one
+   the software actually keeps. */
+.assure { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 7px; }
+.assure li {
+  position: relative;
+  padding-left: 23px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #5d5d6b;
+}
+.assure li b { color: var(--ink); font-weight: 650; }
+.assure li::before {
+  content: "";
+  position: absolute;
+  left: 2px; top: 5px;
+  width: 11px; height: 6px;
+  border-left: 2px solid var(--purple);
+  border-bottom: 2px solid var(--purple);
+  transform: rotate(-45deg);
+}
+
+/* What the price does not quietly grow into. */
+.never { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.never li {
+  position: relative;
+  padding-left: 22px;
+  font-size: 13.5px;
+  color: #5d5d6b;
+}
+/* A struck-through circle: these are the things that are absent. */
+.never li::before {
+  content: "";
+  position: absolute;
+  left: 1px; top: 4px;
+  width: 12px; height: 12px;
+  border: 1.5px solid #c8c3dd;
+  border-radius: 50%;
+  background:
+    linear-gradient(to bottom right, transparent 44%, #c8c3dd 44%, #c8c3dd 56%, transparent 56%);
+}
+.never-why { margin: 10px 0 0; font-size: 13px; color: #6c6c7a; font-style: italic; }

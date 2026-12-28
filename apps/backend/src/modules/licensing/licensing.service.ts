@@ -379,7 +379,11 @@ export class LicensingService {
    * A perpetual licence has no subscription to renew against, so renewals
    * are matched on the key the customer already holds.
    */
-  async extendByKey(key: string, termDays = 365): Promise<void> {
+  async extendByKey(
+    key: string,
+    termDays = 365,
+    providerSubscriptionId?: string,
+  ): Promise<void> {
     const normalised = key.toUpperCase().replace(/[^A-Z0-9]/g, '')
     const license = await this.prisma.license.findUnique({ where: { key: normalised } })
     if (!license) {
@@ -396,9 +400,19 @@ export class LicensingService {
       data: {
         expiresAt: new Date(base.getTime() + termDays * DAY_MS),
         status: LicenseStatus.ACTIVE,
+        // A monthly renewal arrives once at checkout and then every month as
+        // an invoice that names only the subscription. Recording the id here
+        // is what lets the second month find this licence at all.
+        ...(providerSubscriptionId ? { providerSubscriptionId } : {}),
       },
     })
-    await this.record(license.id, 'renewed', `${termDays} day term`)
+    await this.record(
+      license.id,
+      'renewed',
+      providerSubscriptionId
+        ? `${termDays} day term, monthly subscription`
+        : `${termDays} day term`,
+    )
   }
 
   /**

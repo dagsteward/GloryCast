@@ -74,6 +74,76 @@
   })
 })();
 
+/* ── Renewing a licence ────────────────────────────────────────────────
+   The $79 renewal has existed in the API since Stripe went in, but the page
+   only described it, so anyone whose year was up had to write in and ask.
+
+   Unlike the purchase button this one needs the licence key: a renewal
+   extends a specific licence, and the API rightly refuses without one. The
+   key is checked for shape here only to spare a round trip — whether it
+   exists at all is the server's business, and only the server can say. */
+(function () {
+  const btn = document.getElementById('renew')
+  if (!btn) return
+  const monthly = document.getElementById('renew-monthly')
+  const field = document.getElementById('renew-key')
+  const err = document.getElementById('renew-error')
+  const labels = new Map([[btn, btn.innerHTML]])
+  if (monthly) labels.set(monthly, monthly.innerHTML)
+
+  // Loose on purpose. Anchoring the exact group count would reject a future
+  // key format and tell a paying customer their valid key is wrong.
+  const PLAUSIBLE = /^GC-[0-9A-Z-]{8,}$/i
+
+  const go = async (kind) => {
+    const pressed = kind === 'renewal-monthly' ? monthly : btn
+    err.textContent = ''
+    const key = (field.value || '').trim().toUpperCase()
+    if (!key) {
+      err.textContent = 'Enter the licence key you want to renew.'
+      field.focus()
+      return
+    }
+    if (!PLAUSIBLE.test(key)) {
+      err.textContent = 'That does not look like a licence key — they begin GC- '
+        + 'and you will find yours in Settings, or in the email it arrived in.'
+      field.focus()
+      return
+    }
+
+    // Both disable: a second click during checkout opens a second session.
+    labels.forEach((_, b) => { b.disabled = true })
+    pressed.textContent = 'Opening secure checkout…'
+    try {
+      const res = await fetch('/api/v1/billing/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, licenceKey: key }),
+      })
+      const body = await res.json().catch(() => null)
+      const data = body && body.data ? body.data : body
+      if (!res.ok || !data || !data.url) {
+        // The API's own wording is better than anything generic: it knows
+        // whether the key was unrecognised or checkout is simply down.
+        const m = body && (body.message || body.error)
+        throw new Error(
+          Array.isArray(m) ? m.join(', ')
+            : m || 'Checkout is not available right now. Please try again shortly.')
+      }
+      window.location.assign(data.url)
+    } catch (e) {
+      err.textContent = e.message
+      labels.forEach((html, b) => { b.disabled = false; b.innerHTML = html })
+    }
+  }
+
+  btn.addEventListener('click', () => go('renewal'))
+  if (monthly) monthly.addEventListener('click', () => go('renewal-monthly'))
+  // Enter in the field is what anyone typing a key will press. It takes the
+  // yearly option, which is the cheaper of the two.
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') go('renewal') })
+})();
+
 /* ── The mobile menu ───────────────────────────────────────────────────
    Below 860px the nav links are hidden by CSS. Until this existed there
    was nothing in their place, so Features, Pricing, Requirements and the

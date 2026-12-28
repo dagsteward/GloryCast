@@ -81,9 +81,16 @@ export default () => ({
     // than charging for a price nobody configured.
     pricePerpetual: process.env.STRIPE_PRICE_PERPETUAL ?? '',
     priceRenewal:   process.env.STRIPE_PRICE_RENEWAL   ?? '',
+    // The same update eligibility paid monthly instead of yearly. This one
+    // must be a RECURRING price in Stripe; the other two must not be.
+    priceRenewalMonthly: process.env.STRIPE_PRICE_RENEWAL_MONTHLY ?? '',
     /** Seats a perpetual licence grants, and its term before renewal. */
     seats:    parseInt(process.env.STRIPE_LICENCE_SEATS ?? '2', 10),
     termDays: parseInt(process.env.STRIPE_LICENCE_DAYS  ?? '365', 10),
+    // Deliberately longer than any month. A 28-day term would leave a
+    // February subscriber briefly ineligible between payments, and nobody
+    // would thank us for the arithmetic being technically correct.
+    termDaysMonthly: parseInt(process.env.STRIPE_LICENCE_DAYS_MONTHLY ?? '32', 10),
   },
 
   throttle: {

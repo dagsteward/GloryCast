@@ -45,7 +45,7 @@ export class BillingService {
 
   /** Hosted Checkout for the perpetual licence, or for a renewal. */
   async createCheckout(input: {
-    kind: 'perpetual' | 'renewal'
+    kind: 'perpetual' | 'renewal' | 'renewal-monthly'
     email?: string
     organisation?: string
     /** Renewals name the licence being extended. */
@@ -69,19 +69,23 @@ export class BillingService {
       )
     }
 
-    const price = input.kind === 'renewal'
-      ? this.config.get<string>('stripe.priceRenewal')
-      : this.config.get<string>('stripe.pricePerpetual')
+    const price =
+      input.kind === 'renewal-monthly'
+        ? this.config.get<string>('stripe.priceRenewalMonthly')
+        : input.kind === 'renewal'
+          ? this.config.get<string>('stripe.priceRenewal')
+          : this.config.get<string>('stripe.pricePerpetual')
     if (!price) {
       throw new BadRequestException('That product is not on sale yet.')
     }
-    if (input.kind === 'renewal' && !input.licenceKey) {
+    const isRenewal = input.kind === 'renewal' || input.kind === 'renewal-monthly'
+    if (isRenewal && !input.licenceKey) {
       throw new BadRequestException('A renewal needs the licence it is renewing.')
     }
     // Check the licence exists BEFORE taking the money. Otherwise a typo in
     // the key charges the customer and extends nothing, and the only trace
     // is a line in a log nobody is reading.
-    if (input.kind === 'renewal') {
+    if (isRenewal) {
       const licence = await this.licensing.lookup(input.licenceKey!)
       if (!licence) {
         throw new BadRequestException('That licence key was not recognised, so there is nothing to renew.')
@@ -89,7 +93,7 @@ export class BillingService {
     }
 
     const session = await stripe.checkout.sessions.create({
-      mode: 'payment',
+      mode: input.kind === 'renewal-monthly' ? 'subscription' : 'payment',
       line_items: [{ price, quantity: 1 }],
       customer_email: input.email || undefined,
       // Stripe collects the organisation so the licence is issued in the
@@ -164,6 +168,30 @@ export class BillingService {
 
       // Money going back out. Without these a customer can pay, take the
       // key, reverse the charge and keep the software for good.
+      // Months two onward. Stripe sends this for the first payment too, which
+      // checkout.session.completed has already handled — so only a genuine
+      // cycle renewal is acted on here. Without that check the first month
+      // would be credited twice.
+      case 'invoice.paid': {
+        const invoice = event.data.object as Stripe.Invoice
+        if (invoice.billing_reason !== 'subscription_cycle') {
+          this.logger.log(`Invoice ${invoice.id}: ${invoice.billing_reason}; already handled`)
+          break
+        }
+        const invSub = (invoice as unknown as { subscription?: string | { id: string } }).subscription
+        const subId = typeof invSub === 'string' ? invSub : invSub?.id
+        if (!subId) {
+          this.logger.error(`Invoice ${invoice.id} names no subscription`)
+          break
+        }
+        await this.licensing.renew(
+          subId,
+          this.config.get<number>('stripe.termDaysMonthly') ?? 32,
+        )
+        this.logger.log(`Monthly renewal paid for subscription ${subId}`)
+        break
+      }
+
       case 'charge.dispute.created':
         await this.reverse(event.data.object.charge, 'disputed', 'Chargeback opened with the bank')
         break
@@ -248,9 +276,30 @@ export class BillingService {
     const kind = session.metadata?.kind ?? 'perpetual'
     const email = session.customer_details?.email ?? session.customer_email ?? ''
 
-    if (kind === 'renewal') {
+    if (kind === 'renewal' || kind === 'renewal-monthly') {
       const key = session.metadata?.licenceKey ?? ''
       if (!key) { this.logger.error(`Renewal ${session.id} names no licence`); return }
+
+      if (kind === 'renewal-monthly') {
+        // The subscription id has to be stored now. Every later invoice names
+        // only the subscription, so without this the second month has no way
+        // to find the licence it paid for.
+        const subId = typeof session.subscription === 'string'
+          ? session.subscription
+          : session.subscription?.id
+        if (!subId) {
+          this.logger.error(`Monthly renewal ${session.id} has no subscription`)
+          return
+        }
+        await this.licensing.extendByKey(
+          key,
+          this.config.get<number>('stripe.termDaysMonthly') ?? 32,
+          subId,
+        )
+        this.logger.log(`Renewed ${key} monthly, subscription ${subId}`)
+        return
+      }
+
       await this.licensing.extendByKey(key, this.config.get<number>('stripe.termDays') ?? 365)
       this.logger.log(`Renewed ${key} from session ${session.id}`)
       return
