@@ -84,6 +84,10 @@ export class BillingService {
         const recurs = Boolean(price.recurring)
         prices[kind] = {
           configured: true,
+          // The tail of the id, so a variable that did not change is
+          // obvious from outside. Useless alone: a price id does nothing
+          // without the secret key.
+          id: '…' + id.slice(-6),
           active: price.active,
           amount: price.unit_amount,
           currency: price.currency,
