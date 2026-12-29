@@ -186,6 +186,10 @@ export class BillingService {
       }
     }
 
+    // Offered alongside the licence, not required for it: without a seat
+    // price configured the add-on is simply absent rather than broken.
+    const seatPrice = this.config.get<string>('stripe.priceSeat')
+
     const session = await stripe.checkout.sessions.create({
       mode: isSubscription ? 'subscription' : 'payment',
       line_items: [{
@@ -218,6 +222,30 @@ export class BillingService {
       //
       // Stripe Tax needs an address to decide the rate, so Checkout must
       // ask for one.
+      ...(input.kind === 'perpetual' && seatPrice
+        ? {
+            optional_items: [{
+              price: seatPrice,
+              quantity: 1,
+              adjustable_quantity: { enabled: true, minimum: 1, maximum: 20 },
+            }],
+          }
+        : {}),
+      custom_text: {
+        submit: {
+          message:
+            input.kind === 'perpetual'
+              ? 'This is a one-time payment. Your licence never expires and the software '
+                + 'keeps working for good. It includes twelve months of new versions; after '
+                + 'that, staying up to date costs $79 a year or $7.99 a month and is entirely '
+                + 'optional — nothing stops working if you never renew.'
+              : input.kind === 'seat'
+                ? 'Machines are added to your existing licence. They do not expire, and there '
+                  + 'is nothing further to pay for them.'
+                : 'This extends your eligibility for new versions. Your licence never expires '
+                  + 'and the version you already have keeps working either way.',
+        },
+      },
       automatic_tax: { enabled: true },
       billing_address_collection: 'required',
       success_url: `${input.origin}/thank-you.html?session={CHECKOUT_SESSION_ID}`,
@@ -459,10 +487,35 @@ export class BillingService {
       session.customer_details?.name ||
       email
 
+    const base = this.config.get<number>('stripe.seats') ?? 2
+    let extra = 0
+    const seatPriceId = this.config.get<string>('stripe.priceSeat')
+    if (seatPriceId) {
+      try {
+        const items = await this.client()
+          .checkout.sessions.listLineItems(session.id, { limit: 20 })
+        for (const item of items.data) {
+          if (item.price?.id === seatPriceId) extra += item.quantity ?? 0
+        }
+      } catch (e) {
+        // Issue the licence regardless — withholding it over an unreadable
+        // add-on would be the worse failure — but say so loudly, because
+        // someone has paid for machines they have not been given.
+        this.logger.error(
+          `Session ${session.id}: could not read add-ons `
+          + `(${e instanceof Error ? e.message : e}). Issuing with ${base} seats; `
+          + 'CHECK whether extra machines were paid for.',
+        )
+      }
+    }
+    if (extra > 0) {
+      this.logger.log(`Session ${session.id} included ${extra} extra machine(s)`)
+    }
+
     const result = await this.licensing.issue({
       organisation,
       email,
-      seats:    this.config.get<number>('stripe.seats')    ?? 2,
+      seats:    base + extra,
       termDays: this.config.get<number>('stripe.termDays') ?? 365,
       provider: 'stripe',
       providerCustomerId: typeof session.customer === 'string' ? session.customer : undefined,
