@@ -290,10 +290,22 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
           )}
         </div>
         <TransitionBar compositor={compositor} />
-        {/* The run sheet sits directly under the switcher: the operator picks
-            the next look while watching the current one, so the two belong
-            in the same glance. */}
+        {/* Sources sit directly under the switcher because preview says
+            "select a source below" and means it. They used to be last, under
+            the replay, graphics and overlay rows - about eight hundred pixels
+            down and off the screen, so the instruction pointed at nothing. */}
+        <SourcesPanel />
+        {/* The run sheet follows the sources: a scene recalls a whole
+            arrangement of them, so it reads as the shortcut to what is
+            directly above rather than a separate idea. */}
         <SceneStrip />
+        {/* Directly under the graphics row, because both are fired against
+            what is already on air, and a producer scanning for "what is
+            over the shot right now" should find them in one place. */}
+        <Panel className="bg-chrome"><OverlayBus /></Panel>
+        {/* Between the monitors and the sources: a graphic is fired against
+            what is on air, so it belongs beside the thing being watched. */}
+        <GfxRow />
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <ReplayBar streaming={streaming} />
           <PipBar />
@@ -305,14 +317,6 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             few minutes. No re-encode, so it will not disturb the stream.
           </p>
         </div>
-        {/* Between the monitors and the sources: a graphic is fired against
-            what is on air, so it belongs beside the thing being watched. */}
-        <GfxRow />
-        {/* Directly under the graphics row, because both are fired against
-            what is already on air, and a producer scanning for "what is
-            over the shot right now" should find them in one place. */}
-        <Panel className="bg-chrome"><OverlayBus /></Panel>
-        <SourcesPanel />
       </div>
       <div className="col-span-2"><AiAssistant onLive={setLiveGraphic} onStage={setStageGraphic} liveRef={liveGraphic?.ref} stageRef={stageGraphic?.ref} /></div>
       <div className="col-span-3 flex flex-col gap-3 min-h-0">
