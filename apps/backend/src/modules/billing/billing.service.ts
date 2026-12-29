@@ -59,10 +59,15 @@ export class BillingService {
     enabled: boolean
     prices: Record<string, unknown>
     problems: string[]
+    /** The currency licences are sold in; every price must be sellable in it. */
+    currency: string | null
   }> {
     const problems: string[] = []
+    const currencies: Record<string, { base: string; also: string[] }> = {}
     const prices: Record<string, unknown> = {}
-    if (!this.stripe) return { enabled: false, prices, problems: ['Stripe is not configured.'] }
+    if (!this.stripe) {
+      return { enabled: false, prices, problems: ['Stripe is not configured.'], currency: null }
+    }
 
     // The mode each kind is sold in, and therefore the shape it needs.
     const wanted: Array<[string, string | undefined, 'once' | 'month' | 'year']> = [
@@ -81,7 +86,7 @@ export class BillingService {
         continue
       }
       try {
-        const price = await this.stripe.prices.retrieve(id)
+        const price = await this.stripe.prices.retrieve(id, { expand: ['currency_options'] })
         const recurs = Boolean(price.recurring)
         prices[kind] = {
           configured: true,
@@ -112,6 +117,10 @@ export class BillingService {
         if (!price.active) {
           problems.push(`${kind}: this price is archived in Stripe and will be refused.`)
         }
+        currencies[kind] = {
+          base: price.currency,
+          also: Object.keys(price.currency_options ?? {}),
+        }
       } catch (e) {
         // The detail goes to the log, not to an anonymous caller.
         this.logger.error(`Price ${kind} (${id}) could not be read: ${e instanceof Error ? e.message : e}`)
@@ -119,7 +128,26 @@ export class BillingService {
         problems.push(`${kind}: Stripe does not recognise this price id.`)
       }
     }
-    return { enabled: this.enabled, prices, problems }
+    // Every price has to be sellable in the currency the licence is sold in.
+    // A price in another currency is not merely odd: an optional item in a
+    // currency the session does not use is refused outright, which takes the
+    // whole checkout down with a 500. That is how the extra-machine add-on
+    // broke, and the amount still read as "99" in every report, because the
+    // number was right and only the currency was wrong.
+    const base = currencies['perpetual']?.base
+    if (base) {
+      for (const [kind, c] of Object.entries(currencies)) {
+        if (kind === 'perpetual') continue
+        if (c.base === base || c.also.includes(base)) continue
+        problems.push(
+          `${kind}: priced in ${c.base.toUpperCase()}, but licences are sold in `
+          + `${base.toUpperCase()}. Give this price a ${base.toUpperCase()} amount, `
+          + 'or checkout will be refused.',
+        )
+      }
+    }
+
+    return { enabled: this.enabled, prices, problems, currency: base ?? null }
   }
 
   /** Hosted Checkout for the perpetual licence, or for a renewal. */
