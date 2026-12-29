@@ -17,6 +17,7 @@ import { useFormatStore } from '../stores/formatStore'
 import { useEngineStore } from '../stores/engineStore'
 import { usePipStore, rectFor, type PipRect } from '../stores/pipStore'
 import { useOverlayStore, rectForLayout } from '../stores/overlayStore'
+import { useLayoutStore, layoutDef } from '../stores/layoutStore'
 import { useVerticalStore, VERTICAL_FEED, type VerticalFit } from '../stores/verticalStore'
 import { backgroundId, type VirtualBackground } from '../lib/virtualBackground'
 import { segmentedId, startRemoval, stopRemoval, isRemoving } from '../lib/backgroundRemover'
@@ -343,13 +344,24 @@ function buildScene(
   transform?: SourceTransform, overlays: OverlaySpec[] = [], chroma?: ChromaKey,
   background?: VirtualBackground, removed?: boolean,
   keyOf?: (sourceId: string) => SourceKey | undefined,
+  multi?: { slots: (string | null)[]; rects: { x: number; y: number; width: number; height: number }[]; radius: number } | null,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
   // anything that is not 16:9, which silently cut the top and bottom off a
   // portrait clip with no way to see the whole frame. The compositor has
   // always supported contain/stretch; nothing passed the value through.
-  if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform, chroma, background, removed))
+  // A layout replaces the single shot with a set of boxes. Each box goes
+  // through insetLayers, so a source that is keyed stays keyed inside its
+  // box: a presenter cut out of a green screen sits in their slot over the
+  // backdrop rather than bringing the green with them.
+  if (multi && multi.slots.some(Boolean)) {
+    multi.slots.forEach((sid, n) => {
+      if (!sid) return
+      const r = multi.rects[n]
+      if (r) layers.push(...insetLayers(`${id}-slot${n}`, sid, r, multi.radius, keyOf?.(sid)))
+    })
+  } else if (sourceId) layers.push(...baseLayers(`${id}-base`, sourceId, fit, transform, chroma, background, removed))
   // The scripture overlay is authored at frame size, so it must never be
   // refitted — stretching or cropping it would distort the type.
   // PiP sits above the base shot and below every graphic: a name strap or a
@@ -495,6 +507,9 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
   const pipSize   = usePipStore(s => s.size)
   const pipRadius = usePipStore(s => s.radius)
   const overlayChannels = useOverlayStore(s => s.channels)
+  const layoutId = useLayoutStore(s => s.layout)
+  const layoutSlots = useLayoutStore(s => s.slots)
+  const layoutRadius = useLayoutStore(s => s.radius)
 
   const graphicRef = useRef(liveGraphic)
   graphicRef.current = liveGraphic
@@ -608,6 +623,18 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
         radius: c.layout === 'full' ? 0 : c.radius,
       }))
 
+    // A layout is programme's own arrangement, so preview keeps showing the
+    // single shot the operator is lining up. Taking is still a cut from one
+    // to the other; the layout is what programme looks like once it lands.
+    const multi = layoutId === 'solo' ? null : {
+      slots: layoutSlots,
+      rects: layoutDef(layoutId).slots,
+      // Clamped here as well as in the store: a value persisted before the
+      // units were right is still in people's settings, and 10 reads as 0.5
+      // once clamped, which is a stadium rather than a rounded box.
+      radius: Math.max(0, Math.min(0.5, layoutRadius)) > 0.2 ? 0.02 : layoutRadius,
+    }
+
     // Where an inset finds the key belonging to the source it is drawing.
     const keyFor = (sid: string) => {
       const src = sources.find(x => x.id === sid)
@@ -618,7 +645,7 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform, overlaysOver(programId), programSrc?.chroma, programSrc?.background, programSrc?.removeBackground, keyFor),
+          programSrc?.transform, overlaysOver(programId), programSrc?.chroma, programSrc?.background, programSrc?.removeBackground, keyFor, multi),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
@@ -653,7 +680,7 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     )
   }, [programId, previewId, sources, liveGraphic, liveGraphics,
       pipSource, pipCorner, pipSize, pipRadius, vertSource, vertFit,
-      overlayChannels])
+      overlayChannels, layoutId, layoutSlots, layoutRadius])
 
   return {
     take: (kind, durationMs) => {

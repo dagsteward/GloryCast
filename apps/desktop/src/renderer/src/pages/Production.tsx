@@ -27,6 +27,8 @@ import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { TransitionBar } from '../components/production/TransitionBar'
+import LayoutBar from '../components/production/LayoutBar'
+import { useLayoutStore, layoutDef } from '../stores/layoutStore'
 import { SceneStrip } from '../components/production/SceneStrip'
 import {
   beginSourceDrag, isSourceDrag, readSourceDrag, isFileDrag, mediaFilesFrom,
@@ -329,6 +331,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
           )}
         </div>
         <TransitionBar compositor={compositor} />
+        <LayoutBar />
         {/* Sources sit directly under the switcher because preview says
             "select a source below" and means it. They used to be last, under
             the replay, graphics and overlay rows - about eight hundred pixels
@@ -373,6 +376,10 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
 function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   elapsed: number; streaming: boolean; graphic: Graphic | null; clearGraphic: () => void
 }) {
+  // Programme is not empty when a layout has boxes filled, even though no
+  // single source is "on programme".
+  const laidOut = useLayoutStore(st => st.layout !== 'solo' && st.slots.some(Boolean))
+  const layoutName = useLayoutStore(st => layoutDef(st.layout).label)
   // Highlighted while a source is held over this monitor.
   const [over, setOver] = useState(false)
   const assignToProgram = useMediaEngine(st => st.assignToProgram)
@@ -416,7 +423,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
         </span>
         <span className="flex items-center gap-2">
           <GuideToggle />
-          <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? 'No Program'}</span>
+          <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? (laidOut ? layoutName : 'No Program')}</span>
         </span>
       </div>
       {/* The composited program frame. This canvas IS the output — what the
@@ -429,7 +436,11 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
         <div ref={hostRef} className="absolute inset-0" />
         <SafeAreas mode={guides} />
 
-        {!programId && (
+        {/* A layout puts sources on programme without any one of them being
+            "the" programme source, so the placeholder has to answer "is the
+            frame empty", not "is programId set" - it was sitting over a
+            perfectly full frame and reading as a fault. */}
+        {!programId && !laidOut && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <span className="text-[11px] text-white/30">No Program</span>
           </div>
