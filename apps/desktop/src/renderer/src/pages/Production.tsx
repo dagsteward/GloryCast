@@ -27,8 +27,9 @@ import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
 import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
+import { TransitionBar } from '../components/production/TransitionBar'
+import { SceneStrip } from '../components/production/SceneStrip'
 import { cn } from '../lib/utils'
-import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
 import { ChromaControl } from '../components/production/ChromaControl'
@@ -278,7 +279,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
           </div>
           <div className="flex-1 basis-[260px] min-w-[200px]">
-            <PreviewMonitor compositor={compositor} />
+            <PreviewMonitor />
           </div>
           {verticalOn && (
             // Shrinkable, not fixed, and narrow enough to sit alongside on a
@@ -288,6 +289,11 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             </div>
           )}
         </div>
+        <TransitionBar compositor={compositor} />
+        {/* The run sheet sits directly under the switcher: the operator picks
+            the next look while watching the current one, so the two belong
+            in the same glance. */}
+        <SceneStrip />
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <ReplayBar streaming={streaming} />
           <PipBar />
@@ -334,7 +340,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   useProgramCanvas(hostRef)
 
   return (
-    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col', streaming ? 'border-red-500/40' : 'border-white/10')}>
+    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col frame-program', streaming && 'ring-1 ring-red-500/40')}>
       <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="flex items-center gap-2 text-[12px] font-bold">
           <span className={cn('w-2 h-2 rounded-full', streaming ? 'live-dot bg-red-500' : 'bg-white/30')} />
@@ -384,25 +390,14 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   )
 }
 
-/** UI label → compositor transition. "MOVE" is a slide in broadcast parlance. */
-const TRANSITIONS = [
-  { label: 'CUT',  kind: 'cut'   as const },
-  { label: 'FADE', kind: 'fade'  as const },
-  { label: 'MOVE', kind: 'slide' as const },
-  { label: 'WIPE', kind: 'wipe'  as const },
-]
 
-const DURATIONS = [0.5, 1.0, 1.5, 2.0]
 
-function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
+function PreviewMonitor() {
   const outputRatio = useFormatStore(s => s.format.ratio)
   const previewId = useMediaEngine(s => s.previewId)
   const sources   = useMediaEngine(s => s.sources)
   const prev = sources.find(s => s.id === previewId)
 
-  const [trans, setTrans]       = useState<typeof TRANSITIONS[number]>(TRANSITIONS[1])
-  const [duration, setDuration] = useState(1.0)
-  const [busy, setBusy]         = useState(false)
 
   const guides = useGuideStore(s => s.mode)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -478,21 +473,9 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
     setTransform(previewId, { scale: live.scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06) })
   }
 
-  const take = () => {
-    if (!previewId || busy) return
-    if (trans.kind === 'cut') {
-      compositor.cut()
-      return
-    }
-    // Lock TAKE for the duration of the move so a second press can't fire
-    // mid-transition — a double-punched take during a service is a real risk.
-    setBusy(true)
-    compositor.take(trans.kind, duration * 1000)
-    setTimeout(() => setBusy(false), duration * 1000)
-  }
 
   return (
-    <div className="rounded-xl overflow-hidden border border-emerald-500/30 bg-black flex flex-col">
+    <div className="rounded-xl overflow-hidden border bg-black flex flex-col frame-preview">
       <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="text-[12px] font-bold text-emerald-300/90">PREVIEW</span>
         <div className="flex items-center gap-1.5">
@@ -551,71 +534,6 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
         )}
       </div>
 
-      <div className="px-3 py-2.5 bg-chrome space-y-2.5">
-        <div className="grid grid-cols-4 gap-1.5">
-          {TRANSITIONS.map(t => (
-            <button
-              key={t.label}
-              onClick={() => setTrans(t)}
-              className={cn(
-                'py-1.5 rounded-lg text-[11px] font-bold tracking-wide transition-colors',
-                trans.label === t.label
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-white/[0.05] text-white/50 hover:bg-white/10',
-              )}
-            >{t.label}</button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {DURATIONS.map(d => (
-            <button
-              key={d}
-              onClick={() => setDuration(d)}
-              disabled={trans.kind === 'cut'}
-              className={cn(
-                'px-2 py-1 rounded-md text-[10.5px] font-mono transition-colors',
-                trans.kind === 'cut'
-                  ? 'text-white/20 cursor-not-allowed'
-                  : duration === d
-                    ? 'bg-white/15 text-white/90'
-                    : 'text-white/40 hover:bg-white/[0.07]',
-              )}
-            >{d.toFixed(1)}s</button>
-          ))}
-        </div>
-
-        <div className="flex items-start gap-3">
-          <div className="flex-1 min-w-0">
-            <button
-              onClick={take}
-              disabled={!previewId || busy}
-              className={cn(
-                'w-full py-2 rounded-lg text-[13px] font-bold tracking-wider transition-colors',
-                !previewId || busy
-                  ? 'bg-white/[0.05] text-white/25 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-500 hover:to-fuchsia-500',
-              )}
-            >
-              {busy ? `${trans.label}…` : 'TAKE'}
-            </button>
-            <p className="text-[9.5px] text-white/30 mt-2 leading-relaxed">
-              TAKE runs the set duration. Drag the bar to mix by hand and hold
-              part-way.
-            </p>
-          </div>
-
-          {/* A cut has no midpoint, so there is nothing for a bar to sit in. */}
-          <TBar
-            disabled={!previewId || busy || trans.kind === 'cut'}
-            height={104}
-            onBegin={() => compositor.beginManual(trans.kind, duration * 1000)}
-            onProgress={compositor.setProgress}
-            onComplete={compositor.completeManual}
-            onCancel={compositor.cancelManual}
-          />
-        </div>
-      </div>
     </div>
   )
 }

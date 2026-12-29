@@ -11,7 +11,12 @@ export function Sidebar() {
   const workspace = useWorkspace()
   // Scenes are a switcher concept; a workspace without a switcher has no use
   // for a scene rail and shouldn't surface one.
-  const showScenes = useFeature('advanced-switcher')
+  // Scenes moved out of this rail and into the strip under the switcher, where
+  // the design puts them and where they sit beside the monitors the operator
+  // is actually watching. Keeping both would mean two lists over one store,
+  // drifting apart the first time either changed.
+  const showScenes = false
+  void useFeature
 
   const scenes        = useSceneStore(s => s.scenes)
   const activeSceneId = useSceneStore(s => s.activeSceneId)
