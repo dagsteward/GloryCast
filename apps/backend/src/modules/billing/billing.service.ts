@@ -17,6 +17,31 @@ import { MailService } from '../mail/mail.service'
  * Stripe is the only thing that ever sees a card. Nothing here stores or
  * forwards payment details, and the server never receives them.
  */
+/**
+ * How many extra machines a completed checkout paid for.
+ *
+ * Counts only lines at the seat price: a session also carries the licence
+ * itself, and may carry anything else sold alongside it.
+ *
+ * Stripe omits `quantity` for some line types rather than sending zero, so a
+ * missing quantity counts as none. The alternative — treating it as one —
+ * would invent a machine nobody paid for, and silently granting entitlement
+ * is worse than withholding it, because only one of the two gets reported.
+ */
+export function countExtraSeats(
+  items: ReadonlyArray<{ price?: { id?: string } | null; quantity?: number | null }>,
+  seatPriceId: string,
+): number {
+  if (!seatPriceId) return 0
+  let n = 0
+  for (const item of items) {
+    if (item.price?.id !== seatPriceId) continue
+    const q = item.quantity
+    if (typeof q === 'number' && Number.isFinite(q) && q > 0) n += Math.floor(q)
+  }
+  return n
+}
+
 @Injectable()
 export class BillingService {
   private readonly logger = new Logger(BillingService.name)
@@ -522,9 +547,7 @@ export class BillingService {
       try {
         const items = await this.client()
           .checkout.sessions.listLineItems(session.id, { limit: 20 })
-        for (const item of items.data) {
-          if (item.price?.id === seatPriceId) extra += item.quantity ?? 0
-        }
+        extra = countExtraSeats(items.data, seatPriceId)
       } catch (e) {
         // Issue the licence regardless — withholding it over an unreadable
         // add-on would be the worse failure — but say so loudly, because
