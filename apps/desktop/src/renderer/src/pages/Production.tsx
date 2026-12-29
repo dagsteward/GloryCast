@@ -29,6 +29,9 @@ import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { TransitionBar } from '../components/production/TransitionBar'
 import { SceneStrip } from '../components/production/SceneStrip'
+import {
+  beginSourceDrag, isSourceDrag, readSourceDrag, isFileDrag, mediaFilesFrom,
+} from '../lib/dragSource'
 import { cn } from '../lib/utils'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
@@ -132,6 +135,10 @@ function SourceVideo({ id, type, label, className }: { id: string | null; type?:
 }
 
 export function ProductionPage() {
+  // Files dragged in from outside, and what we did with them.
+  const [fileOver, setFileOver] = useState(false)
+  const [dropNote, setDropNote] = useState<string | null>(null)
+  const addMediaFile = useMediaEngine(s => s.addMediaFile)
   // The AI copilot is mounted exactly once, in MainLayout — it owns the mic,
   // the AudioContext, and (for Whisper) the model process. Calling it again
   // here would open a second concurrent audio capture and a second Whisper
@@ -183,7 +190,39 @@ export function ProductionPage() {
   return (
     // Chrome (brand rail, top bar, status bar) now lives in MainLayout so every
     // page shares it. This page renders only the control-room content.
-    <div className="w-full h-full overflow-y-auto p-3 space-y-3 text-white/90 select-none">
+    <div
+      onDragOver={e => { if (isFileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setFileOver(true) } }}
+      onDragLeave={e => { if (e.currentTarget === e.target) setFileOver(false) }}
+      onDrop={e => {
+        if (!isFileDrag(e)) return
+        e.preventDefault()
+        setFileOver(false)
+        // Only media we can actually open. A refused file says so rather
+        // than appearing in the rack as a source that will never play.
+        const files = mediaFilesFrom(e.dataTransfer.files)
+        const ignored = e.dataTransfer.files.length - files.length
+        for (const f of files) addMediaFile(f)
+        setDropNote(
+          files.length === 0
+            ? 'Nothing added - drop a video, image or audio file'
+            : `Added ${files.length} file${files.length > 1 ? 's' : ''}` +
+              (ignored ? `, ignored ${ignored} that are not media` : ''))
+        window.setTimeout(() => setDropNote(null), 3200)
+      }}
+      className="relative w-full h-full overflow-y-auto p-3 space-y-3 text-white/90 select-none">
+      {fileOver && (
+        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/55">
+          <div className="px-5 py-4 rounded-xl border-2 border-dashed border-[rgb(var(--accent))] bg-chrome text-center">
+            <p className="text-[13px] font-semibold">Drop to add as a source</p>
+            <p className="mt-0.5 text-[11px] text-white/55">Video, image or audio</p>
+          </div>
+        </div>
+      )}
+      {dropNote && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-3 py-2 rounded-lg bg-chrome border border-white/15 text-[11.5px]">
+          {dropNote}
+        </div>
+      )}
       <TopDeck
         elapsed={elapsed} streaming={streaming} compositor={compositor}
         liveGraphic={liveGraphic} setLiveGraphic={setLiveGraphic}
@@ -334,6 +373,9 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
 function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   elapsed: number; streaming: boolean; graphic: Graphic | null; clearGraphic: () => void
 }) {
+  // Highlighted while a source is held over this monitor.
+  const [over, setOver] = useState(false)
+  const assignToProgram = useMediaEngine(st => st.assignToProgram)
   const outputRatio = useFormatStore(s => s.format.ratio)
   const programId = useMediaEngine(s => s.programId)
   const sources   = useMediaEngine(s => s.sources)
@@ -344,7 +386,28 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   useProgramCanvas(hostRef)
 
   return (
-    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col frame-program', streaming && 'ring-1 ring-red-500/40')}>
+    <div
+      onDragOver={e => { if (isSourceDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => {
+        if (!isSourceDrag(e)) return
+        e.preventDefault()
+        const id = readSourceDrag(e)
+        // Dropping on programme is a cut to air. No confirmation: the
+        // operator aimed at the output monitor, which is the whole gesture.
+        if (id) assignToProgram(id)
+        setOver(false)
+      }}
+      className={cn('relative rounded-xl overflow-hidden border bg-black flex flex-col frame-program',
+        streaming && 'ring-1 ring-red-500/40',
+        over && 'ring-2 ring-red-400')}>
+      {over && (
+        <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center bg-red-500/15">
+          <span className="px-2 py-1 rounded bg-red-500 text-white text-[10px] font-bold tracking-wide">
+            CUT TO AIR
+          </span>
+        </div>
+      )}
       <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="flex items-center gap-2 text-[12px] font-bold">
           <span className={cn('w-2 h-2 rounded-full', streaming ? 'live-dot bg-red-500' : 'bg-white/30')} />
@@ -397,6 +460,8 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
 
 
 function PreviewMonitor() {
+  const [over, setOver] = useState(false)
+  const assignToPreview = useMediaEngine(st => st.assignToPreview)
   const outputRatio = useFormatStore(s => s.format.ratio)
   const previewId = useMediaEngine(s => s.previewId)
   const sources   = useMediaEngine(s => s.sources)
@@ -479,7 +544,25 @@ function PreviewMonitor() {
 
 
   return (
-    <div className="rounded-xl overflow-hidden border bg-black flex flex-col frame-preview">
+    <div
+      onDragOver={e => { if (isSourceDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => {
+        if (!isSourceDrag(e)) return
+        e.preventDefault()
+        const id = readSourceDrag(e)
+        if (id) assignToPreview(id)
+        setOver(false)
+      }}
+      className={cn('relative rounded-xl overflow-hidden border bg-black flex flex-col frame-preview',
+        over && 'ring-2 ring-emerald-400')}>
+      {over && (
+        <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center bg-emerald-500/15">
+          <span className="px-2 py-1 rounded bg-emerald-500 text-white text-[10px] font-bold tracking-wide">
+            LINE UP ON PREVIEW
+          </span>
+        </div>
+      )}
       <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
         <span className="text-[12px] font-bold text-emerald-300/90">PREVIEW</span>
         <div className="flex items-center gap-1.5">
@@ -689,6 +772,10 @@ function BrowserConnectForm({ onCancel, onConnect }: {
 }
 
 function SourcesPanel() {
+  // Which source card is in the air, and where it would land.
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
+  const reorderSource = useMediaEngine(s => s.reorderSource)
   const sources   = useMediaEngine(s => s.sources)
   const previewId = useMediaEngine(s => s.previewId)
   const programId = useMediaEngine(s => s.programId)
@@ -1085,19 +1172,38 @@ function SourcesPanel() {
         </div>
       ) : (
         <div className={cn('p-2.5 grid gap-2', viewMode === 'list' ? 'grid-cols-1' : 'grid-cols-7')}>
-          {list.map(s => {
+          {list.map((s, idx) => {
             const onPgm = s.id === programId, onPvw = s.id === previewId
             const Icon = SOURCE_ICON[s.type] ?? Video
             return (
               <div
                 key={s.id}
+                draggable
+                onDragStart={e => { beginSourceDrag(e, s.id); setDragId(s.id) }}
+                onDragEnd={() => { setDragId(null); setDropAt(null) }}
+                onDragOver={e => {
+                  if (!isSourceDrag(e) || dragId === s.id) return
+                  e.preventDefault(); e.dataTransfer.dropEffect = 'move'
+                  setDropAt(idx)
+                }}
+                onDragLeave={() => setDropAt(a => (a === idx ? null : a))}
+                onDrop={e => {
+                  if (!isSourceDrag(e)) return
+                  e.preventDefault(); e.stopPropagation()
+                  const dropped = readSourceDrag(e)
+                  if (dropped && dropped !== s.id) reorderSource(dropped, idx)
+                  setDragId(null); setDropAt(null)
+                }}
                 onClick={() => { if (s.hasVideo !== false) assignToPreview(s.id) }}
                 onDoubleClick={() => { if (s.hasVideo !== false) assignToProgram(s.id) }}
-                title={s.hasVideo === false ? 'Audio only — mix it on the Audio Mixer page' : 'Click → Preview · Double-click → Program'}
+                title={s.hasVideo === false ? 'Audio only — mix it on the Audio Mixer page'
+                  : 'Click → Preview · Double-click → Program · Drag onto a monitor, a scene, or another card'}
                 className={cn(
                   'rounded-lg overflow-hidden border bg-black/40 group cursor-pointer transition-colors relative',
                   viewMode === 'list' && 'flex items-center gap-3 pr-3',
                   onPgm ? 'border-red-500' : onPvw ? 'border-emerald-500' : 'border-white/[0.07] hover:border-purple-500/40',
+                  dragId === s.id && 'opacity-40',
+                  dropAt === idx && dragId !== s.id && 'ring-2 ring-[rgb(var(--accent))]',
                 )}
               >
                 <SourceVideo

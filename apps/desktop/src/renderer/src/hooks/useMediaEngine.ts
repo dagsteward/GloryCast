@@ -640,6 +640,7 @@ interface MediaEngineState {
    *  `url` when one is given (HTTP/MJPEG/MP4/WebM/HLS playable by <video>). */
   addNetworkSource:  (opts: { protocol: NetworkProtocol; url?: string; label?: string }) => string
   removeSource:      (id: string) => void
+  reorderSource:     (id: string, toIndex: number) => void
   /** Rebuild last session's sources, keeping their ids so scenes resolve. */
   restoreSaved:      (saved: SavedSource[]) => Promise<void>
   /** Reconnect sources whose device has been plugged back in. */
@@ -1285,6 +1286,18 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     }),
 
     // ── Bus assignments ─────────────────────────────────────────────────────
+    // Dragging a card to a new place in the rack. The order is the running
+    // order of the service for a lot of operators, so it is theirs to set.
+    reorderSource: (id, toIndex) => set(st => {
+      const from = st.sources.findIndex(x => x.id === id)
+      if (from === -1) return st
+      const sources = [...st.sources]
+      const [moved] = sources.splice(from, 1)
+      if (!moved) return st
+      sources.splice(Math.max(0, Math.min(sources.length, toIndex)), 0, moved)
+      return { sources }
+    }),
+
     assignToPreview:  (id) => set({ previewId: id }),
     assignToProgram:  (id) => set({ programId: id }),
     cutToProgram:     ()   => set(s => ({ programId: s.previewId, previewId: null })),

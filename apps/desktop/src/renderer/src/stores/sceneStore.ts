@@ -54,6 +54,7 @@ interface SceneState {
   setActiveScene: (id: string) => void
   /** Save what is on screen now into this scene. */
   captureScene: (id: string) => void
+  setSceneProgram: (sceneId: string, sourceId: string) => void
   /** Put this scene's saved arrangement back on screen. */
   applyScene: (id: string) => void
   addScene: (name?: string) => void
@@ -103,6 +104,37 @@ export const useSceneStore = create<SceneState>()(
           // nothing saved only moves the highlight, which is what every
           // scene did before they could hold anything.
           get().applyScene(id)
+        },
+
+        // Dropping a source onto a scene card says "this scene shows that".
+        // A scene that already holds a look keeps everything else about it and
+        // only swaps what is on programme; an empty one gets a minimal look
+        // built around that single source, rather than quietly capturing the
+        // whole desk, which the operator did not ask for.
+        setSceneProgram: (sceneId, sourceId) => {
+          const eng = useMediaEngine.getState()
+          const src = eng.sources.find(x => x.id === sourceId)
+          if (!src) return
+          set(s => ({
+            scenes: s.scenes.map(sc => {
+              if (sc.id !== sceneId) return sc
+              const base: SceneShot = sc.shot ?? {
+                programId: null, previewId: null,
+                fits: {}, transforms: {}, overlays: [],
+                pip: { sourceId: null, corner: 'br', size: 0.28, radius: 8 },
+              }
+              const fits = { ...base.fits }
+              const transforms = { ...base.transforms }
+              if (src.fit) fits[sourceId] = src.fit
+              if (src.transform) transforms[sourceId] = src.transform
+              const shot: SceneShot = { ...base, programId: sourceId, fits, transforms }
+              const used = new Set<string>([sourceId])
+              if (shot.previewId) used.add(shot.previewId)
+              if (shot.pip.sourceId) used.add(shot.pip.sourceId)
+              for (const c of shot.overlays) if (c.sourceId) used.add(c.sourceId)
+              return { ...sc, shot, layerCount: used.size }
+            }),
+          }), false, 'setSceneProgram')
         },
 
         captureScene: (id) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus, Layers, MoreVertical, Check } from 'lucide-react'
 import { useSceneStore } from '../../stores/sceneStore'
+import { isSourceDrag, readSourceDrag } from '../../lib/dragSource'
 import { cn } from '../../lib/utils'
 
 /**
@@ -28,6 +29,8 @@ export function SceneStrip() {
   const removeScene = useSceneStore(s => s.removeScene)
   const reorderScene = useSceneStore(s => s.reorderScene)
   const captureScene = useSceneStore(s => s.captureScene)
+  const setSceneProgram = useSceneStore(s => s.setSceneProgram)
+  const [srcOver, setSrcOver] = useState<string | null>(null)
 
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -83,12 +86,28 @@ export function SceneStrip() {
               draggable={!isEditing}
               onDragStart={e => { setDragging(scene.id); e.dataTransfer.effectAllowed = 'move' }}
               onDragEnd={() => { setDragging(null); setDropAt(null) }}
+              onDragLeave={() => setSrcOver(c => (c === scene.id ? null : c))}
               onDragOver={e => {
+                if (isSourceDrag(e)) {
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'copy'
+                  setSrcOver(scene.id)
+                  return
+                }
                 if (!dragging || dragging === scene.id) return
                 e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropAt(i)
               }}
               onDrop={e => {
                 e.preventDefault()
+                // A source dropped here sets what this scene shows. A scene
+                // card dropped here is a reorder. Same gesture, told apart by
+                // what is being carried.
+                if (isSourceDrag(e)) {
+                  const id = readSourceDrag(e)
+                  if (id) setSceneProgram(scene.id, id)
+                  setSrcOver(null)
+                  return
+                }
                 if (dragging) reorderScene(dragging, i)
                 setDragging(null); setDropAt(null)
               }}
@@ -110,6 +129,7 @@ export function SceneStrip() {
                 !saved && 'border-dashed',
                 dragging === scene.id && 'opacity-40',
                 dropAt === i && dragging !== scene.id && 'ring-1 ring-[rgb(var(--accent))]',
+                srcOver === scene.id && 'ring-2 ring-[rgb(var(--accent))]',
               )}
             >
               {/* The tile. Flat colour, not a fake still. */}
