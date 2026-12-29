@@ -182,6 +182,17 @@ contextBridge.exposeInMainWorld('glorycast', {
       ipcRenderer.invoke('browser-source:create', id, url, width, height, fps),
     destroy: (id: string) => ipcRenderer.invoke('browser-source:destroy', id),
     reload: (id: string) => ipcRenderer.invoke('browser-source:reload', id),
+    /** Replay one mouse or keyboard event into the offscreen page. */
+    input: (id: string, event: unknown) => ipcRenderer.invoke('browser-source:input', id, event),
+    navigate: (id: string, url: string) => ipcRenderer.invoke('browser-source:navigate', id, url),
+    history: (id: string, dir: 'back' | 'forward') => ipcRenderer.invoke('browser-source:history', id, dir),
+    scroll: (id: string, dx: number, dy: number) => ipcRenderer.invoke('browser-source:scroll', id, dx, dy),
+    /** Where the page has got to, so an address bar can follow it. */
+    onNav: (cb: (f: { id: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean; loading: boolean }) => void) => {
+      const h = (_e: unknown, f: Parameters<typeof cb>[0]) => cb(f)
+      ipcRenderer.on('browser-source:nav', h)
+      return () => ipcRenderer.removeListener('browser-source:nav', h)
+    },
     /** Raw RGBA frames from the offscreen page. Returns an unsubscribe. */
     onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => {
       const h = (_e: unknown, f: { id: string; width: number; height: number; bitmap: Uint8Array }) => cb(f)

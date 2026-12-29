@@ -133,6 +133,15 @@ export interface GloryCastAPI {
       => Promise<{ ok: true } | { ok: false; error: string }>
     destroy: (id: string) => Promise<void>
     reload: (id: string) => Promise<void>
+    /** Replay one mouse or keyboard event into the offscreen page. */
+    input: (id: string, event: unknown) => Promise<void>
+    navigate: (id: string, url: string) => Promise<void>
+    history: (id: string, dir: 'back' | 'forward') => Promise<void>
+    scroll: (id: string, dx: number, dy: number) => Promise<void>
+    onNav: (cb: (f: {
+      id: string; url: string; title: string
+      canGoBack: boolean; canGoForward: boolean; loading: boolean
+    }) => void) => () => void
     onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => () => void
     onError: (cb: (f: { id: string; error: string }) => void) => () => void
   }

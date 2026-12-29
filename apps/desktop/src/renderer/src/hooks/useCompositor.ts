@@ -387,6 +387,8 @@ export function buildVerticalScene(
   sourceId: string, label: string, fit: VerticalFit, withGraphics: boolean,
   transform?: SourceTransform, chroma?: ChromaKey,
   background?: VirtualBackground, removed?: boolean,
+  overlays: OverlaySpec[] = [],
+  keyOf?: (sourceId: string) => SourceKey | undefined,
 ): Scene {
   const layers: Layer[] = []
 
@@ -400,6 +402,17 @@ export function buildVerticalScene(
     'vert-base', sourceId, fit === 'fill' ? 'cover' : fit === 'fit' ? 'contain' : 'blur', transform,
     chroma, background, removed,
   ))
+
+  // The overlay bus reaches the vertical feed too. It did not, so a lower
+  // third, a logo or a sponsor card appeared on the wide stream and simply
+  // was not there on the phone one - the two outputs disagreed about what
+  // was on air. Rects are fractions of the frame, so a bottom-right card
+  // stays bottom-right and a lower band stays a lower band when the frame
+  // turns on its side; the inset is narrower, which is what a 9:16 frame
+  // means, not a mistake.
+  overlays.forEach((o, i) => {
+    layers.push(...insetLayers(`vert-ov${i + 1}`, o.sourceId, o.rect, o.radius, keyOf?.(o.sourceId)))
+  })
 
   // Graphics are authored at frame size, so they are never refitted.
   if (withGraphics) layers.push(createLayer('vert-gfx', GRAPHICS_VERT_ID))
@@ -578,8 +591,15 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     // Channel order is stacking order, so the array is walked as-is. A
     // channel showing the same source as the programme is dropped: it would
     // paint a copy of the shot over itself and look like a stuck frame.
-    const overlays: OverlaySpec[] = overlayChannels
-      .filter(c => c.visible && c.sourceId && c.sourceId !== programId)
+    // Which shot an overlay is being drawn over decides what to drop, so the
+    // list is built per scene rather than once against programme. The old
+    // single list excluded whatever was on programme and was then handed to
+    // preview as well, which got it wrong twice: an overlay of the programme
+    // source vanished from preview, where the operator needs to see it before
+    // taking it, and an overlay of the PREVIEW source was drawn over preview,
+    // painting a copy of that shot over itself.
+    const overlaysOver = (hostId: string | null): OverlaySpec[] => overlayChannels
+      .filter(c => c.visible && c.sourceId && c.sourceId !== hostId)
       .map(c => ({
         sourceId: c.sourceId as string,
         rect: rectForLayout(c.layout, c.size),
@@ -598,13 +618,13 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform, overlays, programSrc?.chroma, programSrc?.background, programSrc?.removeBackground, keyFor),
+          programSrc?.transform, overlaysOver(programId), programSrc?.chroma, programSrc?.background, programSrc?.removeBackground, keyFor),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
-                 previewSrc?.transform, overlays, previewSrc?.chroma, previewSrc?.background, previewSrc?.removeBackground, keyFor),
+                 previewSrc?.transform, overlaysOver(previewId), previewSrc?.chroma, previewSrc?.background, previewSrc?.removeBackground, keyFor),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and
@@ -627,6 +647,7 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
         ? buildVerticalScene(
             vertFrom, vertLabel, vertFit, graphicsOn, undefined,
             vertSrc?.chroma, vertSrc?.background, vertSrc?.removeBackground,
+            overlaysOver(vertFrom), keyFor,
           )
         : null,
     )

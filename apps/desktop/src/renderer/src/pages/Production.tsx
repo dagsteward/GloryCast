@@ -14,8 +14,7 @@ import {
   Play, Radio, MonitorSmartphone, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
   RotateCw, Pause, Circle, Link2, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock,
-} from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock, MousePointerClick,} from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
@@ -36,6 +35,7 @@ import { cn } from '../lib/utils'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
 import { ChromaControl } from '../components/production/ChromaControl'
+import BrowserInteract from '../components/production/BrowserInteract'
 import { useRecorder } from '../hooks/useRecorder'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
@@ -784,6 +784,7 @@ function SourcesPanel() {
   const removeSource    = useMediaEngine(s => s.removeSource)
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
   const [keyFor, setKeyFor] = useState<string | null>(null)
+  const [browseId, setBrowseId] = useState<string | null>(null)
   const [keyAt, setKeyAt] = useState<{ x: number; y: number } | null>(null)
   const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
   const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
@@ -1287,10 +1288,37 @@ function SourcesPanel() {
                     meet the frame" and both are reached mid-setup. A camera
                     source gets it; a colour or a clock has no background to
                     remove. */}
+                {/* A browser source is a page, so it should be usable as one.
+                    Offscreen rendering means nothing it draws is ever under
+                    the mouse, which left it a picture of a page - no use for
+                    a scoreboard behind a login or a site you have to search.
+                    This opens it where clicks and keys reach it. */}
+                {s.type === 'browser' && (
+                  <button
+                    onClick={e => { e.stopPropagation(); setBrowseId(s.id) }}
+                    title="Open this page to click, scroll and type in it"
+                    className="absolute top-1 left-1 h-5 px-1.5 rounded flex items-center gap-1
+                               bg-black/60 opacity-80 transition-opacity hover:opacity-100"
+                  >
+                    <MousePointerClick size={11} className="text-white" />
+                    <span className="text-[9px] font-bold uppercase text-white tracking-wide">
+                      {viewMode === 'list' ? 'Interact' : 'USE'}
+                    </span>
+                  </button>
+                )}
+
+                {/* 'image' belongs here as much as a camera does: a still of a
+                    presenter on a backdrop, or a logo on a flat colour, is
+                    exactly what an operator wants to cut out. It was left off
+                    the list, so an image source had no key button at all -
+                    not the chroma key, and not the automatic remover, even
+                    though an image is a stream like any other here and both
+                    work on it unchanged. */}
                 {s.hasVideo && (s.type === 'camera' || s.type === 'ndi' ||
                                 s.type === 'network' || s.type === 'media' ||
                                 s.type === 'screen' || s.type === 'guest' ||
-                                s.type === 'browser' || s.type === 'pattern') && (
+                                s.type === 'browser' || s.type === 'image' ||
+                                s.type === 'pattern') && (
                   <button
                     onClick={e => {
                       e.stopPropagation()
@@ -1356,6 +1384,14 @@ function SourcesPanel() {
           })}
         </div>
       )}
+
+      {/* Drawn from the panel rather than the tile: a portal at the top of
+          the document, so it is not clipped by the rack's own scrolling. */}
+      {browseId && (() => {
+        const b = list.find(x => x.id === browseId)
+        return b ? <BrowserInteract source={b} onClose={() => setBrowseId(null)} /> : null
+      })()}
+
     </Panel>
   )
 }

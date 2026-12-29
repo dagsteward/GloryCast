@@ -108,7 +108,32 @@ export function createBrowserSource(
 
   // A page that opens a window would otherwise spawn a real one on top of
   // the studio, which is the last thing an operator needs mid-service.
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // A target=_blank link used to go nowhere: the popup was denied and the
+  // page sat there, which reads as a dead source. There is no second window
+  // to show, so the link loads in this one instead - the behaviour of a
+  // kiosk browser, and what an operator clicking a link actually wants.
+  win.webContents.setWindowOpenHandler(({ url: next }) => {
+    if (/^https?:\/\//i.test(next)) void win.webContents.loadURL(next)
+    return { action: 'deny' }
+  })
+
+  // Where the page has got to, so the renderer's address bar can follow it
+  // rather than showing whatever was first typed.
+  const tellNav = (): void => {
+    if (win.isDestroyed() || host.isDestroyed()) return
+    host.webContents.send('browser-source:nav', {
+      id,
+      url: win.webContents.getURL(),
+      title: win.webContents.getTitle(),
+      canGoBack: win.webContents.canGoBack(),
+      canGoForward: win.webContents.canGoForward(),
+      loading: win.webContents.isLoading(),
+    })
+  }
+  win.webContents.on('did-navigate', tellNav)
+  win.webContents.on('did-navigate-in-page', tellNav)
+  win.webContents.on('did-start-loading', tellNav)
+  win.webContents.on('did-stop-loading', tellNav)
 
   void win.loadURL(url)
   _sources.set(id, { win, host })
@@ -141,4 +166,56 @@ export function registerBrowserSources(getHost: () => BrowserWindow | null): voi
     })
   ipcMain.handle('browser-source:destroy', (_e, id: string) => { destroyBrowserSource(id) })
   ipcMain.handle('browser-source:reload', (_e, id: string) => { reloadBrowserSource(id) })
+  ipcMain.handle('browser-source:input', (_e, id: string, event: unknown) => { sendBrowserSourceInput(id, event) })
+  ipcMain.handle('browser-source:navigate', (_e, id: string, url: string) => { navigateBrowserSource(id, url) })
+  ipcMain.handle('browser-source:history', (_e, id: string, dir: 'back' | 'forward') => { historyBrowserSource(id, dir) })
+  ipcMain.handle('browser-source:scroll', (_e, id: string, dx: number, dy: number) => { scrollBrowserSource(id, dx, dy) })
+}
+
+/**
+ * Send one input event to a browser source.
+ *
+ * The page renders offscreen, so nothing it draws is ever under the mouse -
+ * which is why a browser source was a picture and not a page. The operator's
+ * clicks and keystrokes happen on a canvas in the renderer, are turned into
+ * page coordinates there, and arrive here to be replayed into the page.
+ *
+ * Shapes are not validated beyond the type, because Electron rejects a
+ * malformed event itself and a throw here would take the IPC call down with
+ * a stack trace rather than a failed click.
+ */
+export function sendBrowserSourceInput(id: string, event: unknown): void {
+  const s = _sources.get(id)
+  if (!s || s.win.isDestroyed() || !event || typeof event !== 'object') return
+  try {
+    s.win.webContents.sendInputEvent(event as Parameters<typeof s.win.webContents.sendInputEvent>[0])
+  } catch { /* a malformed event is a dropped click, not a crash */ }
+}
+
+/** Point a browser source at another address. */
+export function navigateBrowserSource(id: string, url: string): void {
+  const s = _sources.get(id)
+  if (!s || s.win.isDestroyed()) return
+  const next = /^[a-z]+:\/\//i.test(url) ? url : `https://${url}`
+  void s.win.webContents.loadURL(next).catch(() => { /* reported by did-fail-load */ })
+}
+
+/** Back, forward. Silently ignored when there is nowhere to go. */
+export function historyBrowserSource(id: string, dir: 'back' | 'forward'): void {
+  const s = _sources.get(id)
+  if (!s || s.win.isDestroyed()) return
+  // Electron 32 moved these onto webContents.navigationHistory; on 29 they
+  // are still on webContents itself, and only the older pair exists here.
+  const w = s.win.webContents
+  if (dir === 'back' && w.canGoBack()) w.goBack()
+  if (dir === 'forward' && w.canGoForward()) w.goForward()
+}
+
+/** Scroll the page, which a wheel event alone does not always reach. */
+export function scrollBrowserSource(id: string, dx: number, dy: number): void {
+  const s = _sources.get(id)
+  if (!s || s.win.isDestroyed()) return
+  void s.win.webContents.executeJavaScript(
+    `window.scrollBy(${Number(dx) || 0}, ${Number(dy) || 0})`, true,
+  ).catch(() => { /* a page that refuses to scroll is not an error */ })
 }
