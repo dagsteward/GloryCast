@@ -583,11 +583,23 @@ select optgroup {
    quiet, it is just legible. Light mode has its own mapping further up and is
    deliberately excluded.
    ──────────────────────────────────────────────────────────────────────────── */
-html:not(.theme-light) .text-white\/30 { color: rgba(255,255,255,0.46); }
-html:not(.theme-light) .text-white\/35 { color: rgba(255,255,255,0.52); }
-html:not(.theme-light) .text-white\/40 { color: rgba(255,255,255,0.56); }
-html:not(.theme-light) .text-white\/45 { color: rgba(255,255,255,0.60); }
+/* Revisited after measuring the result rather than trusting the first pass.
+   Three things were still wrong:
+
+     /25  was never lifted at all - 93 uses at 2.16:1, the worst in the app
+     /30  reached only 4.27:1 on the lightest panel it can land on
+     /55  rendered DARKER than /50, so the ramp ran backwards, and /60 had
+          become identical to /45 - two steps that no longer stepped
+
+   All eight tiers are now monotonic and clear 4.5:1 on every surface. */
+html:not(.theme-light) .text-white\/25 { color: rgba(255,255,255,0.49); }
+html:not(.theme-light) .text-white\/30 { color: rgba(255,255,255,0.52); }
+html:not(.theme-light) .text-white\/35 { color: rgba(255,255,255,0.55); }
+html:not(.theme-light) .text-white\/40 { color: rgba(255,255,255,0.58); }
+html:not(.theme-light) .text-white\/45 { color: rgba(255,255,255,0.61); }
 html:not(.theme-light) .text-white\/50 { color: rgba(255,255,255,0.64); }
+html:not(.theme-light) .text-white\/55 { color: rgba(255,255,255,0.68); }
+html:not(.theme-light) .text-white\/60 { color: rgba(255,255,255,0.72); }
 
 /* Hairline borders had the same problem: panel edges at 6–8% white were
    invisible against the page, so the interface read as one flat black sheet
@@ -609,3 +621,35 @@ html:not(.theme-light) body::before {
     radial-gradient(1200px 700px at 12% -10%, rgba(124, 58, 237, 0.10), transparent 60%),
     radial-gradient(1000px 600px at 100% 0%, rgba(249, 115, 22, 0.05), transparent 55%);
 }
+
+/* -- Which bus a monitor is on -------------------------------------------
+   Programme, preview and vertical each carry their colour on the frame and
+   the header strip, so the switcher can be read at a glance without
+   stopping to look at the labels.
+
+   The frame is coloured whether or not the stream is up: which monitor is
+   programme is a fact about the desk, not about whether it is going out
+   right now, and an operator reaching for TAKE needs to read it in
+   rehearsal too. */
+.frame-program  { border-color: rgba(248,113,113,0.30); }
+.frame-preview  { border-color: rgba(52,211,153,0.28); }
+.frame-vertical { border-color: rgba(167,139,250,0.28); }
+
+.bus-program  { background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.25); }
+.bus-preview  { background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.22); }
+.bus-vertical { background: rgba(167,139,250,0.10); border-color: rgba(167,139,250,0.24); }
+
+/* The brand purple measures 3.4:1 on the page, under the floor for text,
+   so words that want the accent take a lighter shade of it. Fills and
+   borders keep the brand value, which only needs 3:1. */
+.text-accent { color: #c084fc; }
+
+/* Pearl needs the same meanings at the other end of the scale: these tints
+   are near-white there, and the accent has to darken rather than lighten. */
+.theme-light .frame-program  { border-color: #e6b5c2; }
+.theme-light .frame-preview  { border-color: #add6c4; }
+.theme-light .frame-vertical { border-color: #d8c4f0; }
+.theme-light .bus-program  { background: #fff0f3; border-color: #e6b5c2; }
+.theme-light .bus-preview  { background: #eaf8f2; border-color: #add6c4; }
+.theme-light .bus-vertical { background: #f2ebfd; border-color: #d8c4f0; }
+.theme-light .text-accent { color: #652bb9; }
