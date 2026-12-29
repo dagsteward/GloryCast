@@ -4,8 +4,9 @@
  * The reason an operator reaches for this is almost always Zoom, Teams or
  * Meet, so the panel says so plainly rather than assuming NDI is the point.
  */
-import { useEffect } from 'react'
-import { Radio, AlertCircle, ExternalLink, Users, Volume2, Smartphone } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Radio, AlertCircle, ExternalLink, Users, Volume2, Smartphone,
+         Loader2, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { useNdiOutput, NDI_SIZES, VERTICAL_RATES, type NdiSize } from '../../hooks/useNdiOutput'
 import { useVerticalStore } from '../../stores/verticalStore'
@@ -19,6 +20,16 @@ export function NdiOutputPanel() {
     verticalFramesSent, verticalConnections,
     setVerticalName, setVerticalFps, enableVertical, disableVertical,
   } = useNdiOutput()
+
+  // Checked when the panel opens, and again when sending is turned on - that
+  // is the moment an operator goes and looks in Zoom's camera list.
+  const [vi, setVi] = useState<{ stage: 'missing' | 'idle' | 'ready'; installed: boolean; cameraName: string | null; download: string; hint: string } | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.glorycast?.virtualInput?.detect?.().then(r => { if (alive) setVi(r) })
+    return () => { alive = false }
+  }, [enabled])
+
 
   // The vertical feed's own shape, not a second choice of one. Offering a
   // separate size here would only let the operator pick one that does not
@@ -194,6 +205,38 @@ export function NdiOutputPanel() {
           </span>
         </div>
       )}
+
+      {/* The half of the chain that is not ours.
+          Sending works and the panel says "Sending", but a conferencing app
+          does not look for NDI sources - it looks for cameras. Without
+          Virtual Input in between there is nothing in Zoom's list, and the
+          operator fairly concludes the feature is broken. It is not; a piece
+          is missing, so the app says which, and whether it is here. */}
+      <div className={cn('mt-3 flex items-start gap-2 rounded-md border px-2.5 py-2',
+                         vi === null ? 'border-white/10 bg-black/20'
+                         : vi.stage === 'ready' ? 'border-teal-400/25 bg-teal-400/[0.06]'
+                                               : 'border-amber-400/25 bg-amber-400/[0.06]')}>
+        {vi === null
+          ? <Loader2 size={12} className="mt-0.5 shrink-0 animate-spin text-white/35" />
+          : vi.stage === 'ready'
+            ? <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-teal-300" />
+            : <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-[10.5px] leading-relaxed text-white/70">
+            {vi === null ? 'Checking what this machine can offer to Zoom…' : vi.hint}
+          </p>
+          {vi && vi.stage === 'missing' && (
+            <button
+              onClick={() => { void window.glorycast?.shell?.openExternal?.(vi.download) }}
+              className="mt-1.5 rounded border border-amber-400/30 bg-amber-400/10 px-2 py-0.5
+                         text-[10px] font-semibold text-amber-200 hover:bg-amber-400/20"
+            >
+              Get NDI Tools — free
+            </button>
+          )}
+        </div>
+      </div>
+
 
       {/* The vertical feed as its own source. Second, and visibly secondary:
           most operators want the wide one, and a panel that gives equal

@@ -128,6 +128,18 @@ export interface GloryCastAPI {
   }
   /** Clipping the last N seconds of a live feed. Desktop only. */
   /** Web pages rendered offscreen in main and streamed in as frames. */
+  virtualInput?: {
+    detect: () => Promise<{
+      stage: 'missing' | 'idle' | 'ready'
+      installed: boolean; cameraName: string | null; download: string; hint: string
+    }>
+  }
+
+  presentation?: {
+    convert: (path: string) => Promise<{ ok: boolean; pdf?: string; error?: string }>
+    read: (path: string) => Promise<ArrayBuffer>
+  }
+
   browserSource?: {
     create: (id: string, url: string, width: number, height: number, fps: number)
       => Promise<{ ok: true } | { ok: false; error: string }>

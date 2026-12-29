@@ -7,6 +7,7 @@
  * in the Zustand store so components re-render when it changes.
  */
 import { create } from 'zustand'
+import { openDeck, getDeck } from '../lib/presentation'
 import { DEFAULT_CHROMA, type ChromaKey } from '@glorycast/media-engine'
 import {
   setVirtualBackground, clearVirtualBackground,
@@ -48,7 +49,7 @@ function dedupeDevices(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
 
 export type SourceType =
   | 'camera' | 'screen' | 'media' | 'pattern'
-  | 'image' | 'color' | 'timer' | 'clock'
+  | 'image' | 'color' | 'timer' | 'clock' | 'presentation'
   | 'ndi' | 'network' | 'browser'
   /** Audio only — a desk feed or lapel mic. Carries no video. */
   | 'microphone'
@@ -419,6 +420,10 @@ export type SourceSpec =
   | { kind: 'text';       text: string; label: string }
   | { kind: 'network';    protocol: NetworkProtocol; url?: string; label: string }
   | { kind: 'browser';    url: string; width: number; height: number; fps: number; label: string }
+  // The path is the CONVERTED pdf, not what the operator picked: restoring a
+  // deck must not depend on a converter still being installed, or on the
+  // original .pptx still sitting where it was when the service was built.
+  | { kind: 'presentation'; path: string; label: string; pages: number; page?: number }
 
 export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
 
@@ -603,6 +608,10 @@ interface MediaEngineState {
   // ── Generated sources (native palette — no external switcher needed) ──
   addColorSource:    (color: string, label?: string) => string
   addImageSource:    (file: File) => string
+  /** A deck as a source. Returns the id, or an error to show the operator. */
+  addPresentation:   (path: string) => Promise<{ ok: true; id: string } | { ok: false; error: string }>
+  /** Move a deck source to a slide. Out of range is clamped, not an error. */
+  showSlide:         (id: string, page: number) => void
   /** A web page as a source: alert boxes, chat overlays, HTML graphics. */
   addBrowserSource:  (url: string, label?: string, width?: number, height?: number, fps?: number)
     => Promise<{ ok: true; id: string } | { ok: false; error: string }>
@@ -1055,6 +1064,58 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
       }] }))
       return id
+    },
+
+    /**
+     * A deck as a source.
+     *
+     * The file is converted to PDF in the main process where it is not one
+     * already, read as bytes, rendered to a canvas, and that canvas captured
+     * as a stream - so a deck is an input like any other. It can go on
+     * programme, into a layout box, onto the vertical feed, or be keyed.
+     *
+     * Screen sharing PowerPoint puts the presenter's notes, taskbar and
+     * mouse one slip away from going to air. This does not.
+     */
+    addPresentation: async (path) => {
+      const conv = await window.glorycast?.presentation?.convert?.(path)
+      if (!conv?.ok || !conv.pdf) {
+        return { ok: false as const, error: conv?.error ?? 'That file could not be opened.' }
+      }
+      let bytes: ArrayBuffer
+      try {
+        bytes = await window.glorycast!.presentation!.read(conv.pdf)
+      } catch {
+        return { ok: false as const, error: 'The converted file could not be read back.' }
+      }
+
+      const id = uid('deck')
+      const name = path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') ?? 'Presentation'
+      try {
+        const deck = await openDeck(id, bytes, name)
+        _fits.set(id, 'contain')   // a slide is never cropped; losing a line of text is not a fit
+        _streams.set(id, deck.canvas.captureStream(30))
+        set(st => ({ sources: [...st.sources, {
+          id, label: name, type: 'presentation' as const,
+          active: true, hasVideo: true, hasAudio: false, fit: 'contain' as const,
+          spec: { kind: 'presentation', path: conv.pdf!, label: name, pages: deck.pages, page: 1 },
+        }] }))
+        return { ok: true as const, id }
+      } catch {
+        return { ok: false as const, error: 'That PDF could not be rendered. It may be damaged or password-protected.' }
+      }
+    },
+
+    showSlide: (id, page) => {
+      const deck = getDeck(id)
+      if (!deck) return
+      // The canvas is already captured, so repainting it moves the stream -
+      // no teardown, and the deck stays on air through the slide change.
+      void deck.show(page).then(() => set(st => ({
+        sources: st.sources.map(x => x.id === id
+          ? { ...x, spec: { ...(x.spec as object), page: deck.page } as typeof x.spec }
+          : x),
+      })))
     },
 
     // Changing fit only mutates the map the draw loop reads, so the image

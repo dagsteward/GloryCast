@@ -177,6 +177,20 @@ contextBridge.exposeInMainWorld('glorycast', {
   },
 
   /** Web pages as video sources — alert boxes, chat overlays, widgets. */
+  /** Whether anything on this machine can offer our NDI output as a camera. */
+  virtualInput: {
+    detect: () => ipcRenderer.invoke('virtual-input:detect') as Promise<{
+      installed: boolean; cameraName: string | null; download: string; hint: string
+    }>,
+  },
+
+  presentation: {
+    /** Convert a deck to PDF using whatever converter the machine has. */
+    convert: (path: string) => ipcRenderer.invoke('presentation:convert', path) as
+      Promise<{ ok: boolean; pdf?: string; error?: string }>,
+    read: (path: string) => ipcRenderer.invoke('presentation:read', path) as Promise<ArrayBuffer>,
+  },
+
   browserSource: {
     create: (id: string, url: string, width: number, height: number, fps: number) =>
       ipcRenderer.invoke('browser-source:create', id, url, width, height, fps),
