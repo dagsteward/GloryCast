@@ -300,11 +300,49 @@ function baseLayers(
   return out
 }
 
+/** A source's keying, looked up wherever that source is drawn. */
+export interface SourceKey {
+  chroma?: ChromaKey
+  background?: VirtualBackground
+  removed?: boolean
+}
+
+/**
+ * Layers for a source drawn inside a box: the PiP, and every overlay channel.
+ *
+ * These used to be a single flat layer that ignored the source's keying, so a
+ * camera on a green screen keyed correctly on programme and then showed the
+ * green the moment the same camera was put in the inset or on an overlay
+ * channel. The key belongs to the source, not to the place it is drawn.
+ */
+function insetLayers(
+  id: string, sourceId: string, rect: PipRect, radius: number, key?: SourceKey,
+): Layer[] {
+  const keyed = Boolean(key?.chroma?.enabled) || Boolean(key?.removed)
+  const out: Layer[] = []
+
+  // A backdrop goes behind the subject and inside the same box, so it fills
+  // the inset rather than the whole frame. Blur is excluded: a blurred copy of
+  // the shot behind a cut-out of itself, at inset size, reads as mush.
+  if (keyed && key?.background && key.background.kind !== 'none' && key.background.kind !== 'blur') {
+    out.push(createLayer(`${id}-vbg`, backgroundId(sourceId), {
+      rect, fit: 'cover', cornerRadius: radius,
+    }))
+  }
+
+  out.push(createLayer(id, key?.removed ? segmentedId(sourceId) : sourceId, {
+    rect, fit: 'cover', cornerRadius: radius,
+  }))
+  if (key?.chroma?.enabled) out[out.length - 1].chroma = key.chroma
+  return out
+}
+
 function buildScene(
   id: string, name: string, sourceId: string | null, withGraphic: boolean,
   fit: FitMode | 'blur' = 'cover', withGraphics = false, pip?: PipSpec | null,
   transform?: SourceTransform, overlays: OverlaySpec[] = [], chroma?: ChromaKey,
   background?: VirtualBackground, removed?: boolean,
+  keyOf?: (sourceId: string) => SourceKey | undefined,
 ): Scene {
   const layers = []
   // Fit is carried per source rather than fixed at 'cover'. Cover crops
@@ -318,18 +356,14 @@ function buildScene(
   // verse should read over the inset, not be hidden behind it. Cover, so the
   // inset is filled rather than letterboxed inside its own little box.
   if (pip && pip.sourceId !== sourceId) {
-    layers.push(createLayer(`${id}-pip`, pip.sourceId, {
-      rect: pip.rect, fit: 'cover', cornerRadius: pip.radius,
-    }))
+    layers.push(...insetLayers(`${id}-pip`, pip.sourceId, pip.rect, pip.radius, keyOf?.(pip.sourceId)))
   }
   // The overlay bus sits above the inset and below every graphic, in channel
   // order: 1 is laid down first and so ends up furthest back, 4 on top. A
   // name strap still has to read over all of them, which is why graphics
   // come after.
   overlays.forEach((o, i) => {
-    layers.push(createLayer(`${id}-ov${i + 1}`, o.sourceId, {
-      rect: o.rect, fit: 'cover', cornerRadius: o.radius,
-    }))
+    layers.push(...insetLayers(`${id}-ov${i + 1}`, o.sourceId, o.rect, o.radius, keyOf?.(o.sourceId)))
   })
   if (withGraphic) layers.push(createLayer(`${id}-gfx`, GRAPHIC_SOURCE_ID))
   // Broadcast graphics sit above scripture: a name strap or ticker should
@@ -554,16 +588,23 @@ export function useCompositor(liveGraphic: ProgramGraphic | null): CompositorCon
         radius: c.layout === 'full' ? 0 : c.radius,
       }))
 
+    // Where an inset finds the key belonging to the source it is drawing.
+    const keyFor = (sid: string) => {
+      const src = sources.find(x => x.id === sid)
+      if (!src) return undefined
+      return { chroma: src.chroma, background: src.background, removed: src.removeBackground }
+    }
+
     if (!compositor.isTransitioning) {
       compositor.setProgramScene(
         buildScene('program', programLabel, programId, Boolean(liveGraphic), programFit, graphicsOn, pip,
-          programSrc?.transform, overlays, programSrc?.chroma, programSrc?.background, programSrc?.removeBackground),
+          programSrc?.transform, overlays, programSrc?.chroma, programSrc?.background, programSrc?.removeBackground, keyFor),
       )
     }
     // On preview too: the operator has to see the inset before taking it.
     compositor.setPreviewScene(
       buildScene('preview', previewLabel, previewId, false, previewFit, graphicsOn, pip,
-                 previewSrc?.transform, overlays, previewSrc?.chroma, previewSrc?.background, previewSrc?.removeBackground),
+                 previewSrc?.transform, overlays, previewSrc?.chroma, previewSrc?.background, previewSrc?.removeBackground, keyFor),
     )
 
     // A vertical feed on its own camera stops being a crop of programme and
