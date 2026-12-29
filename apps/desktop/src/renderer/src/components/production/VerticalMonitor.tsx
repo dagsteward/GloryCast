@@ -146,11 +146,11 @@ export function VerticalMonitor({ streaming }: { streaming: boolean }) {
 
   return (
     <div className={cn(
-      'rounded-xl overflow-hidden border flex flex-col',
-      streaming && enabled ? 'border-red-500/40' : 'border-white/10',
+      'rounded-xl overflow-hidden border flex flex-col frame-vertical',
+      streaming && enabled && 'ring-1 ring-red-500/40',
       'bg-chrome',
     )}>
-      <div className="flex items-center justify-between px-3 h-8 border-b border-white/[0.05]">
+      <div className="flex items-center justify-between px-3 h-8 bus-vertical border-b">
         <span className="flex items-center gap-2 text-[12px] font-bold">
           <Smartphone size={12} className="text-white/50" />
           <span className="text-white/60">VERTICAL</span>

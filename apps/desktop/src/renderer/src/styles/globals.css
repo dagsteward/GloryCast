@@ -5,53 +5,76 @@
 @tailwind utilities;
 
 :root {
-  /* Core palette */
-  --gc-black: #0a0a12;
-  --gc-surface-1: #12121d;
-  --gc-surface-2: #181826;
-  --gc-surface-3: #20202f;
-  --gc-surface-4: #28283c;
-  --gc-border: rgba(255, 255, 255, 0.06);
-  --gc-border-bright: rgba(255, 255, 255, 0.12);
+  /* ── Slate Dark ───────────────────────────────────────────────────────────
+     The studio palette. Blue-grey rather than black: a near-black canvas
+     reads as harsh at the contrast ratios UI text needs, and panels floating
+     on a lighter base is what gives a control room its sense of depth. */
+
+  /* Surfaces, darkest to lightest */
+  --gc-black: #25283b;
+  --gc-surface-1: #2b2e43;
+  --gc-surface-2: #33374e;
+  --gc-surface-3: #3c415b;
+  --gc-surface-4: #464b66;
+  --gc-border: #434861;
+  --gc-border-bright: #505570;
 
   /* Brand accents */
-  --gc-purple: #7c3aed;
-  --gc-purple-bright: #a855f7;
-  --gc-purple-glow: rgba(124, 58, 237, 0.3);
+  --gc-purple: #ae78f2;
+  --gc-purple-bright: #e1c5ff;
+  /* Small text in the accent colour: --gc-purple on a panel measures 3.77:1,
+     under the 4.5 a body size needs. Use this for words, --gc-purple for
+     fills and anything large. */
+  --gc-purple-text: #c59bf8;
+  --gc-purple-glow: rgba(174, 120, 242, 0.30);
   --gc-orange: #f97316;
   --gc-orange-bright: #fb923c;
   --gc-orange-glow: rgba(249, 115, 22, 0.3);
 
   /* Semantic */
-  --gc-green: #10b981;
-  --gc-green-glow: rgba(16, 185, 129, 0.25);
-  --gc-red: #ef4444;
-  --gc-red-glow: rgba(239, 68, 68, 0.25);
-  --gc-yellow: #f59e0b;
-  --gc-blue: #3b82f6;
+  --gc-green: #83eaba;
+  --gc-green-glow: rgba(131, 234, 186, 0.25);
+  --gc-red: #ffbabc;
+  --gc-red-glow: rgba(255, 186, 188, 0.25);
+  --gc-yellow: #f5c35f;
+  --gc-blue: #8fb6ff;
 
   /* Text */
-  --gc-text-primary: rgba(255, 255, 255, 0.95);
-  --gc-text-secondary: rgba(255, 255, 255, 0.6);
-  --gc-text-muted: rgba(255, 255, 255, 0.5);
+  --gc-text-primary: #fcfbff;
+  --gc-text-secondary: #c4c8dc;
+  --gc-text-muted: #9da1b7;
 
   /* Effects */
-  --gc-glass: rgba(255, 255, 255, 0.03);
-  --gc-glass-hover: rgba(255, 255, 255, 0.06);
+  --gc-glass: rgba(255, 255, 255, 0.04);
+  --gc-glass-hover: rgba(255, 255, 255, 0.08);
+  --gc-shadow-studio: 0 1px 2px #15142335, 0 5px 16px #15142326;
+  --gc-studio-glow: #3e355a;
+  --gc-studio-wash: #2d324b;
+
+  /* Bus tints. Programme and preview are colour-coded the way a hardware
+     switcher codes them, so which bus a tile is on is readable without
+     reading the label. */
+  --gc-tint: #41345a;
+  --gc-tint-line: #6c5692;
+  --gc-program-tint: #503649;
+  --gc-program-line: #945b72;
+  --gc-preview-tint: #2b4949;
+  --gc-preview-line: #52796e;
+  --gc-meter-idle: #515770;
 
   /* App chrome scale — single source of truth for page backgrounds.
-     --gc-app   : the page root canvas (darkest)
+     --gc-app   : the page root canvas
      --gc-chrome: bars, headers, side rails, deep panels (one step up) */
-  --gc-app: #0b0b14;
-  --gc-chrome: #10101c;
+  --gc-app: #25283b;
+  --gc-chrome: #2b2e43;
   /* --gc-well: recessed surfaces INSIDE a panel — text wells, textareas,
-     readouts. These were written as bg-black/30, which is correct on a dark
-     canvas but stays black under Light, producing a dark box whose text has
-     been remapped to near-black. A token is the only way one class can be a
-     shadow on dark and a tint on light. */
-  --gc-well: rgba(0, 0, 0, 0.30);
+     readouts. A token is the only way one class can be a shadow on dark and
+     a tint on light. Shallower than it was: on a lighter canvas a deep
+     shadow reads as a hole rather than a recess. */
+  --gc-well: rgba(0, 0, 0, 0.20);
   /* --gc-control: the solid face of a knob cap or T-bar handle. */
-  --gc-control: #0d0d16;
+  --gc-control: #2b2e43;
+  --gc-scrollbar-thumb: #777e9a;
 }
 
 * {
@@ -66,7 +89,6 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--gc-black);
   color: var(--gc-text-primary);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   font-size: 13px;
@@ -253,50 +275,95 @@ body,
 
 /* ─── Theme: Dim ──────────────────────────────────────────────────────────── */
 .theme-dim {
-  --gc-black: #111118;
-  --gc-surface-1: #16161f;
-  --gc-surface-2: #1c1c28;
-  --gc-surface-3: #22222e;
-  --gc-surface-4: #28283a;
-  --gc-border: rgba(255, 255, 255, 0.07);
-  --gc-border-bright: rgba(255, 255, 255, 0.14);
-  --gc-text-primary: rgba(255, 255, 255, 0.92);
-  --gc-text-secondary: rgba(255, 255, 255, 0.58);
-  --gc-text-muted: rgba(255, 255, 255, 0.32);
-  --gc-app: #14141d;
-  --gc-chrome: #191922;
-  /* Lighter than dark's well: on Dim's raised canvas a 0.30 shadow reads as a
-     hole rather than a recess. */
-  --gc-well: rgba(0, 0, 0, 0.22);
-  --gc-control: #16161f;
+  /* ── Midnight ─────────────────────────────────────────────────────────────
+     The deep option, for a booth with the lights off. This is close to what
+     the app used to look like by default, kept for anyone who wants it. */
+  --gc-black: #15161f;
+  --gc-surface-1: #1a1b26;
+  --gc-surface-2: #20222f;
+  --gc-surface-3: #282a3a;
+  --gc-surface-4: #323548;
+  --gc-border: #323548;
+  --gc-border-bright: #434760;
+  --gc-text-primary: #f4f4fa;
+  --gc-text-secondary: #b6bace;
+  --gc-text-muted: #8e92a8;
+  --gc-app: #15161f;
+  --gc-chrome: #1a1b26;
+  --gc-well: rgba(0, 0, 0, 0.28);
+  --gc-control: #1a1b26;
+  --gc-tint: #2e2644;
+  --gc-tint-line: #51416f;
+  --gc-program-tint: #3b2838;
+  --gc-program-line: #74455a;
+  --gc-preview-tint: #1f3637;
+  --gc-preview-line: #3d5c55;
+  --gc-meter-idle: #363a4e;
+  --gc-studio-glow: #2b2544;
+  --gc-studio-wash: #1d2030;
+  --gc-scrollbar-thumb: #5a6078;
 }
 
 /* ─── Theme: Light ────────────────────────────────────────────────────────── */
 .theme-light {
-  --gc-black: #eeeef5;
+  /* ── Pearl Light ──────────────────────────────────────────────────────────
+     White panels on a faintly tinted base, for a bright room. */
+  --gc-black: #f1f2f9;
   --gc-surface-1: #ffffff;
-  --gc-surface-2: #f4f4f9;
-  --gc-surface-3: #e8e8f0;
-  --gc-surface-4: #dcdce8;
-  --gc-border: rgba(0, 0, 0, 0.08);
-  --gc-border-bright: rgba(0, 0, 0, 0.16);
-  --gc-text-primary: rgba(0, 0, 0, 0.88);
-  --gc-text-secondary: rgba(0, 0, 0, 0.56);
-  --gc-text-muted: rgba(0, 0, 0, 0.36);
+  --gc-surface-2: #f8f8fd;
+  --gc-surface-3: #ecedf7;
+  --gc-surface-4: #e0e2ef;
+  --gc-border: #d8daea;
+  --gc-border-bright: #bcc0d6;
+
+  --gc-purple: #752dcc;
+  --gc-purple-bright: #652bb9;
+  --gc-purple-text: #652bb9;
+  --gc-purple-glow: rgba(117, 45, 204, 0.22);
+
+  --gc-green: #08724c;
+  --gc-green-glow: rgba(8, 114, 76, 0.20);
+  --gc-red: #a52142;
+  --gc-red-glow: rgba(165, 33, 66, 0.20);
+  --gc-yellow: #8a5a00;
+  --gc-blue: #1f4fa8;
+
+  --gc-text-primary: #22243c;
+  --gc-text-secondary: #575b74;
+  --gc-text-muted: #71748c;
+
   --gc-glass: rgba(0, 0, 0, 0.025);
   --gc-glass-hover: rgba(0, 0, 0, 0.05);
-  --gc-app: #eaeaf2;
-  --gc-chrome: #ffffff;
+  --gc-shadow-studio: 0 1px 2px #25224a10, 0 5px 16px #25224a07;
+  --gc-studio-glow: #e4d9fa;
+  --gc-studio-wash: #f7f8fc;
+
+  --gc-tint: #f2ebfd;
+  --gc-tint-line: #d8c4f0;
+  --gc-program-tint: #fff0f3;
+  --gc-program-line: #e6b5c2;
+  --gc-preview-tint: #eaf8f2;
+  --gc-preview-line: #add6c4;
+  --gc-meter-idle: #dee1ef;
+
+  --gc-app: #f1f2f9;
+  --gc-chrome: #f8f8fd;
   /* A faint grey tint, not a shadow — on white, any real darkness reads as a
      bug rather than depth. */
   --gc-well: rgba(0, 0, 0, 0.045);
   --gc-control: #ffffff;
+  --gc-scrollbar-thumb: #a5a8bf;
+}
+
+/* Only <html> takes a background — body and #root stay clear so the
+   painterly wash underneath is what shows. */
+.theme-light html {
+  background-color: var(--gc-app);
 }
 
 .theme-light html,
 .theme-light body,
 .theme-light #root {
-  background: var(--gc-black);
   color: var(--gc-text-primary);
 }
 
@@ -596,16 +663,107 @@ html:not(.theme-light) .border-white\/\[0\.06\] { border-color: rgba(255,255,255
 html:not(.theme-light) .border-white\/\[0\.07\] { border-color: rgba(255,255,255,0.11); }
 html:not(.theme-light) .border-white\/\[0\.08\] { border-color: rgba(255,255,255,0.12); }
 
-/* A wash of the brand violet across the page, so the darkest surface reads as
-   a considered colour rather than switched-off black. Fixed and behind
-   everything, so it costs one paint and never moves with scroll. */
-html:not(.theme-light) body::before {
+/* ── Painterly ground ─────────────────────────────────────────────────────
+   Light falling across the page rather than a flat fill. Three broad washes,
+   warm at the top left and cool at the foot, so the canvas has somewhere the
+   light comes from — the thing that separates a painted surface from a
+   printed one. Drawn from the theme's own tokens, so each theme gets its own.
+
+   This lives on <html>, not on a pseudo-element. A fixed pseudo-element with
+   z-index 0 paints ABOVE ordinary in-flow content, so the first version of
+   this washed over the sidebar and the panels instead of sitting behind
+   them. <html>'s own background is the one layer guaranteed to be underneath
+   everything, and it costs one paint that never moves with scroll. */
+html {
+  background-color: var(--gc-app);
+  background-image:
+    radial-gradient(1200px 760px at 8% -14%,
+      color-mix(in srgb, var(--gc-studio-glow) 32%, transparent), transparent 58%),
+    radial-gradient(1100px 900px at 52% 116%,
+      color-mix(in srgb, var(--gc-studio-wash) 60%, transparent), transparent 62%);
+  background-attachment: fixed;
+}
+
+/* Clear, so the wash on <html> is what shows through. */
+body,
+#root {
+  background: transparent;
+}
+
+/* Grain. A painted surface is never perfectly smooth, and a few percent of
+   noise is what stops a large gradient from banding into visible stripes on
+   an ordinary monitor. Generated, not an image file, so it adds nothing to
+   the bundle and scales to any display.
+
+   Negative z-index so it stays under the interface, for the same reason the
+   wash moved to <html>. */
+body::before {
   content: '';
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(1200px 700px at 12% -10%, rgba(124, 58, 237, 0.10), transparent 60%),
-    radial-gradient(1000px 600px at 100% 0%, rgba(249, 115, 22, 0.05), transparent 55%);
+  z-index: -1;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Grain on white shows far more readily than grain on slate. */
+.theme-light body::before { opacity: 0.02; }
+
+/* ── Bus colour-coding ────────────────────────────────────────────────────
+   Which bus a monitor is on, readable without reading the label. A hardware
+   switcher does this with red for programme and green for preview, and an
+   operator who has used one reads it before they have read anything.
+
+   These are tints, not saturated fills: the point is to identify the frame
+   around the picture, never to colour the picture itself. Each theme supplies
+   its own pair, so the coding survives Pearl as well as Slate. */
+.bus-program {
+  background: var(--gc-program-tint);
+  border-color: var(--gc-program-line);
+}
+
+.bus-preview {
+  background: var(--gc-preview-tint);
+  border-color: var(--gc-preview-line);
+}
+
+.bus-vertical {
+  background: var(--gc-tint);
+  border-color: var(--gc-tint-line);
+}
+
+/* The frame around a monitor, matched to its bus. */
+.frame-program { border-color: var(--gc-program-line); }
+.frame-preview { border-color: var(--gc-preview-line); }
+.frame-vertical { border-color: var(--gc-tint-line); }
+
+/* Accent-coloured words. Not --gc-purple: that measures 3.77:1 on a panel in
+   Slate, under what body text needs. */
+.text-accent { color: var(--gc-purple-text); }
+
+/* Panels catch the light too: a touch brighter along the top edge, the way a
+   raised surface does under a lamp above it. One gradient, no extra element. */
+.card-premium,
+.glass {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--gc-text-primary) 4%, transparent) 0%,
+    transparent 38%
+  );
+}
+
+.theme-light .card-premium,
+.theme-light .glass {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    transparent 46%
+  );
+}
+
+/* Someone who has asked their system to stop moving things has usually also
+   asked for less visual noise. Honour the grain part of that. */
+@media (prefers-reduced-motion: reduce) {
+  body::before { opacity: 0.015; }
 }

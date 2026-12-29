@@ -27,8 +27,10 @@ import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
 import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
+import { useNavigate } from 'react-router-dom'
+import { TransitionBar } from '../components/production/TransitionBar'
+import { SceneStrip } from '../components/production/SceneStrip'
 import { cn } from '../lib/utils'
-import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
 import { ChromaControl } from '../components/production/ChromaControl'
@@ -130,6 +132,45 @@ function SourceVideo({ id, type, label, className }: { id: string | null; type?:
   )
 }
 
+/**
+ * The masthead for the control room.
+ *
+ * Two buttons, both of which go somewhere real: Multi-view scrolls to the
+ * panel already on this page, and Stream & Record opens the page that owns
+ * streaming. The Figma also shows a "Layout" button; there is no layout
+ * feature behind it yet, and a button that does nothing is worse than an
+ * absent one, so it is left out until there is something for it to open.
+ */
+function StudioHeading({ streaming }: { streaming: boolean }) {
+  const navigate = useNavigate()
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-accent">
+          <span className={cn('w-1.5 h-1.5 rounded-full', streaming ? 'bg-red-500 live-dot' : 'bg-current opacity-60')} />
+          {streaming ? 'On air' : 'Live production'}
+        </p>
+        <h1 className="mt-1 text-[22px] font-bold leading-tight tracking-tight">Production Studio</h1>
+        <p className="mt-0.5 text-[11.5px] text-white/55">
+          Control room for simultaneous landscape and portrait production.
+        </p>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => document.getElementById('multiview-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+          className="px-3 h-8 rounded-lg text-[11px] font-semibold border border-white/[0.12] hover:bg-white/[0.06] transition-colors"
+        >Multi-view</button>
+        <button
+          type="button"
+          onClick={() => navigate('/stream')}
+          className="px-3 h-8 rounded-lg text-[11px] font-semibold text-white bg-[var(--gc-purple)] hover:brightness-110 transition"
+        >Stream &amp; Record</button>
+      </div>
+    </header>
+  )
+}
+
 export function ProductionPage() {
   // The AI copilot is mounted exactly once, in MainLayout — it owns the mic,
   // the AudioContext, and (for Whisper) the model process. Calling it again
@@ -183,6 +224,7 @@ export function ProductionPage() {
     // Chrome (brand rail, top bar, status bar) now lives in MainLayout so every
     // page shares it. This page renders only the control-room content.
     <div className="w-full h-full overflow-y-auto p-3 space-y-3 text-white/90 select-none">
+      <StudioHeading streaming={streaming} />
       <TopDeck
         elapsed={elapsed} streaming={streaming} compositor={compositor}
         liveGraphic={liveGraphic} setLiveGraphic={setLiveGraphic}
@@ -278,7 +320,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             <ProgramMonitor elapsed={elapsed} streaming={streaming} graphic={liveGraphic} clearGraphic={() => setLiveGraphic(null)} />
           </div>
           <div className="flex-1 basis-[260px] min-w-[200px]">
-            <PreviewMonitor compositor={compositor} />
+            <PreviewMonitor />
           </div>
           {verticalOn && (
             // Shrinkable, not fixed, and narrow enough to sit alongside on a
@@ -288,6 +330,11 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             </div>
           )}
         </div>
+        <TransitionBar compositor={compositor} />
+        {/* The run sheet sits directly under the monitors, as the design has
+            it: the operator picks the next look while watching the current
+            one, so the two belong in the same glance. */}
+        <SceneStrip />
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <ReplayBar streaming={streaming} />
           <PipBar />
@@ -333,9 +380,13 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   const hostRef = useRef<HTMLDivElement>(null)
   useProgramCanvas(hostRef)
 
+  // The frame carries its bus colour whether or not the stream is up: which
+  // monitor is programme is a fact about the desk, not about whether it is
+  // going out right now, and an operator reaching for Take needs to read it
+  // in rehearsal too.
   return (
-    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col', streaming ? 'border-red-500/40' : 'border-white/10')}>
-      <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
+    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col frame-program', streaming && 'ring-1 ring-red-500/40')}>
+      <div className="flex items-center justify-between px-3 h-8 bus-program border-b">
         <span className="flex items-center gap-2 text-[12px] font-bold">
           <span className={cn('w-2 h-2 rounded-full', streaming ? 'live-dot bg-red-500' : 'bg-white/30')} />
           <span className={streaming ? 'text-red-400' : 'text-white/60'}>PROGRAM</span>
@@ -384,25 +435,14 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   )
 }
 
-/** UI label → compositor transition. "MOVE" is a slide in broadcast parlance. */
-const TRANSITIONS = [
-  { label: 'CUT',  kind: 'cut'   as const },
-  { label: 'FADE', kind: 'fade'  as const },
-  { label: 'MOVE', kind: 'slide' as const },
-  { label: 'WIPE', kind: 'wipe'  as const },
-]
 
-const DURATIONS = [0.5, 1.0, 1.5, 2.0]
 
-function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
+function PreviewMonitor() {
   const outputRatio = useFormatStore(s => s.format.ratio)
   const previewId = useMediaEngine(s => s.previewId)
   const sources   = useMediaEngine(s => s.sources)
   const prev = sources.find(s => s.id === previewId)
 
-  const [trans, setTrans]       = useState<typeof TRANSITIONS[number]>(TRANSITIONS[1])
-  const [duration, setDuration] = useState(1.0)
-  const [busy, setBusy]         = useState(false)
 
   const guides = useGuideStore(s => s.mode)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -478,23 +518,11 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
     setTransform(previewId, { scale: live.scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06) })
   }
 
-  const take = () => {
-    if (!previewId || busy) return
-    if (trans.kind === 'cut') {
-      compositor.cut()
-      return
-    }
-    // Lock TAKE for the duration of the move so a second press can't fire
-    // mid-transition — a double-punched take during a service is a real risk.
-    setBusy(true)
-    compositor.take(trans.kind, duration * 1000)
-    setTimeout(() => setBusy(false), duration * 1000)
-  }
 
   return (
-    <div className="rounded-xl overflow-hidden border border-emerald-500/30 bg-black flex flex-col">
-      <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
-        <span className="text-[12px] font-bold text-emerald-300/90">PREVIEW</span>
+    <div className="rounded-xl overflow-hidden border bg-black flex flex-col frame-preview">
+      <div className="flex items-center justify-between px-3 h-8 bus-preview border-b">
+        <span className="text-[12px] font-bold">PREVIEW</span>
         <div className="flex items-center gap-1.5">
           {previewId && (
             <button
@@ -551,71 +579,6 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
         )}
       </div>
 
-      <div className="px-3 py-2.5 bg-chrome space-y-2.5">
-        <div className="grid grid-cols-4 gap-1.5">
-          {TRANSITIONS.map(t => (
-            <button
-              key={t.label}
-              onClick={() => setTrans(t)}
-              className={cn(
-                'py-1.5 rounded-lg text-[11px] font-bold tracking-wide transition-colors',
-                trans.label === t.label
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-white/[0.05] text-white/50 hover:bg-white/10',
-              )}
-            >{t.label}</button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {DURATIONS.map(d => (
-            <button
-              key={d}
-              onClick={() => setDuration(d)}
-              disabled={trans.kind === 'cut'}
-              className={cn(
-                'px-2 py-1 rounded-md text-[10.5px] font-mono transition-colors',
-                trans.kind === 'cut'
-                  ? 'text-white/20 cursor-not-allowed'
-                  : duration === d
-                    ? 'bg-white/15 text-white/90'
-                    : 'text-white/40 hover:bg-white/[0.07]',
-              )}
-            >{d.toFixed(1)}s</button>
-          ))}
-        </div>
-
-        <div className="flex items-start gap-3">
-          <div className="flex-1 min-w-0">
-            <button
-              onClick={take}
-              disabled={!previewId || busy}
-              className={cn(
-                'w-full py-2 rounded-lg text-[13px] font-bold tracking-wider transition-colors',
-                !previewId || busy
-                  ? 'bg-white/[0.05] text-white/25 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-500 hover:to-fuchsia-500',
-              )}
-            >
-              {busy ? `${trans.label}…` : 'TAKE'}
-            </button>
-            <p className="text-[9.5px] text-white/30 mt-2 leading-relaxed">
-              TAKE runs the set duration. Drag the bar to mix by hand and hold
-              part-way.
-            </p>
-          </div>
-
-          {/* A cut has no midpoint, so there is nothing for a bar to sit in. */}
-          <TBar
-            disabled={!previewId || busy || trans.kind === 'cut'}
-            height={104}
-            onBegin={() => compositor.beginManual(trans.kind, duration * 1000)}
-            onProgress={compositor.setProgress}
-            onComplete={compositor.completeManual}
-            onCancel={compositor.cancelManual}
-          />
-        </div>
-      </div>
     </div>
   )
 }
@@ -1712,7 +1675,7 @@ function BottomDeck({ streaming, setStreaming }: { streaming: boolean; setStream
     <div className="grid grid-cols-12 gap-3">
       <div className="col-span-6"><AudioMixer /></div>
       <div className="col-span-3"><StreamingPanel streaming={streaming} setStreaming={setStreaming} /></div>
-      <div className="col-span-3"><MultiView /></div>
+      <div className="col-span-3" id="multiview-panel"><MultiView /></div>
     </div>
   )
 }
