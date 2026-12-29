@@ -81,9 +81,8 @@
    sell, so they share this rather than keeping two copies of the same
    eighty lines in step. */
 (function () {
-  // Loose on purpose. Anchoring the exact group count would reject a future
-  // key format and tell a paying customer their valid key is wrong.
-  const PLAUSIBLE = /^GC-[0-9A-Z-]{8,}$/i
+  const tidy = k => (k || '').replace(/[^a-z0-9]/gi, '').toUpperCase()
+  const PLAUSIBLE = /^GC[0-9A-Z]{10,}$/
 
   const wire = ({ field, error, buttons, fallback }) => {
     const f = document.getElementById(field)
@@ -99,14 +98,14 @@
 
     const go = async (kind, pressed) => {
       err.textContent = ''
-      const key = (f.value || '').trim().toUpperCase()
+      const key = tidy(f.value)
       if (!key) {
         err.textContent = 'Enter the licence key first.'
         f.focus()
         return
       }
       if (!PLAUSIBLE.test(key)) {
-        err.textContent = 'That does not look like a licence key — they begin GC- '
+        err.textContent = 'That does not look like a licence key — they begin GC '
           + 'and you will find yours in Settings, or in the email it arrived in.'
         f.focus()
         return

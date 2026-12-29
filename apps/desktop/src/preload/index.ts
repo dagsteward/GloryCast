@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('glorycast', {
     deviceId: () => ipcRenderer.invoke('licence:device-id'),
     activate: (key: string) => ipcRenderer.invoke('licence:activate', key),
     deactivate: () => ipcRenderer.invoke('licence:deactivate'),
+    addMachines: (key?: string) => ipcRenderer.invoke('licence:add-machines', key),
   },
 
   call: {

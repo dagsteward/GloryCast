@@ -76,9 +76,11 @@ export interface GloryCastAPI {
     deviceId: () => Promise<string>
     activate: (key: string) => Promise<
       | { ok: true; entitlement: import('@glorycast/licensing').Entitlement }
-      | { ok: false; error: string }
+      | { ok: false; error: string; seatsFull?: boolean }
     >
     deactivate: () => Promise<{ ok: true; entitlement: import('@glorycast/licensing').Entitlement }>
+    /** Opens the pricing page and copies the key; the key never enters a URL. */
+    addMachines: (key?: string) => Promise<{ ok: boolean; copied: boolean }>
   }
   call?: {
     /** Opens a room; the licence key stays in the main process. */

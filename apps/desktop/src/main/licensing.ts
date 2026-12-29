@@ -1,4 +1,4 @@
-import { app, ipcMain } from 'electron'
+import { app, clipboard, ipcMain, shell } from 'electron'
 import { createHash, createPublicKey, verify as verifySignature } from 'crypto'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { join } from 'path'
@@ -202,7 +202,9 @@ export function currentEntitlement(): Entitlement {
  * This is the only step that requires the internet, and it happens once when
  * the operator activates — never during a service.
  */
-async function activate(key: string): Promise<{ ok: true } | { ok: false; error: string }> {
+async function activate(
+  key: string,
+): Promise<{ ok: true } | { ok: false; error: string; seatsFull?: boolean }> {
   try {
     const response = await fetch(`${LICENSE_API}/activate`, {
       method: 'POST',
@@ -223,7 +225,8 @@ async function activate(key: string): Promise<{ ok: true } | { ok: false; error:
       if (response.status === 409) {
         return {
           ok: false,
-          error: 'This licence has no seats left. Deactivate another machine first.',
+          seatsFull: true,
+          error: 'This licence is already on all the machines it covers.',
         }
       }
       return { ok: false, error: detail || `Activation failed (${response.status}).` }
@@ -307,6 +310,32 @@ export function registerLicensing(): void {
   ipcMain.handle('licence:activate', async (_e, key: string) => {
     const result = await activate(key)
     return result.ok ? { ok: true as const, entitlement: currentEntitlement() } : result
+  })
+
+  /**
+   * Buy more machines, from the moment the limit is hit.
+   *
+   * The purchase happens on the website, not here: it is Stripe's page, and
+   * putting a card form inside the app would mean handling details we have no
+   * business touching. What the app can do is spare the operator hunting for
+   * their key — the licence that was just refused is not stored locally, so
+   * the key is the one they typed, and it goes to the clipboard ready to
+   * paste.
+   *
+   * Not appended to the URL. It would sit in browser history and in the logs
+   * of anything between here and the server, which is a poor place for the
+   * credential that unlocks a paid product.
+   */
+  ipcMain.handle('licence:add-machines', async (_e, typedKey?: string) => {
+    const key = (typedKey ?? loadLicense()?.payload?.key ?? '').trim().toUpperCase()
+    if (key) clipboard.writeText(key)
+    try {
+      await shell.openExternal(`${API_BASE_URL}/pricing.html#seats-card`)
+    } catch (err) {
+      console.error('[licensing] could not open the pricing page:', err)
+      return { ok: false as const, copied: Boolean(key) }
+    }
+    return { ok: true as const, copied: Boolean(key) }
   })
 
   ipcMain.handle('licence:deactivate', async () => {
