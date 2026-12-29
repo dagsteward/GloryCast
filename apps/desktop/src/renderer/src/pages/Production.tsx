@@ -28,6 +28,7 @@ import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { useNavigate } from 'react-router-dom'
+import { SceneStrip } from '../components/production/SceneStrip'
 import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
@@ -329,6 +330,10 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
             </div>
           )}
         </div>
+        {/* The run sheet sits directly under the monitors, as the design has
+            it: the operator picks the next look while watching the current
+            one, so the two belong in the same glance. */}
+        <SceneStrip />
         <div className="rounded-xl border border-white/10 bg-chrome px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <ReplayBar streaming={streaming} />
           <PipBar />
