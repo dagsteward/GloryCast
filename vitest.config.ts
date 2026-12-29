@@ -17,6 +17,7 @@ export default defineConfig({
     include: [
       'packages/*/src/**/*.test.ts',
       'apps/desktop/src/**/*.test.ts',
+      'apps/backend/src/**/*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     reporters: 'default',
