@@ -26,9 +26,23 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
+  // This renderer only ever runs in the Chromium that Electron 29 ships,
+  // which is 122. Vite's default target is the open web's baseline - years
+  // older - so modern syntax that Electron supports perfectly well was being
+  // refused at build time. pdf.js is the case that found it: its entry point
+  // uses top-level await, available since Chrome 89.
+  //
+  // Both targets are set. `build` governs our own code; `optimizeDeps`
+  // governs the dependency pre-bundle in development, and they are separate
+  // settings - setting only one leaves the dev server failing on a build
+  // that works, or the reverse.
   build: {
     outDir: path.resolve(__dirname, 'dist/renderer'),
     emptyOutDir: true,
+    target: 'chrome122',
+  },
+  optimizeDeps: {
+    esbuildOptions: { target: 'chrome122' },
   },
   define: {
     // Stub window.glorycast in browser dev mode

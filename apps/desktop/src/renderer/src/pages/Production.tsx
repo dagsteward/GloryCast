@@ -14,7 +14,7 @@ import {
   Play, Radio, MonitorSmartphone, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
   RotateCw, Pause, Circle, Link2, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock, MousePointerClick,} from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock, MousePointerClick, Presentation, AlertTriangle, ChevronRight,} from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
@@ -647,8 +647,12 @@ function PreviewMonitor() {
 // tab however well the rest of it works, which is exactly what happened to
 // browser sources: they were added to the menu and to NDI / NETWORK, but not
 // to this list, so they appeared everywhere except where people look first.
+// Every type a card can be shown for. A type missing from this list is
+// invisible: the source exists, works, and streams, but no card is ever
+// drawn for it, because the rack filters by category and ALL SOURCES is a
+// category like any other. Add a source type here when you add one.
 const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color',
-  'timer', 'clock', 'ndi', 'network', 'browser', 'guest', 'microphone']
+  'timer', 'clock', 'ndi', 'network', 'browser', 'guest', 'microphone', 'presentation']
 /**
  * Colour sources.
  *
@@ -687,7 +691,7 @@ const BACKGROUND_COLORS: { hex: string; label: string }[] = [
 const CATEGORIES: { label: string; types: SourceType[] }[] = [
   { label: 'ALL SOURCES',     types: ALL_TYPES },
   { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
-  { label: 'MEDIA',           types: ['media', 'image', 'color'] },
+  { label: 'MEDIA',           types: ['media', 'image', 'color', 'presentation'] },
   { label: 'NDI / NETWORK',   types: ['ndi', 'network', 'browser'] },
   { label: 'CALLS',           types: ['guest'] },
   { label: 'VIRTUAL',         types: ['color', 'timer', 'clock', 'pattern', 'image'] },
@@ -796,6 +800,30 @@ function SourcesPanel() {
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
   const [keyFor, setKeyFor] = useState<string | null>(null)
   const [browseId, setBrowseId] = useState<string | null>(null)
+  const [deckError, setDeckError] = useState<string | null>(null)
+  const addPresentation = useMediaEngine(st => st.addPresentation)
+  const showSlide = useMediaEngine(st => st.showSlide)
+
+  /**
+   * A deck as a source.
+   *
+   * PDF is offered first because it is the only format that can be drawn
+   * without a copy of Office. PowerPoint files are accepted and converted,
+   * where the machine has something that can convert them; where it has not,
+   * the operator is told to export rather than handed a blank source.
+   */
+  async function addDeck(): Promise<void> {
+    setDeckError(null)
+    const file = await window.glorycast?.dialog?.openFile?.([
+      { name: 'Presentations', extensions: ['pdf', 'pptx', 'ppt', 'odp'] },
+      { name: 'PDF', extensions: ['pdf'] },
+    ])
+    const path = Array.isArray(file) ? file[0] : file
+    if (!path || typeof path !== 'string') return
+    const res = await addPresentation(path)
+    if (!res.ok) setDeckError(res.error)
+  }
+
   const [keyAt, setKeyAt] = useState<{ x: number; y: number } | null>(null)
   const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
   const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
@@ -986,6 +1014,7 @@ function SourcesPanel() {
                     <AddItem icon={Globe}   label="Browser Source" onClick={() => setMenuView('browser')} locked={sourceLocked} />
                     <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} locked={sourceLocked} />
                     <AddItem icon={ImageIcon} label="Image"       onClick={() => imageRef.current?.click()} locked={sourceLocked} />
+                    <AddItem icon={Presentation} label="Presentation" onClick={addDeck} locked={sourceLocked} />
                     <AddItem icon={Palette} label="Color"         onClick={addColor} locked={sourceLocked} />
                     <AddItem icon={TimerIcon} label="Countdown"   onClick={addTimer} locked={sourceLocked} />
                     <AddItem icon={Clock}   label="Clock"         onClick={addClock} locked={sourceLocked} />
@@ -1304,6 +1333,35 @@ function SourcesPanel() {
                     the mouse, which left it a picture of a page - no use for
                     a scoreboard behind a login or a site you have to search.
                     This opens it where clicks and keys reach it. */}
+                {/* A deck is useless if you cannot change slide without leaving
+                    the switcher, so the controls live on the card itself.
+                    Repainting the canvas moves the stream, so the deck stays
+                    on air through a slide change. */}
+                {s.type === 'presentation' && (() => {
+                  const sp = s.spec as { pages?: number; page?: number } | undefined
+                  const pages = sp?.pages ?? 1
+                  const page = sp?.page ?? 1
+                  return (
+                    <div onClick={e => e.stopPropagation()}
+                         className="absolute bottom-1 left-1 right-1 flex items-center justify-center gap-1
+                                    rounded bg-black/70 px-1 py-0.5">
+                      <button onClick={() => showSlide(s.id, page - 1)} disabled={page <= 1}
+                              title="Previous slide"
+                              className="rounded px-1 text-white/70 hover:bg-white/15 disabled:opacity-25">
+                        <ChevronLeft size={11} />
+                      </button>
+                      <span className="text-[9px] font-mono text-white/70 tabular-nums">
+                        {page} / {pages}
+                      </span>
+                      <button onClick={() => showSlide(s.id, page + 1)} disabled={page >= pages}
+                              title="Next slide"
+                              className="rounded px-1 text-white/70 hover:bg-white/15 disabled:opacity-25">
+                        <ChevronRight size={11} />
+                      </button>
+                    </div>
+                  )
+                })()}
+
                 {s.type === 'browser' && (
                   <button
                     onClick={e => { e.stopPropagation(); setBrowseId(s.id) }}
@@ -1393,6 +1451,21 @@ function SourcesPanel() {
               </div>
             )
           })}
+        </div>
+      )}
+
+      {/* A deck that could not be opened says why, and stays until dismissed.
+          The usual cause is a .pptx on a machine with no converter, which is
+          a thing the operator can fix in a minute by exporting to PDF - but
+          only if they are told. */}
+      {deckError && (
+        <div className="mt-2 flex items-start gap-2 rounded border border-amber-400/30
+                        bg-amber-400/[0.08] px-2.5 py-2">
+          <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />
+          <p className="flex-1 text-[10.5px] leading-relaxed text-white/75">{deckError}</p>
+          <button onClick={() => setDeckError(null)} className="text-white/40 hover:text-white/80">
+            <X size={11} />
+          </button>
         </div>
       )}
 

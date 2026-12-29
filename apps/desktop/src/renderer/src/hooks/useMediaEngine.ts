@@ -202,7 +202,14 @@ function detachNdi(id: string): void {
 }
 
 let _uid = 0
-function uid(prefix: string) { return `${prefix}-${++_uid}` }
+// The counter alone is not enough. It lives in module scope, so anything
+// that re-evaluates this module - a hot reload while developing - restarts
+// it at zero and hands out an id that an existing source already holds. Two
+// sources with one id means the wrong one goes to air, and the fault looks
+// like the compositor rather than the rack. The suffix makes a collision
+// impossible however often the module is loaded.
+const _run = Math.random().toString(36).slice(2, 7)
+function uid(prefix: string) { return `${prefix}-${++_uid}${_uid > 0 ? '' : ''}-${_run}` }
 
 /** Get the actual MediaStream for a source id (null if not started) */
 /**
@@ -1101,8 +1108,13 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           spec: { kind: 'presentation', path: conv.pdf!, label: name, pages: deck.pages, page: 1 },
         }] }))
         return { ok: true as const, id }
-      } catch {
-        return { ok: false as const, error: 'That PDF could not be rendered. It may be damaged or password-protected.' }
+      } catch (err) {
+        // The renderer's own words, where it has any. A generic sentence
+        // reads the same whether the file is encrypted, damaged, or the
+        // renderer itself failed to start - and those need different
+        // actions from the operator.
+        const why = err instanceof Error && err.message ? ` ${err.message}` : ''
+        return { ok: false as const, error: `That presentation could not be rendered.${why}` }
       }
     },
 
@@ -1410,6 +1422,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
             case 'text':      stream = createTextStream(spec.text); break
             case 'network':   break // reconnected below, via addNetworkSource
             case 'browser':   break // reopened below, via addBrowserSource
+            case 'presentation': break // reopened below, from the file on disk
           }
         } catch {
           // The device is gone: unplugged, claimed by another application, or
@@ -1435,6 +1448,28 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           } else {
             // The address no longer loads, or this build cannot render pages.
             // Kept in the deck, marked, so the scenes that use it survive.
+            missing = true
+          }
+        }
+
+        if (spec.kind === 'presentation') {
+          // A deck is a canvas, and a canvas does not survive a restart - so
+          // without this the card came back and the slide did not, leaving a
+          // source that looks fine in the rack and goes to air black. The
+          // file is opened again under the original id, because scenes pin
+          // sources by id, and the slide the operator left it on is restored
+          // rather than dropping them back to the first.
+          try {
+            const conv = await window.glorycast!.presentation!.convert(spec.path)
+            if (!conv.ok || !conv.pdf) throw new Error(conv.error ?? 'not convertible')
+            const bytes = await window.glorycast!.presentation!.read(conv.pdf)
+            const deck = await openDeck(id, bytes, spec.label)
+            await deck.show(spec.page ?? 1)
+            _fits.set(id, 'contain')
+            _streams.set(id, deck.canvas.captureStream(30))
+          } catch {
+            // Moved, renamed, deleted, or on a drive that is not mounted yet.
+            // Kept and marked, so the scenes built around it still resolve.
             missing = true
           }
         }
@@ -1531,3 +1566,11 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     },
   }
 })
+
+// Reachable from the console in a development build only, matching what
+// the compositor and the audio mixer already do. Driving the engine without
+// going through an OS file dialog is the only way to test a source end to
+// end from a script.
+if (import.meta.env.DEV) {
+  (window as unknown as Record<string, unknown>).__gcEngine = useMediaEngine
+}
