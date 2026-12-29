@@ -27,6 +27,7 @@ import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
 import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
+import { useNavigate } from 'react-router-dom'
 import { cn } from '../lib/utils'
 import { TBar } from '../components/production/TBar'
 import { GfxRow } from '../components/production/GfxRow'
@@ -130,6 +131,45 @@ function SourceVideo({ id, type, label, className }: { id: string | null; type?:
   )
 }
 
+/**
+ * The masthead for the control room.
+ *
+ * Two buttons, both of which go somewhere real: Multi-view scrolls to the
+ * panel already on this page, and Stream & Record opens the page that owns
+ * streaming. The Figma also shows a "Layout" button; there is no layout
+ * feature behind it yet, and a button that does nothing is worse than an
+ * absent one, so it is left out until there is something for it to open.
+ */
+function StudioHeading({ streaming }: { streaming: boolean }) {
+  const navigate = useNavigate()
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-accent">
+          <span className={cn('w-1.5 h-1.5 rounded-full', streaming ? 'bg-red-500 live-dot' : 'bg-current opacity-60')} />
+          {streaming ? 'On air' : 'Live production'}
+        </p>
+        <h1 className="mt-1 text-[22px] font-bold leading-tight tracking-tight">Production Studio</h1>
+        <p className="mt-0.5 text-[11.5px] text-white/55">
+          Control room for simultaneous landscape and portrait production.
+        </p>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => document.getElementById('multiview-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+          className="px-3 h-8 rounded-lg text-[11px] font-semibold border border-white/[0.12] hover:bg-white/[0.06] transition-colors"
+        >Multi-view</button>
+        <button
+          type="button"
+          onClick={() => navigate('/stream')}
+          className="px-3 h-8 rounded-lg text-[11px] font-semibold text-white bg-[var(--gc-purple)] hover:brightness-110 transition"
+        >Stream &amp; Record</button>
+      </div>
+    </header>
+  )
+}
+
 export function ProductionPage() {
   // The AI copilot is mounted exactly once, in MainLayout — it owns the mic,
   // the AudioContext, and (for Whisper) the model process. Calling it again
@@ -183,6 +223,7 @@ export function ProductionPage() {
     // Chrome (brand rail, top bar, status bar) now lives in MainLayout so every
     // page shares it. This page renders only the control-room content.
     <div className="w-full h-full overflow-y-auto p-3 space-y-3 text-white/90 select-none">
+      <StudioHeading streaming={streaming} />
       <TopDeck
         elapsed={elapsed} streaming={streaming} compositor={compositor}
         liveGraphic={liveGraphic} setLiveGraphic={setLiveGraphic}
@@ -333,9 +374,13 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   const hostRef = useRef<HTMLDivElement>(null)
   useProgramCanvas(hostRef)
 
+  // The frame carries its bus colour whether or not the stream is up: which
+  // monitor is programme is a fact about the desk, not about whether it is
+  // going out right now, and an operator reaching for Take needs to read it
+  // in rehearsal too.
   return (
-    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col', streaming ? 'border-red-500/40' : 'border-white/10')}>
-      <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
+    <div className={cn('rounded-xl overflow-hidden border bg-black flex flex-col frame-program', streaming && 'ring-1 ring-red-500/40')}>
+      <div className="flex items-center justify-between px-3 h-8 bus-program border-b">
         <span className="flex items-center gap-2 text-[12px] font-bold">
           <span className={cn('w-2 h-2 rounded-full', streaming ? 'live-dot bg-red-500' : 'bg-white/30')} />
           <span className={streaming ? 'text-red-400' : 'text-white/60'}>PROGRAM</span>
@@ -492,9 +537,9 @@ function PreviewMonitor({ compositor }: { compositor: CompositorController }) {
   }
 
   return (
-    <div className="rounded-xl overflow-hidden border border-emerald-500/30 bg-black flex flex-col">
-      <div className="flex items-center justify-between px-3 h-8 bg-chrome border-b border-white/[0.05]">
-        <span className="text-[12px] font-bold text-emerald-300/90">PREVIEW</span>
+    <div className="rounded-xl overflow-hidden border bg-black flex flex-col frame-preview">
+      <div className="flex items-center justify-between px-3 h-8 bus-preview border-b">
+        <span className="text-[12px] font-bold">PREVIEW</span>
         <div className="flex items-center gap-1.5">
           {previewId && (
             <button
@@ -1712,7 +1757,7 @@ function BottomDeck({ streaming, setStreaming }: { streaming: boolean; setStream
     <div className="grid grid-cols-12 gap-3">
       <div className="col-span-6"><AudioMixer /></div>
       <div className="col-span-3"><StreamingPanel streaming={streaming} setStreaming={setStreaming} /></div>
-      <div className="col-span-3"><MultiView /></div>
+      <div className="col-span-3" id="multiview-panel"><MultiView /></div>
     </div>
   )
 }

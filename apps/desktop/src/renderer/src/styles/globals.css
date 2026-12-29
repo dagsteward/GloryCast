@@ -710,6 +710,38 @@ body::before {
 /* Grain on white shows far more readily than grain on slate. */
 .theme-light body::before { opacity: 0.02; }
 
+/* ── Bus colour-coding ────────────────────────────────────────────────────
+   Which bus a monitor is on, readable without reading the label. A hardware
+   switcher does this with red for programme and green for preview, and an
+   operator who has used one reads it before they have read anything.
+
+   These are tints, not saturated fills: the point is to identify the frame
+   around the picture, never to colour the picture itself. Each theme supplies
+   its own pair, so the coding survives Pearl as well as Slate. */
+.bus-program {
+  background: var(--gc-program-tint);
+  border-color: var(--gc-program-line);
+}
+
+.bus-preview {
+  background: var(--gc-preview-tint);
+  border-color: var(--gc-preview-line);
+}
+
+.bus-vertical {
+  background: var(--gc-tint);
+  border-color: var(--gc-tint-line);
+}
+
+/* The frame around a monitor, matched to its bus. */
+.frame-program { border-color: var(--gc-program-line); }
+.frame-preview { border-color: var(--gc-preview-line); }
+.frame-vertical { border-color: var(--gc-tint-line); }
+
+/* Accent-coloured words. Not --gc-purple: that measures 3.77:1 on a panel in
+   Slate, under what body text needs. */
+.text-accent { color: var(--gc-purple-text); }
+
 /* Panels catch the light too: a touch brighter along the top edge, the way a
    raised surface does under a lamp above it. One gradient, no extra element. */
 .card-premium,
