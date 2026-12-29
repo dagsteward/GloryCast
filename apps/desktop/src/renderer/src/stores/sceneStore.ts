@@ -135,6 +135,10 @@ export const useSceneStore = create<SceneState>()(
               overlays: useOverlayStore.getState().channels.map(c => ({ ...c })),
               pip: { sourceId: pip.sourceId, corner: pip.corner, size: pip.size, radius: pip.radius },
             }, layerCount: used.size } : sc),
+            // A scene that has just stored what is on the desk IS what is on
+            // the desk, so it becomes the current one. Without this the strip
+            // saves a look and still shows some other scene as live.
+            activeSceneId: id,
           }), false, 'captureScene')
         },
 

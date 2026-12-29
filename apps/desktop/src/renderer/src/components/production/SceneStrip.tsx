@@ -92,12 +92,22 @@ export function SceneStrip() {
                 if (dragging) reorderScene(dragging, i)
                 setDragging(null); setDropAt(null)
               }}
-              onClick={() => { if (!isEditing) setActiveScene(scene.id) }}
+              onClick={() => {
+                if (isEditing) return
+                // An empty scene has nothing to recall, so taking it would do
+                // nothing and look broken. The first click stores the look
+                // that is on the desk right now; after that it recalls it.
+                if (saved) setActiveScene(scene.id)
+                else captureScene(scene.id)
+              }}
               onDoubleClick={() => { setDraft(scene.name); setEditing(scene.id) }}
-              title={isEditing ? undefined : 'Click to take, double-click to rename, drag to reorder'}
+              title={isEditing ? undefined
+                : saved ? 'Click to take this scene, double-click to rename, drag to reorder'
+                        : 'Click to store the current look in this scene'}
               className={cn(
                 'group relative shrink-0 w-[132px] rounded-lg border overflow-hidden cursor-pointer transition-colors',
                 isProgram ? 'frame-program' : 'border-white/[0.08] hover:border-white/20',
+                !saved && 'border-dashed',
                 dragging === scene.id && 'opacity-40',
                 dropAt === i && dragging !== scene.id && 'ring-1 ring-[rgb(var(--accent))]',
               )}
@@ -120,7 +130,9 @@ export function SceneStrip() {
                     <Check size={10} /> {scene.layerCount || 0} layers
                   </span>
                 ) : (
-                  <span className="text-[9.5px] text-white/30">Not saved</span>
+                  <span className="flex items-center gap-1 text-[9.5px] text-white/45 group-hover:text-white/75 transition-colors">
+                    <Plus size={10} /> Store this look
+                  </span>
                 )}
               </div>
 
