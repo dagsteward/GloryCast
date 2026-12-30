@@ -43,6 +43,7 @@
     "livekit-client": "^2.26.3",
     "lucide-react": "^0.363.0",
     "mdb-reader": "^2.2.6",
+    "pdfjs-dist": "^4.0.379",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.3",

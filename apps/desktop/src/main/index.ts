@@ -12,6 +12,8 @@ import { registerNdi } from './ndi'
 import { registerNdiReceive, stopAllNdiReceivers } from './ndiReceive'
 import { registerNdiSend, stopAllNdiSenders } from './ndiSend'
 import { registerBrowserSources, destroyAllBrowserSources } from './browserSource'
+import { registerPresentation } from './presentation'
+import { registerVirtualInput } from './virtualInput'
 import { registerWhisper, shutdownWhisperServer } from './whisper'
 import { registerLicensing } from './licensing'
 import { registerBible } from './bible'
@@ -318,6 +320,8 @@ async function bootstrap() {
   registerEncoder(() => mainWindow)
   registerClips(() => mainWindow)
   registerBrowserSources(() => mainWindow)
+  registerPresentation()
+  registerVirtualInput()
   registerRecordings()
   registerAssets()
   registerNdi()

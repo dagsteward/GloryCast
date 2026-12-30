@@ -128,11 +128,32 @@ export interface GloryCastAPI {
   }
   /** Clipping the last N seconds of a live feed. Desktop only. */
   /** Web pages rendered offscreen in main and streamed in as frames. */
+  virtualInput?: {
+    detect: () => Promise<{
+      stage: 'missing' | 'idle' | 'ready'
+      installed: boolean; cameraName: string | null; download: string; hint: string
+    }>
+  }
+
+  presentation?: {
+    convert: (path: string) => Promise<{ ok: boolean; pdf?: string; error?: string }>
+    read: (path: string) => Promise<ArrayBuffer>
+  }
+
   browserSource?: {
     create: (id: string, url: string, width: number, height: number, fps: number)
       => Promise<{ ok: true } | { ok: false; error: string }>
     destroy: (id: string) => Promise<void>
     reload: (id: string) => Promise<void>
+    /** Replay one mouse or keyboard event into the offscreen page. */
+    input: (id: string, event: unknown) => Promise<void>
+    navigate: (id: string, url: string) => Promise<void>
+    history: (id: string, dir: 'back' | 'forward') => Promise<void>
+    scroll: (id: string, dx: number, dy: number) => Promise<void>
+    onNav: (cb: (f: {
+      id: string; url: string; title: string
+      canGoBack: boolean; canGoForward: boolean; loading: boolean
+    }) => void) => () => void
     onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => () => void
     onError: (cb: (f: { id: string; error: string }) => void) => () => void
   }

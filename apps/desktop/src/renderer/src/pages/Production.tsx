@@ -14,8 +14,7 @@ import {
   Play, Radio, MonitorSmartphone, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
   RotateCw, Pause, Circle, Link2, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock,
-} from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock, MousePointerClick, Presentation, AlertTriangle, ChevronRight,} from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
@@ -28,6 +27,8 @@ import { useAppStore } from '../stores/appStore'
 import { useStreamController } from '../hooks/useStreamController'
 import { loadTranslation, getVerseText, searchBibleMerged, BUNDLED_TRANSLATIONS } from '../lib/bibleData'
 import { TransitionBar } from '../components/production/TransitionBar'
+import LayoutBar from '../components/production/LayoutBar'
+import { useLayoutStore, layoutDef } from '../stores/layoutStore'
 import { SceneStrip } from '../components/production/SceneStrip'
 import {
   beginSourceDrag, isSourceDrag, readSourceDrag, isFileDrag, mediaFilesFrom,
@@ -36,6 +37,7 @@ import { cn } from '../lib/utils'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
 import { ChromaControl } from '../components/production/ChromaControl'
+import BrowserInteract from '../components/production/BrowserInteract'
 import { useRecorder } from '../hooks/useRecorder'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
@@ -329,6 +331,7 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
           )}
         </div>
         <TransitionBar compositor={compositor} />
+        <LayoutBar />
         {/* Sources sit directly under the switcher because preview says
             "select a source below" and means it. They used to be last, under
             the replay, graphics and overlay rows - about eight hundred pixels
@@ -373,6 +376,10 @@ function TopDeck({ elapsed, streaming, compositor, liveGraphic, setLiveGraphic, 
 function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
   elapsed: number; streaming: boolean; graphic: Graphic | null; clearGraphic: () => void
 }) {
+  // Programme is not empty when a layout has boxes filled, even though no
+  // single source is "on programme".
+  const laidOut = useLayoutStore(st => st.layout !== 'solo' && st.slots.some(Boolean))
+  const layoutName = useLayoutStore(st => layoutDef(st.layout).label)
   // Highlighted while a source is held over this monitor.
   const [over, setOver] = useState(false)
   const assignToProgram = useMediaEngine(st => st.assignToProgram)
@@ -416,7 +423,7 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
         </span>
         <span className="flex items-center gap-2">
           <GuideToggle />
-          <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? 'No Program'}</span>
+          <span className="text-[11px] text-white/40 font-mono truncate max-w-[110px]">{prog?.label ?? (laidOut ? layoutName : 'No Program')}</span>
         </span>
       </div>
       {/* The composited program frame. This canvas IS the output — what the
@@ -429,7 +436,11 @@ function ProgramMonitor({ elapsed, streaming, graphic, clearGraphic }: {
         <div ref={hostRef} className="absolute inset-0" />
         <SafeAreas mode={guides} />
 
-        {!programId && (
+        {/* A layout puts sources on programme without any one of them being
+            "the" programme source, so the placeholder has to answer "is the
+            frame empty", not "is programId set" - it was sitting over a
+            perfectly full frame and reading as a fault. */}
+        {!programId && !laidOut && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <span className="text-[11px] text-white/30">No Program</span>
           </div>
@@ -636,8 +647,12 @@ function PreviewMonitor() {
 // tab however well the rest of it works, which is exactly what happened to
 // browser sources: they were added to the menu and to NDI / NETWORK, but not
 // to this list, so they appeared everywhere except where people look first.
+// Every type a card can be shown for. A type missing from this list is
+// invisible: the source exists, works, and streams, but no card is ever
+// drawn for it, because the rack filters by category and ALL SOURCES is a
+// category like any other. Add a source type here when you add one.
 const ALL_TYPES: SourceType[] = ['camera', 'screen', 'media', 'pattern', 'image', 'color',
-  'timer', 'clock', 'ndi', 'network', 'browser', 'guest', 'microphone']
+  'timer', 'clock', 'ndi', 'network', 'browser', 'guest', 'microphone', 'presentation']
 /**
  * Colour sources.
  *
@@ -676,7 +691,7 @@ const BACKGROUND_COLORS: { hex: string; label: string }[] = [
 const CATEGORIES: { label: string; types: SourceType[] }[] = [
   { label: 'ALL SOURCES',     types: ALL_TYPES },
   { label: 'VIDEO',           types: ['camera', 'screen', 'pattern'] },
-  { label: 'MEDIA',           types: ['media', 'image', 'color'] },
+  { label: 'MEDIA',           types: ['media', 'image', 'color', 'presentation'] },
   { label: 'NDI / NETWORK',   types: ['ndi', 'network', 'browser'] },
   { label: 'CALLS',           types: ['guest'] },
   { label: 'VIRTUAL',         types: ['color', 'timer', 'clock', 'pattern', 'image'] },
@@ -784,6 +799,31 @@ function SourcesPanel() {
   const removeSource    = useMediaEngine(s => s.removeSource)
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
   const [keyFor, setKeyFor] = useState<string | null>(null)
+  const [browseId, setBrowseId] = useState<string | null>(null)
+  const [deckError, setDeckError] = useState<string | null>(null)
+  const addPresentation = useMediaEngine(st => st.addPresentation)
+  const showSlide = useMediaEngine(st => st.showSlide)
+
+  /**
+   * A deck as a source.
+   *
+   * PDF is offered first because it is the only format that can be drawn
+   * without a copy of Office. PowerPoint files are accepted and converted,
+   * where the machine has something that can convert them; where it has not,
+   * the operator is told to export rather than handed a blank source.
+   */
+  async function addDeck(): Promise<void> {
+    setDeckError(null)
+    const file = await window.glorycast?.dialog?.openFile?.([
+      { name: 'Presentations', extensions: ['pdf', 'pptx', 'ppt', 'odp'] },
+      { name: 'PDF', extensions: ['pdf'] },
+    ])
+    const path = Array.isArray(file) ? file[0] : file
+    if (!path || typeof path !== 'string') return
+    const res = await addPresentation(path)
+    if (!res.ok) setDeckError(res.error)
+  }
+
   const [keyAt, setKeyAt] = useState<{ x: number; y: number } | null>(null)
   const toggleMediaPlayback = useMediaEngine(s => s.toggleMediaPlayback)
   const setMediaVolume  = useMediaEngine(s => s.setMediaVolume)
@@ -974,6 +1014,7 @@ function SourcesPanel() {
                     <AddItem icon={Globe}   label="Browser Source" onClick={() => setMenuView('browser')} locked={sourceLocked} />
                     <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} locked={sourceLocked} />
                     <AddItem icon={ImageIcon} label="Image"       onClick={() => imageRef.current?.click()} locked={sourceLocked} />
+                    <AddItem icon={Presentation} label="Presentation" onClick={addDeck} locked={sourceLocked} />
                     <AddItem icon={Palette} label="Color"         onClick={addColor} locked={sourceLocked} />
                     <AddItem icon={TimerIcon} label="Countdown"   onClick={addTimer} locked={sourceLocked} />
                     <AddItem icon={Clock}   label="Clock"         onClick={addClock} locked={sourceLocked} />
@@ -1287,10 +1328,66 @@ function SourcesPanel() {
                     meet the frame" and both are reached mid-setup. A camera
                     source gets it; a colour or a clock has no background to
                     remove. */}
+                {/* A browser source is a page, so it should be usable as one.
+                    Offscreen rendering means nothing it draws is ever under
+                    the mouse, which left it a picture of a page - no use for
+                    a scoreboard behind a login or a site you have to search.
+                    This opens it where clicks and keys reach it. */}
+                {/* A deck is useless if you cannot change slide without leaving
+                    the switcher, so the controls live on the card itself.
+                    Repainting the canvas moves the stream, so the deck stays
+                    on air through a slide change. */}
+                {s.type === 'presentation' && (() => {
+                  const sp = s.spec as { pages?: number; page?: number } | undefined
+                  const pages = sp?.pages ?? 1
+                  const page = sp?.page ?? 1
+                  return (
+                    <div onClick={e => e.stopPropagation()}
+                         className="absolute bottom-1 left-1 right-1 flex items-center justify-center gap-1
+                                    rounded bg-black/70 px-1 py-0.5">
+                      <button onClick={() => showSlide(s.id, page - 1)} disabled={page <= 1}
+                              title="Previous slide"
+                              className="rounded px-1 text-white/70 hover:bg-white/15 disabled:opacity-25">
+                        <ChevronLeft size={11} />
+                      </button>
+                      <span className="text-[9px] font-mono text-white/70 tabular-nums">
+                        {page} / {pages}
+                      </span>
+                      <button onClick={() => showSlide(s.id, page + 1)} disabled={page >= pages}
+                              title="Next slide"
+                              className="rounded px-1 text-white/70 hover:bg-white/15 disabled:opacity-25">
+                        <ChevronRight size={11} />
+                      </button>
+                    </div>
+                  )
+                })()}
+
+                {s.type === 'browser' && (
+                  <button
+                    onClick={e => { e.stopPropagation(); setBrowseId(s.id) }}
+                    title="Open this page to click, scroll and type in it"
+                    className="absolute top-1 left-1 h-5 px-1.5 rounded flex items-center gap-1
+                               bg-black/60 opacity-80 transition-opacity hover:opacity-100"
+                  >
+                    <MousePointerClick size={11} className="text-white" />
+                    <span className="text-[9px] font-bold uppercase text-white tracking-wide">
+                      {viewMode === 'list' ? 'Interact' : 'USE'}
+                    </span>
+                  </button>
+                )}
+
+                {/* 'image' belongs here as much as a camera does: a still of a
+                    presenter on a backdrop, or a logo on a flat colour, is
+                    exactly what an operator wants to cut out. It was left off
+                    the list, so an image source had no key button at all -
+                    not the chroma key, and not the automatic remover, even
+                    though an image is a stream like any other here and both
+                    work on it unchanged. */}
                 {s.hasVideo && (s.type === 'camera' || s.type === 'ndi' ||
                                 s.type === 'network' || s.type === 'media' ||
                                 s.type === 'screen' || s.type === 'guest' ||
-                                s.type === 'browser' || s.type === 'pattern') && (
+                                s.type === 'browser' || s.type === 'image' ||
+                                s.type === 'pattern') && (
                   <button
                     onClick={e => {
                       e.stopPropagation()
@@ -1356,6 +1453,29 @@ function SourcesPanel() {
           })}
         </div>
       )}
+
+      {/* A deck that could not be opened says why, and stays until dismissed.
+          The usual cause is a .pptx on a machine with no converter, which is
+          a thing the operator can fix in a minute by exporting to PDF - but
+          only if they are told. */}
+      {deckError && (
+        <div className="mt-2 flex items-start gap-2 rounded border border-amber-400/30
+                        bg-amber-400/[0.08] px-2.5 py-2">
+          <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />
+          <p className="flex-1 text-[10.5px] leading-relaxed text-white/75">{deckError}</p>
+          <button onClick={() => setDeckError(null)} className="text-white/40 hover:text-white/80">
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
+      {/* Drawn from the panel rather than the tile: a portal at the top of
+          the document, so it is not clipped by the rack's own scrolling. */}
+      {browseId && (() => {
+        const b = list.find(x => x.id === browseId)
+        return b ? <BrowserInteract source={b} onClose={() => setBrowseId(null)} /> : null
+      })()}
+
     </Panel>
   )
 }
