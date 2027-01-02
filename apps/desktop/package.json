@@ -152,6 +152,7 @@
       }
     ],
     "npmRebuild": false,
-    "beforePack": "scripts/check-whisper.cjs"
+    "beforePack": "scripts/check-whisper.cjs",
+    "afterPack": "scripts/mac-native-parts.cjs"
   }
 }

@@ -45,3 +45,4 @@ whisper/
 prisma-test.mjs
 run-backend.mjs
 swagger2.json
+native-x64/
