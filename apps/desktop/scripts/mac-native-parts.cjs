@@ -58,6 +58,9 @@ exports.default = async function macNativeParts(context) {
     if (arch !== 'x64' || !fs.existsSync(staged)) {
       throw new Error(`${name} is for ${machArch(target)}, and there is no ${arch} copy at ${staged}`)
     }
+    // Remove first: on CI electron-builder hard-links files, so writing into
+    // this one would also rewrite it inside the Apple-chip app.
+    fs.rmSync(target)
     fs.copyFileSync(staged, target)
     fs.chmodSync(target, 0o755)
   }
@@ -67,13 +70,28 @@ exports.default = async function macNativeParts(context) {
   const koffi = path.join(modules, '@koromix', `koffi-darwin-${arch}`)
   if (!fs.existsSync(koffi)) throw new Error(`NDI would not work: ${koffi} is missing`)
 
+  assertArch(app, arch)
+  console.log(`  • every native part is ${arch}`)
+}
+
+/** Throw unless every native part in the app is for `arch`. */
+function assertArch(app, arch) {
   const wrong = []
   for (const file of walk(app)) {
     const found = machArch(file)
     if (!found || found === arch) continue
-    if (file.includes('koffi-darwin-') && !file.startsWith(koffi + path.sep)) continue
+    if (file.includes('koffi-darwin-') && !file.includes(`koffi-darwin-${arch}`)) continue
     wrong.push(`${path.relative(app, file)} (${found})`)
   }
   if (wrong.length) throw new Error(`Wrong processor in the ${arch} Mac app:\n  ${wrong.join('\n  ')}`)
-  console.log(`  • every native part is ${arch}`)
+}
+
+// Run directly, after packing: check both finished apps again, since packing
+// the second must not have altered the first.
+if (require.main === module) {
+  const release = path.join(__dirname, '..', 'release')
+  for (const [dir, arch] of [['mac-arm64', 'arm64'], ['mac', 'x64']]) {
+    assertArch(path.join(release, dir, 'GloryCast.app'), arch)
+    console.log(`${dir}: every native part is ${arch}`)
+  }
 }

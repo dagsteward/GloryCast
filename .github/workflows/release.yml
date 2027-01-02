@@ -198,6 +198,10 @@ jobs:
           # than implied, so nobody assumes a signed build.
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      - name: Check both Mac apps once more
+        if: runner.os == 'macOS'
+        run: node apps/desktop/scripts/mac-native-parts.cjs
+
       - name: Keep the artefacts even when nothing is published
         uses: actions/upload-artifact@v4
         with:
