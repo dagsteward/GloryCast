@@ -5,6 +5,7 @@ import { useOverlayStore, type OverlayChannel } from './overlayStore'
 import { usePipStore } from './pipStore'
 import { useLayoutStore, type LayoutId } from './layoutStore'
 import { resolveShot } from '../lib/sceneRecall'
+import { programThumb, sourceThumb } from '../lib/sceneThumb'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // sceneStore — the ordered run-of-service the operator works through.
@@ -58,6 +59,8 @@ export interface ServiceScene {
   isNext: boolean
   /** The saved arrangement. Absent until the operator saves one. */
   shot?: SceneShot
+  /** What the scene looks like: a small JPEG of Program showing it. */
+  thumb?: string
 }
 
 interface SceneState {
@@ -108,7 +111,26 @@ const DEFAULT_SCENES: ServiceScene[] = [
 export const useSceneStore = create<SceneState>()(
   devtools(
     persist(
-      (set, get) => ({
+      (set, get) => {
+      const putThumb = (id: string, shot: SceneShot, thumb: string | null): void => {
+        if (!thumb) return
+        // The same arrangement it was taken for, or it is a picture of
+        // something this scene no longer holds.
+        set(s => ({ scenes: s.scenes.map(sc => sc.id === id && sc.shot === shot ? { ...sc, thumb } : sc) }), false, 'sceneThumb')
+      }
+      /** Photograph Program for a scene, if it is still showing that scene. */
+      const photograph = async (id: string): Promise<void> => {
+        const shot = get().scenes.find(s => s.id === id)?.shot
+        if (!shot) return
+        const thumb = await programThumb()
+        const lay = useLayoutStore.getState()
+        const showing = get().activeSceneId === id
+          && useMediaEngine.getState().programId === shot.programId
+          && lay.layout === (shot.layout?.id ?? 'solo')
+          && (lay.layout === 'solo' || lay.slots.join() === shot.layout!.slots.join())
+        if (showing) putThumb(id, shot, thumb)
+      }
+      return {
         scenes: DEFAULT_SCENES,
         activeSceneId: DEFAULT_SCENES[0].id,
 
@@ -147,9 +169,11 @@ export const useSceneStore = create<SceneState>()(
               if (shot.previewId) used.add(shot.previewId)
               if (shot.pip.sourceId) used.add(shot.pip.sourceId)
               for (const c of shot.overlays) if (c.sourceId) used.add(c.sourceId)
-              return { ...sc, shot, layerCount: used.size }
+              return { ...sc, shot, thumb: undefined, layerCount: used.size }
             }),
           }), false, 'setSceneProgram')
+          const shot = get().scenes.find(sc => sc.id === sceneId)?.shot
+          if (shot) void sourceThumb(sourceId).then(t => putThumb(sceneId, shot, t))
         },
 
         captureScene: (id) => {
@@ -177,7 +201,7 @@ export const useSceneStore = create<SceneState>()(
           }
 
           set(s => ({
-            scenes: s.scenes.map(sc => sc.id === id ? { ...sc, shot: {
+            scenes: s.scenes.map(sc => sc.id === id ? { ...sc, thumb: undefined, shot: {
               programId: eng.programId,
               previewId: eng.previewId,
               fits,
@@ -191,6 +215,7 @@ export const useSceneStore = create<SceneState>()(
             // saves a look and still shows some other scene as live.
             activeSceneId: id,
           }), false, 'captureScene')
+          void photograph(id)
         },
 
         applyScene: (id) => {
@@ -234,6 +259,9 @@ export const useSceneStore = create<SceneState>()(
           // is already on air is left alone rather than cut to black.
           if (r.previewId) eng.assignToPreview(r.previewId)
           if (r.programId) eng.assignToProgram(r.programId)
+          // Refreshed on every take, so a scene whose camera has since been
+          // moved does not go on showing the old shot.
+          if (!r.missing.length) void photograph(id)
         },
 
         addScene: (name) => set((s) => {
@@ -274,7 +302,8 @@ export const useSceneStore = create<SceneState>()(
           const next = scenes[i + 1]
           if (next) get().setActiveScene(next.id)
         },
-      }),
+      }
+      },
       { name: 'glorycast-scenes' },
     ),
   ),

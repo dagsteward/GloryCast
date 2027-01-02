@@ -15,11 +15,9 @@ import { cn } from '../../lib/utils'
  * "Opening" was last set to; a row of cards under the monitors puts the run
  * sheet in the operator's eyeline, next to the thing they are cutting.
  *
- * The cards carry no photograph. The design mocks them up with video stills,
- * and we have no frame to show: a scene stores an arrangement of sources, not
- * a picture of one. Inventing a thumbnail would be inventing footage that was
- * never shot, so each card names what it will put on screen, and says so when
- * one of those sources is no longer here.
+ * Each card shows a real frame of Program, taken when the scene was stored and
+ * again each time it is used. It also names what it will put on screen, and
+ * says so when one of those sources is no longer here.
  */
 export function SceneStrip() {
   const scenes = useSceneStore(s => s.scenes)
@@ -146,23 +144,29 @@ export function SceneStrip() {
                 srcOver === scene.id && 'ring-2 ring-[rgb(var(--accent))]',
               )}
             >
-              {/* The tile. Flat colour, not a fake still. */}
+              {/* The tile: a real frame, or flat colour until there is one. */}
               <div className={cn(
-                'relative h-[64px] flex items-center justify-center',
+                'relative h-[88px] flex items-center justify-center overflow-hidden',
                 isProgram ? 'bus-program' : 'bg-well',
               )}>
-                <span className="absolute top-1 left-1.5 text-[10px] font-mono tabular-nums text-white/75">
+                {scene.thumb && (
+                  <img src={scene.thumb} alt="" draggable={false}
+                       className={cn('absolute inset-0 h-full w-full object-cover', gone > 0 && 'opacity-35')} />
+                )}
+                <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[10px] font-mono tabular-nums text-white">
                   {String(i + 1).padStart(2, '0')}
                 </span>
                 {isProgram && (
-                  <span className="absolute top-1 right-1.5 px-1 rounded text-[8.5px] font-bold tracking-wide text-red-300">
+                  <span className="absolute top-1 right-1 rounded bg-red-600 px-1 text-[9px] font-bold tracking-wide text-white">
                     PGM
                   </span>
                 )}
                 {saved ? (
-                  <span className="w-full px-2 pt-2.5 text-center leading-tight">
+                  <span title={[shape, names.join(' + ')].filter(Boolean).join(': ')} className={cn('text-center leading-tight', scene.thumb
+                    ? 'absolute inset-x-0 bottom-0 bg-black/70 px-1.5 py-0.5' : 'w-full px-2 pt-2.5')}>
                     <span className="block truncate text-[11px] font-semibold text-white">{names.join(' + ') || 'Nothing left to show'}</span>
-                    {shape && <span className="block truncate text-[10px] text-white/75">{shape}</span>}
+                    {/* The picture already shows the shape; the words are for before there is one. */}
+                    {shape && !scene.thumb && <span className="block truncate text-[10px] text-white/75">{shape}</span>}
                     {gone > 0 && (
                       <span className="flex items-center justify-center gap-1 text-[10px] text-amber-300">
                         <AlertTriangle size={10} />{gone} source{gone > 1 ? 's' : ''} missing
