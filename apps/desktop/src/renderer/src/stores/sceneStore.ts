@@ -4,7 +4,7 @@ import { useMediaEngine, type SourceFit, type SourceTransform } from '../hooks/u
 import { useOverlayStore, type OverlayChannel } from './overlayStore'
 import { usePipStore } from './pipStore'
 import { useLayoutStore, type LayoutId } from './layoutStore'
-import { resolveShot } from '../lib/sceneRecall'
+import { resolveShot, isShowing } from '../lib/sceneRecall'
 import { programThumb, sourceThumb } from '../lib/sceneThumb'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -82,6 +82,11 @@ interface SceneState {
   advance: () => void
 }
 
+/** Sources that can show something. One whose file or device has gone is kept
+ *  as a placeholder, and taking that to Program would be a cut to black. */
+const present = (sources: { id: string; missing?: boolean }[]): Set<string> =>
+  new Set(sources.filter(s => !s.missing).map(s => s.id))
+
 const uid = () => `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
 /**
@@ -124,10 +129,9 @@ export const useSceneStore = create<SceneState>()(
         if (!shot) return
         const thumb = await programThumb()
         const lay = useLayoutStore.getState()
+        const eng = useMediaEngine.getState()
         const showing = get().activeSceneId === id
-          && useMediaEngine.getState().programId === shot.programId
-          && lay.layout === (shot.layout?.id ?? 'solo')
-          && (lay.layout === 'solo' || lay.slots.join() === shot.layout!.slots.join())
+          && isShowing(shot, { programId: eng.programId, ...lay }, present(eng.sources))
         if (showing) putThumb(id, shot, thumb)
       }
       return {
@@ -226,7 +230,7 @@ export const useSceneStore = create<SceneState>()(
           const eng = useMediaEngine.getState()
           // What survives is decided by resolveShot, which is pure and
           // tested: a missing source costs you that source and nothing else.
-          const r = resolveShot(shot, new Set(eng.sources.map(s => s.id)))
+          const r = resolveShot(shot, present(eng.sources))
 
           // Framing first, so the shot is already correct the moment it
           // appears rather than snapping into place after the cut.

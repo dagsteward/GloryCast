@@ -3,6 +3,7 @@ import { Plus, Layers, MoreVertical, AlertTriangle } from 'lucide-react'
 import { useSceneStore, sceneSources } from '../../stores/sceneStore'
 import { useMediaEngine } from '../../hooks/useMediaEngine'
 import { useLayoutStore, layoutDef } from '../../stores/layoutStore'
+import { isShowing } from '../../lib/sceneRecall'
 import { isSourceDrag, readSourceDrag } from '../../lib/dragSource'
 import { cn } from '../../lib/utils'
 
@@ -30,6 +31,10 @@ export function SceneStrip() {
   const captureScene = useSceneStore(s => s.captureScene)
   const setSceneProgram = useSceneStore(s => s.setSceneProgram)
   const sources = useMediaEngine(s => s.sources)
+  const programId = useMediaEngine(s => s.programId)
+  const layout = useLayoutStore(s => s.layout)
+  const slots = useLayoutStore(s => s.slots)
+  const alive = new Set(sources.filter(s => !s.missing).map(s => s.id))
   /** Nothing to store: said once, where the operator just clicked. */
   const [empty, setEmpty] = useState<string | null>(null)
   const store = (id: string) => {
@@ -85,12 +90,14 @@ export function SceneStrip() {
 
       <div className="flex gap-2 p-2.5 overflow-x-auto">
         {scenes.map((scene, i) => {
-          // An empty scene cannot be what is on air, whatever was last clicked.
-          const isProgram = scene.id === activeSceneId && Boolean(scene.shot)
+          // Checked against Program itself: the last scene clicked is not on
+          // air after a restart, or once the operator has cut to something else.
+          const isProgram = scene.id === activeSceneId && !!scene.shot
+            && isShowing(scene.shot, { programId, layout, slots }, alive)
           const isEditing = editing === scene.id
           const saved = Boolean(scene.shot)
           const ids = scene.shot ? sceneSources(scene.shot) : []
-          const names = ids.map(id => sources.find(s => s.id === id)?.label).filter(Boolean) as string[]
+          const names = ids.map(id => sources.find(s => s.id === id && !s.missing)?.label).filter(Boolean) as string[]
           const gone = ids.length - names.length
           const shape = scene.shot?.layout && scene.shot.layout.id !== 'solo' ? layoutDef(scene.shot.layout.id).label : null
           return (

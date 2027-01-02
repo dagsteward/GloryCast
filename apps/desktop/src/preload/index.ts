@@ -268,6 +268,8 @@ contextBridge.exposeInMainWorld('glorycast', {
   },
 
   media: {
+    /** A playable address for a media file on disk, or null if it has gone. */
+    open: (filePath: string): Promise<string | null> => ipcRenderer.invoke('media:open', filePath),
     list: () => ipcRenderer.invoke('media:list'),
     add: () => ipcRenderer.invoke('media:add'),
     addFolder: () => ipcRenderer.invoke('media:addFolder'),

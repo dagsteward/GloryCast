@@ -32,6 +32,8 @@ function collect(): SavedSource[] {
       chroma: s.chroma,
       background: s.background,
       removeBackground: s.removeBackground,
+      clip: s.type === 'media'
+        ? { volume: s.volume ?? 1, muted: s.muted ?? true, loop: s.loop ?? true } : undefined,
     }))
 }
 

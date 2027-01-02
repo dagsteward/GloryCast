@@ -288,6 +288,7 @@ export interface GloryCastAPI {
       remove(id: string): Promise<boolean>
       reveal(id: string): Promise<void>
       rescan(): Promise<MediaAsset[]>
+      open(filePath: string): Promise<string | null>
     }
     shell: {
     openPath: (path: string) => Promise<string>

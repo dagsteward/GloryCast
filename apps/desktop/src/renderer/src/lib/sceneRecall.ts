@@ -24,6 +24,18 @@ export interface Recall {
   missing: string[]
 }
 
+/** Is this scene what Program is showing right now? */
+export function isShowing(
+  shot: SceneShot, desk: { programId: string | null; layout: string; slots: (string | null)[] }, alive: Set<string>,
+): boolean {
+  const boxes = (id: string, slots: (string | null)[]): string =>
+    id === 'solo' || !slots.some(Boolean) ? 'solo' : id + ':' + slots.map(s => s ?? '').join()
+  const want = resolveShot(shot, alive)
+  const now = boxes(desk.layout, desk.slots)
+  if (boxes(want.layout.id, want.layout.slots) !== now) return false
+  return now !== 'solo' || (want.programId !== null && want.programId === desk.programId)
+}
+
 export function resolveShot(shot: SceneShot, alive: Set<string>): Recall {
   const missing = new Set<string>()
   const keep = (id: string | null): string | null => {

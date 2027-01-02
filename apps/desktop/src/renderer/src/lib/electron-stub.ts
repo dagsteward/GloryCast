@@ -34,6 +34,7 @@ if (typeof window !== 'undefined' && !window.glorycast) {
       remove:    async () => false,
       reveal:    async () => {},
       rescan:    async () => [],
+      open: async () => null,
     },
     shell: {
       openPath: async () => '',

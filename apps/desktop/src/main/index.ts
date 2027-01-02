@@ -282,8 +282,8 @@ async function bootstrap() {
     const apiOrigin = API_BASE_URL
     const csp = [
       "default-src 'self'",
-      "img-src 'self' data: blob:",
-      "media-src 'self' blob:",
+      "img-src 'self' data: blob: gcmedia:",
+      "media-src 'self' blob: gcmedia:",
       "style-src 'self' 'unsafe-inline'",
       // blob: is here for one reason: the segmentation runtime is handed to
       // MediaPipe as blob URLs, because a packaged renderer runs from file://

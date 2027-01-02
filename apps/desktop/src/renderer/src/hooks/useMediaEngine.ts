@@ -394,6 +394,29 @@ export interface SavedSource {
   chroma?: ChromaKey
   background?: VirtualBackground
   removeBackground?: boolean
+  /** How a clip was set up: a walk-in track left unmuted comes back unmuted. */
+  clip?: { volume: number; muted: boolean; loop: boolean }
+}
+
+/** Where a picked file lives, or undefined for one that is not on disk. */
+const pathOf = (file: File): string | undefined => (file as File & { path?: string }).path || undefined
+
+/**
+ * A clip behind a <video> element, captured as a stream.
+ *
+ * Always starts paused, and muted unless the operator had already unmuted it,
+ * so adding or restoring one never puts sound on air by surprise.
+ */
+function openClip(id: string, url: string, clip = { volume: 1, muted: true, loop: true }): MediaStream | null {
+  const video = document.createElement('video')
+  video.crossOrigin = 'anonymous'
+  video.src = url
+  video.loop = clip.loop
+  video.muted = clip.muted
+  video.volume = clip.volume
+  _mediaVideos.set(id, video)
+  primePosterFrame(video)
+  return video.captureStream?.(30) ?? null
 }
 
 export type SourceSpec =
@@ -411,6 +434,8 @@ export type SourceSpec =
   // The path is the CONVERTED pdf, not what the operator picked: restoring a
   // deck must not depend on a converter still being installed, or on the
   // original .pptx still sitting where it was when the service was built.
+  /** A clip, sound file or picture, by where it is on disk. */
+  | { kind: 'file'; path: string; media: 'video' | 'audio' | 'image'; label: string }
   | { kind: 'presentation'; path: string; label: string; pages: number; page?: number }
 
 export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
@@ -871,27 +896,18 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     addMediaFile: (file) => {
       const id = uid('media')
       const url = URL.createObjectURL(file)
-      const video = document.createElement('video')
-      video.src = url
-      video.loop = true
-      // Starts paused and silent. Previously this auto-played unmuted, so the
-      // moment a file was imported its audio went straight out of the local
-      // speakers — bypassing the mixer entirely, with no fader, mute or level
-      // that could touch it. The operator cues it, then plays it.
-      video.muted = true
-      video.volume = 1
-      _mediaVideos.set(id, video)
+      const path = pathOf(file)
+      const audio = file.type.startsWith('audio/')
       _fits.set(id, get().defaultFit)
-      primePosterFrame(video)
-
-      const stream: MediaStream | null = video.captureStream?.(30) ?? null
+      const stream = openClip(id, url)
       if (stream) _streams.set(id, stream)
 
       set(s => ({
         sources: [...s.sources, {
           id, label: file.name.replace(/\.[^.]+$/, ''), type: 'media',
-          active: !!stream, hasVideo: true, hasAudio: true,
+          active: !!stream, hasVideo: !audio, hasAudio: true,
           fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true,
+          ...(path ? { spec: { kind: 'file', path, media: audio ? 'audio' : 'video', label: file.name } } : {}),
         }],
       }))
       return id
@@ -903,6 +919,8 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     // restart and is never pulled into memory whole.
     addLibraryAsset: (url, name, kind) => {
       const id = uid(kind === 'image' ? 'img' : 'media')
+      const at = /^gcmedia:\/\/file\/(.+)$/.exec(url)?.[1]
+      const from = at ? { spec: { kind: 'file' as const, path: decodeURIComponent(at), media: kind, label: name } } : {}
 
       if (kind === 'image') {
         // Same path as a dropped image: a canvas stream the compositor can
@@ -912,26 +930,16 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         set(s => ({
           sources: [...s.sources, {
             id, label: name.replace(/\.[^.]+$/, ''), type: 'image',
-            active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
+            active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit, ...from,
           }],
         }))
         return id
       }
 
-      const video = document.createElement('video')
-      video.src = url
-      video.loop = true
-      // Paused and silent until cued, so adding a clip never puts audio on
-      // air or out of the local speakers by surprise.
-      video.muted = true
-      video.volume = 1
       // An audio-only file still rides a <video> element — it is the same
       // transport, and captureStream gives the mixer a channel either way.
-      _mediaVideos.set(id, video)
       _fits.set(id, get().defaultFit)
-      primePosterFrame(video)
-
-      const stream: MediaStream | null = video.captureStream?.(30) ?? null
+      const stream = openClip(id, url)
       if (stream) _streams.set(id, stream)
 
       set(s => ({
@@ -941,7 +949,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           active: !!stream,
           hasVideo: kind !== 'audio',
           hasAudio: true,
-          fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true,
+          fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true, ...from,
         }],
       }))
       return id
@@ -1079,6 +1087,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       set(s => ({ sources: [...s.sources, {
         id, label: file.name.replace(/\.[^.]+$/, ''), type: 'image',
         active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
+        ...(pathOf(file) ? { spec: { kind: 'file', path: pathOf(file)!, media: 'image', label: file.name } } : {}),
       }] }))
       return id
     },
@@ -1429,6 +1438,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
             case 'text':      stream = createTextStream(spec.text); break
             case 'network':   break // reconnected below, via addNetworkSource
             case 'browser':   break // reopened below, via addBrowserSource
+            case 'file':      break // reopened below, from the file on disk
             case 'presentation': break // reopened below, from the file on disk
           }
         } catch {
@@ -1461,6 +1471,13 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
             // Kept in the deck, marked, so the scenes that use it survive.
             missing = true
           }
+        }
+
+        if (spec.kind === 'file') {
+          const url = await window.glorycast?.media?.open?.(spec.path)
+          if (item.fit) _fits.set(id, item.fit)
+          if (url) stream = spec.media === 'image' ? createImageStream(url, id) : openClip(id, url, item.clip)
+          missing = !stream
         }
 
         if (spec.kind === 'presentation') {
@@ -1498,8 +1515,9 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           type: item.type,
           deviceId: item.deviceId,
           active: !missing,
-          hasVideo: spec.kind !== 'microphone',
-          hasAudio: spec.kind === 'microphone' || (spec.kind === 'browser' && !missing),
+          hasVideo: spec.kind !== 'microphone' && !(spec.kind === 'file' && spec.media === 'audio'),
+          ...(item.type === 'media' ? { playing: false, loop: true, volume: 1, muted: true, ...item.clip } : {}),
+          hasAudio: spec.kind === 'microphone' || item.type === 'media' || (spec.kind === 'browser' && !missing),
           fit: item.fit,
           transform: item.transform,
           chroma: item.chroma,
@@ -1507,7 +1525,9 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           removeBackground: item.removeBackground,
           spec,
           missing,
-          ...(missing ? { error: 'Not found on this machine — reconnect the device, or remove this source.' } : {}),
+          ...(missing ? { error: spec.kind === 'file' || spec.kind === 'presentation'
+            ? 'The file has been moved or deleted. Put it back and restart, or remove this source.'
+            : 'Not found on this machine — reconnect the device, or remove this source.' } : {}),
         }] }))
       }
     },
