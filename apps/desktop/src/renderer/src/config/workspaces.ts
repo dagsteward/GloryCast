@@ -117,6 +117,9 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDef> = {
       { icon: SlidersHorizontal, label: 'Audio Mixer',      path: '/audio'        },
       { icon: PlayCircle,        label: 'Playback',         path: '/playback'     },
       { icon: Radio,             label: 'Stream & Record',  path: '/stream'       },
+      // Sending the show to Zoom or Teams starts here, so it cannot live only
+      // in the Command Center.
+      { icon: Network,           label: 'Routing',          path: '/routing'      },
       { icon: MonitorPlay,       label: 'Stage Display',    path: '/stage'        },
       { icon: Settings,          label: 'Settings',         path: '/settings'     },
     ],
