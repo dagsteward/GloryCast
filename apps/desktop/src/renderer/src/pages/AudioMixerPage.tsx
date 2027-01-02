@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useAudioRoutingStore } from '../stores/audioRoutingStore'
 import { Mic, RotateCcw, Headphones, AlertTriangle } from 'lucide-react'
 import { getAudioMixer } from '../hooks/useAudioMixer'
+import { syncMixerChannels } from '../lib/mixerSync'
 import type { AuxBusState } from '@glorycast/media-engine'
-import { useMediaEngine, getStream } from '../hooks/useMediaEngine'
+import { useMediaEngine } from '../hooks/useMediaEngine'
 import { cn } from '../lib/utils'
 import { Knob } from '../components/audio/Knob'
 import { Fader } from '../components/audio/Fader'
@@ -136,12 +137,7 @@ export function AudioMixerPage() {
     const mixer = getAudioMixer()
     if (!mixer) return
 
-    for (const source of sources) {
-      const stream = getStream(source.id)
-      if (stream && !mixer.hasChannel(source.id)) {
-        mixer.addChannel(source.id, source.label, stream)
-      }
-    }
+    syncMixerChannels()
     setStrips(mixer.getChannels().map(c => ({ ...c })))
     setRunning(mixer.running)
   }, [sources])

@@ -800,6 +800,11 @@ export class AudioMixer {
     return [...this.channels.values()].map(c => ({ ...c.state }))
   }
 
+  setLabel(id: string, label: string): void {
+    const channel = this.channels.get(id)
+    if (channel) channel.state.label = label
+  }
+
   setGain(id: string, gain: number): void {
     const channel = this.channels.get(id)
     if (!channel) return
