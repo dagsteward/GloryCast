@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Layers, MoreVertical, Check } from 'lucide-react'
-import { useSceneStore } from '../../stores/sceneStore'
+import { Plus, Layers, MoreVertical, AlertTriangle } from 'lucide-react'
+import { useSceneStore, sceneSources } from '../../stores/sceneStore'
+import { useMediaEngine } from '../../hooks/useMediaEngine'
+import { useLayoutStore, layoutDef } from '../../stores/layoutStore'
 import { isSourceDrag, readSourceDrag } from '../../lib/dragSource'
 import { cn } from '../../lib/utils'
 
@@ -16,9 +18,8 @@ import { cn } from '../../lib/utils'
  * The cards carry no photograph. The design mocks them up with video stills,
  * and we have no frame to show: a scene stores an arrangement of sources, not
  * a picture of one. Inventing a thumbnail would be inventing footage that was
- * never shot, so each card says what it actually knows — whether an
- * arrangement has been saved into it, and how many layers that arrangement
- * holds.
+ * never shot, so each card names what it will put on screen, and says so when
+ * one of those sources is no longer here.
  */
 export function SceneStrip() {
   const scenes = useSceneStore(s => s.scenes)
@@ -30,6 +31,15 @@ export function SceneStrip() {
   const reorderScene = useSceneStore(s => s.reorderScene)
   const captureScene = useSceneStore(s => s.captureScene)
   const setSceneProgram = useSceneStore(s => s.setSceneProgram)
+  const sources = useMediaEngine(s => s.sources)
+  /** Nothing to store: said once, where the operator just clicked. */
+  const [empty, setEmpty] = useState<string | null>(null)
+  const store = (id: string) => {
+    const eng = useMediaEngine.getState(), lay = useLayoutStore.getState()
+    const something = eng.programId || (lay.layout !== 'solo' && lay.slots.some(Boolean))
+    setEmpty(something ? null : id)
+    if (something) captureScene(id)
+  }
   const [srcOver, setSrcOver] = useState<string | null>(null)
 
   const [editing, setEditing] = useState<string | null>(null)
@@ -77,9 +87,14 @@ export function SceneStrip() {
 
       <div className="flex gap-2 p-2.5 overflow-x-auto">
         {scenes.map((scene, i) => {
-          const isProgram = scene.id === activeSceneId
+          // An empty scene cannot be what is on air, whatever was last clicked.
+          const isProgram = scene.id === activeSceneId && Boolean(scene.shot)
           const isEditing = editing === scene.id
           const saved = Boolean(scene.shot)
+          const ids = scene.shot ? sceneSources(scene.shot) : []
+          const names = ids.map(id => sources.find(s => s.id === id)?.label).filter(Boolean) as string[]
+          const gone = ids.length - names.length
+          const shape = scene.shot?.layout && scene.shot.layout.id !== 'solo' ? layoutDef(scene.shot.layout.id).label : null
           return (
             <div
               key={scene.id}
@@ -117,14 +132,13 @@ export function SceneStrip() {
                 // nothing and look broken. The first click stores the look
                 // that is on the desk right now; after that it recalls it.
                 if (saved) setActiveScene(scene.id)
-                else captureScene(scene.id)
+                else store(scene.id)
               }}
-              onDoubleClick={() => { setDraft(scene.name); setEditing(scene.id) }}
               title={isEditing ? undefined
-                : saved ? 'Click to take this scene, double-click to rename, drag to reorder'
+                : saved ? 'Click to put this scene on Program. Drag to reorder.'
                         : 'Click to store the current look in this scene'}
               className={cn(
-                'group relative shrink-0 w-[132px] rounded-lg border overflow-hidden cursor-pointer transition-colors',
+                'group relative shrink-0 w-[156px] rounded-lg border overflow-hidden cursor-pointer transition-colors',
                 isProgram ? 'frame-program' : 'border-white/[0.08] hover:border-white/20',
                 !saved && 'border-dashed',
                 dragging === scene.id && 'opacity-40',
@@ -137,7 +151,7 @@ export function SceneStrip() {
                 'relative h-[64px] flex items-center justify-center',
                 isProgram ? 'bus-program' : 'bg-well',
               )}>
-                <span className="absolute top-1 left-1.5 text-[9px] font-mono tabular-nums text-white/45">
+                <span className="absolute top-1 left-1.5 text-[10px] font-mono tabular-nums text-white/75">
                   {String(i + 1).padStart(2, '0')}
                 </span>
                 {isProgram && (
@@ -146,13 +160,21 @@ export function SceneStrip() {
                   </span>
                 )}
                 {saved ? (
-                  <span className="flex items-center gap-1 text-[9.5px] text-white/50">
-                    <Check size={10} /> {scene.layerCount || 0} layers
+                  <span className="w-full px-2 pt-2.5 text-center leading-tight">
+                    <span className="block truncate text-[11px] font-semibold text-white">{names.join(' + ') || 'Nothing left to show'}</span>
+                    {shape && <span className="block truncate text-[10px] text-white/75">{shape}</span>}
+                    {gone > 0 && (
+                      <span className="flex items-center justify-center gap-1 text-[10px] text-amber-300">
+                        <AlertTriangle size={10} />{gone} source{gone > 1 ? 's' : ''} missing
+                      </span>
+                    )}
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1 text-[9.5px] text-white/45 group-hover:text-white/75 transition-colors">
-                    <Plus size={10} /> Store this look
-                  </span>
+                  empty === scene.id
+                    ? <span className="px-2 pt-2 text-center text-[10px] leading-tight text-amber-300">Put something on Program first</span>
+                    : <span className="flex items-center gap-1 text-[11px] text-white/75 group-hover:text-white transition-colors">
+                        <Plus size={11} /> Store this look
+                      </span>
                 )}
               </div>
 
@@ -171,15 +193,22 @@ export function SceneStrip() {
                     className="w-full bg-transparent text-[10.5px] outline-none border-b border-[rgb(var(--accent))]"
                   />
                 ) : (
-                  <span className="flex-1 min-w-0 truncate text-[10.5px] font-medium">{scene.name}</span>
+                  // Renaming lives on the name alone. Anywhere on the card, its first
+                  // click also took the scene, so fixing a typo put it on air.
+                  <span
+                    onClick={e => e.stopPropagation()}
+                    onDoubleClick={() => { setDraft(scene.name); setEditing(scene.id) }}
+                    title="Double-click to rename"
+                    className="flex-1 min-w-0 truncate text-[11.5px] font-medium text-white cursor-text"
+                  >{scene.name}</span>
                 )}
                 <button
                   type="button"
                   aria-label={`Options for ${scene.name}`}
                   onClick={e => { e.stopPropagation(); setMenu(menu === scene.id ? null : scene.id) }}
-                  className="shrink-0 w-[16px] h-[16px] rounded flex items-center justify-center text-white/35 hover:text-white hover:bg-white/10"
+                  className="shrink-0 w-[20px] h-[20px] rounded flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10"
                 >
-                  <MoreVertical size={11} />
+                  <MoreVertical size={13} />
                 </button>
               </div>
 
@@ -187,11 +216,11 @@ export function SceneStrip() {
                 <div
                   onPointerDown={e => e.stopPropagation()}
                   onClick={e => e.stopPropagation()}
-                  className="absolute right-1 bottom-7 z-20 w-[126px] rounded-lg border border-white/15 bg-chrome shadow-lg py-1 text-[10.5px]"
+                  className="absolute right-1 bottom-7 z-20 w-[146px] rounded-lg border border-white/15 bg-chrome shadow-lg py-1 text-[11px]"
                 >
                   <button type="button" className="w-full text-left px-2.5 py-1 hover:bg-white/[0.08]"
-                    onClick={() => { captureScene(scene.id); setMenu(null) }}>
-                    Save current look
+                    onClick={() => { store(scene.id); setMenu(null) }}>
+                    {saved ? 'Replace with this look' : 'Store this look'}
                   </button>
                   <button type="button" className="w-full text-left px-2.5 py-1 hover:bg-white/[0.08]"
                     onClick={() => { setDraft(scene.name); setEditing(scene.id); setMenu(null) }}>

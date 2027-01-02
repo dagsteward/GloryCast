@@ -3,6 +3,7 @@ import { devtools, persist } from 'zustand/middleware'
 import { useMediaEngine, type SourceFit, type SourceTransform } from '../hooks/useMediaEngine'
 import { useOverlayStore, type OverlayChannel } from './overlayStore'
 import { usePipStore } from './pipStore'
+import { useLayoutStore, type LayoutId } from './layoutStore'
 import { resolveShot } from '../lib/sceneRecall'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -33,6 +34,19 @@ export interface SceneShot {
   transforms: Record<string, SourceTransform>
   overlays: OverlayChannel[]
   pip: { sourceId: string | null; corner: string; size: number; radius: number }
+  /** The programme layout and what sits in each box. Absent in scenes saved
+   *  before layouts existed, which were all a single full frame. */
+  layout?: { id: LayoutId; slots: (string | null)[] }
+}
+
+/** Every source a scene refers to, the ones on programme first. */
+export function sceneSources(shot: SceneShot): string[] {
+  const boxes = shot.layout && shot.layout.id !== 'solo' ? shot.layout.slots : []
+  return [...new Set([
+    ...(boxes.some(Boolean) ? boxes : [shot.programId]),
+    ...shot.overlays.filter(c => c.visible).map(c => c.sourceId),
+    shot.pip.sourceId,
+  ])].filter((id): id is string => Boolean(id))
 }
 
 export interface ServiceScene {
@@ -127,7 +141,8 @@ export const useSceneStore = create<SceneState>()(
               const transforms = { ...base.transforms }
               if (src.fit) fits[sourceId] = src.fit
               if (src.transform) transforms[sourceId] = src.transform
-              const shot: SceneShot = { ...base, programId: sourceId, fits, transforms }
+              // Full frame, or a saved layout would go on covering the new source.
+              const shot: SceneShot = { ...base, programId: sourceId, fits, transforms, layout: undefined }
               const used = new Set<string>([sourceId])
               if (shot.previewId) used.add(shot.previewId)
               if (shot.pip.sourceId) used.add(shot.pip.sourceId)
@@ -150,6 +165,9 @@ export const useSceneStore = create<SceneState>()(
           if (pip.sourceId) used.add(pip.sourceId)
           for (const c of useOverlayStore.getState().channels) if (c.sourceId) used.add(c.sourceId)
 
+          const { layout, slots } = useLayoutStore.getState()
+          if (layout !== 'solo') for (const sid of slots) if (sid) used.add(sid)
+
           const fits: Record<string, SourceFit> = {}
           const transforms: Record<string, SourceTransform> = {}
           for (const src of eng.sources) {
@@ -166,6 +184,7 @@ export const useSceneStore = create<SceneState>()(
               transforms,
               overlays: useOverlayStore.getState().channels.map(c => ({ ...c })),
               pip: { sourceId: pip.sourceId, corner: pip.corner, size: pip.size, radius: pip.radius },
+              layout: { id: layout, slots: [...slots] },
             }, layerCount: used.size } : sc),
             // A scene that has just stored what is on the desk IS what is on
             // the desk, so it becomes the current one. Without this the strip
@@ -202,6 +221,12 @@ export const useSceneStore = create<SceneState>()(
           pip.setCorner(shot.pip.corner as never)
           pip.setSize(shot.pip.size)
           pip.setRadius(shot.pip.radius)
+
+          // Put back even when the scene has none: a layout left up from the
+          // last scene covers the programme, and the scene looked dead.
+          const ls = useLayoutStore.getState()
+          ls.setLayout(r.layout.id)
+          r.layout.slots.forEach((sid, i) => ls.assign(i, sid))
 
           // Programme last. Everything it depends on is in place by now, so
           // the cut shows the finished arrangement rather than assembling it
@@ -247,7 +272,7 @@ export const useSceneStore = create<SceneState>()(
           const { scenes, activeSceneId } = get()
           const i = scenes.findIndex(sc => sc.id === activeSceneId)
           const next = scenes[i + 1]
-          if (next) set({ activeSceneId: next.id }, false, 'advance')
+          if (next) get().setActiveScene(next.id)
         },
       }),
       { name: 'glorycast-scenes' },

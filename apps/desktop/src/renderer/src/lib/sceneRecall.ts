@@ -19,6 +19,7 @@ export interface Recall {
   /** Per channel: the source to show, or null to leave the channel empty. */
   overlays: { sourceId: string | null; visible: boolean }[]
   pipSourceId: string | null
+  layout: NonNullable<SceneShot['layout']>
   /** Ids the scene wanted that are no longer here, for telling the operator. */
   missing: string[]
 }
@@ -32,7 +33,7 @@ export function resolveShot(shot: SceneShot, alive: Set<string>): Recall {
     return null
   }
 
-  return {
+  const recall: Omit<Recall, 'missing'> = {
     // Programme is the one case where losing the source must NOT clear the
     // slot. Cutting the programme to black because a scene referenced a
     // camera that has gone would take the broadcast down; leaving what is
@@ -48,6 +49,9 @@ export function resolveShot(shot: SceneShot, alive: Set<string>): Recall {
       return { sourceId, visible: sourceId ? c.visible : false }
     }),
     pipSourceId: keep(shot.pip.sourceId),
-    missing: [...missing],
+    layout: shot.layout
+      ? { id: shot.layout.id, slots: shot.layout.slots.map(keep) }
+      : { id: 'solo', slots: [] },
   }
+  return { ...recall, missing: [...missing] }
 }

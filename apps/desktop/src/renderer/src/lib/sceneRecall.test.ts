@@ -73,4 +73,14 @@ describe('resolveShot', () => {
     expect(r.programId).toBeNull()
     expect(r.missing).toEqual([])
   })
+
+  it('puts a layout back, leaving the box of a missing source empty', () => {
+    const r = resolveShot(shot({ layout: { id: 'side', slots: ['cam-1', 'gone'] } }), new Set(['cam-1', 'cam-2', 'gfx-1']))
+    expect(r.layout).toEqual({ id: 'side', slots: ['cam-1', null] })
+    expect(r.missing).toContain('gone')
+  })
+
+  it('treats a scene saved before layouts existed as full frame', () => {
+    expect(resolveShot(shot(), new Set(['cam-1'])).layout).toEqual({ id: 'solo', slots: [] })
+  })
 })
