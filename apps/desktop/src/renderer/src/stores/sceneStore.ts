@@ -3,7 +3,9 @@ import { devtools, persist } from 'zustand/middleware'
 import { useMediaEngine, type SourceFit, type SourceTransform } from '../hooks/useMediaEngine'
 import { useOverlayStore, type OverlayChannel } from './overlayStore'
 import { usePipStore } from './pipStore'
-import { resolveShot } from '../lib/sceneRecall'
+import { useLayoutStore, type LayoutId } from './layoutStore'
+import { resolveShot, isShowing } from '../lib/sceneRecall'
+import { programThumb, sourceThumb } from '../lib/sceneThumb'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // sceneStore — the ordered run-of-service the operator works through.
@@ -33,6 +35,19 @@ export interface SceneShot {
   transforms: Record<string, SourceTransform>
   overlays: OverlayChannel[]
   pip: { sourceId: string | null; corner: string; size: number; radius: number }
+  /** The programme layout and what sits in each box. Absent in scenes saved
+   *  before layouts existed, which were all a single full frame. */
+  layout?: { id: LayoutId; slots: (string | null)[] }
+}
+
+/** Every source a scene refers to, the ones on programme first. */
+export function sceneSources(shot: SceneShot): string[] {
+  const boxes = shot.layout && shot.layout.id !== 'solo' ? shot.layout.slots : []
+  return [...new Set([
+    ...(boxes.some(Boolean) ? boxes : [shot.programId]),
+    ...shot.overlays.filter(c => c.visible).map(c => c.sourceId),
+    shot.pip.sourceId,
+  ])].filter((id): id is string => Boolean(id))
 }
 
 export interface ServiceScene {
@@ -44,6 +59,8 @@ export interface ServiceScene {
   isNext: boolean
   /** The saved arrangement. Absent until the operator saves one. */
   shot?: SceneShot
+  /** What the scene looks like: a small JPEG of Program showing it. */
+  thumb?: string
 }
 
 interface SceneState {
@@ -64,6 +81,11 @@ interface SceneState {
   /** Advance to the next scene in the run sheet — bound to a hotkey. */
   advance: () => void
 }
+
+/** Sources that can show something. One whose file or device has gone is kept
+ *  as a placeholder, and taking that to Program would be a cut to black. */
+const present = (sources: { id: string; missing?: boolean }[]): Set<string> =>
+  new Set(sources.filter(s => !s.missing).map(s => s.id))
 
 const uid = () => `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
@@ -94,7 +116,25 @@ const DEFAULT_SCENES: ServiceScene[] = [
 export const useSceneStore = create<SceneState>()(
   devtools(
     persist(
-      (set, get) => ({
+      (set, get) => {
+      const putThumb = (id: string, shot: SceneShot, thumb: string | null): void => {
+        if (!thumb) return
+        // The same arrangement it was taken for, or it is a picture of
+        // something this scene no longer holds.
+        set(s => ({ scenes: s.scenes.map(sc => sc.id === id && sc.shot === shot ? { ...sc, thumb } : sc) }), false, 'sceneThumb')
+      }
+      /** Photograph Program for a scene, if it is still showing that scene. */
+      const photograph = async (id: string): Promise<void> => {
+        const shot = get().scenes.find(s => s.id === id)?.shot
+        if (!shot) return
+        const thumb = await programThumb()
+        const lay = useLayoutStore.getState()
+        const eng = useMediaEngine.getState()
+        const showing = get().activeSceneId === id
+          && isShowing(shot, { programId: eng.programId, ...lay }, present(eng.sources))
+        if (showing) putThumb(id, shot, thumb)
+      }
+      return {
         scenes: DEFAULT_SCENES,
         activeSceneId: DEFAULT_SCENES[0].id,
 
@@ -127,14 +167,17 @@ export const useSceneStore = create<SceneState>()(
               const transforms = { ...base.transforms }
               if (src.fit) fits[sourceId] = src.fit
               if (src.transform) transforms[sourceId] = src.transform
-              const shot: SceneShot = { ...base, programId: sourceId, fits, transforms }
+              // Full frame, or a saved layout would go on covering the new source.
+              const shot: SceneShot = { ...base, programId: sourceId, fits, transforms, layout: undefined }
               const used = new Set<string>([sourceId])
               if (shot.previewId) used.add(shot.previewId)
               if (shot.pip.sourceId) used.add(shot.pip.sourceId)
               for (const c of shot.overlays) if (c.sourceId) used.add(c.sourceId)
-              return { ...sc, shot, layerCount: used.size }
+              return { ...sc, shot, thumb: undefined, layerCount: used.size }
             }),
           }), false, 'setSceneProgram')
+          const shot = get().scenes.find(sc => sc.id === sceneId)?.shot
+          if (shot) void sourceThumb(sourceId).then(t => putThumb(sceneId, shot, t))
         },
 
         captureScene: (id) => {
@@ -150,6 +193,9 @@ export const useSceneStore = create<SceneState>()(
           if (pip.sourceId) used.add(pip.sourceId)
           for (const c of useOverlayStore.getState().channels) if (c.sourceId) used.add(c.sourceId)
 
+          const { layout, slots } = useLayoutStore.getState()
+          if (layout !== 'solo') for (const sid of slots) if (sid) used.add(sid)
+
           const fits: Record<string, SourceFit> = {}
           const transforms: Record<string, SourceTransform> = {}
           for (const src of eng.sources) {
@@ -159,19 +205,21 @@ export const useSceneStore = create<SceneState>()(
           }
 
           set(s => ({
-            scenes: s.scenes.map(sc => sc.id === id ? { ...sc, shot: {
+            scenes: s.scenes.map(sc => sc.id === id ? { ...sc, thumb: undefined, shot: {
               programId: eng.programId,
               previewId: eng.previewId,
               fits,
               transforms,
               overlays: useOverlayStore.getState().channels.map(c => ({ ...c })),
               pip: { sourceId: pip.sourceId, corner: pip.corner, size: pip.size, radius: pip.radius },
+              layout: { id: layout, slots: [...slots] },
             }, layerCount: used.size } : sc),
             // A scene that has just stored what is on the desk IS what is on
             // the desk, so it becomes the current one. Without this the strip
             // saves a look and still shows some other scene as live.
             activeSceneId: id,
           }), false, 'captureScene')
+          void photograph(id)
         },
 
         applyScene: (id) => {
@@ -182,7 +230,7 @@ export const useSceneStore = create<SceneState>()(
           const eng = useMediaEngine.getState()
           // What survives is decided by resolveShot, which is pure and
           // tested: a missing source costs you that source and nothing else.
-          const r = resolveShot(shot, new Set(eng.sources.map(s => s.id)))
+          const r = resolveShot(shot, present(eng.sources))
 
           // Framing first, so the shot is already correct the moment it
           // appears rather than snapping into place after the cut.
@@ -203,12 +251,21 @@ export const useSceneStore = create<SceneState>()(
           pip.setSize(shot.pip.size)
           pip.setRadius(shot.pip.radius)
 
+          // Put back even when the scene has none: a layout left up from the
+          // last scene covers the programme, and the scene looked dead.
+          const ls = useLayoutStore.getState()
+          ls.setLayout(r.layout.id)
+          r.layout.slots.forEach((sid, i) => ls.assign(i, sid))
+
           // Programme last. Everything it depends on is in place by now, so
           // the cut shows the finished arrangement rather than assembling it
           // on air. A null programme means the saved source has gone: what
           // is already on air is left alone rather than cut to black.
           if (r.previewId) eng.assignToPreview(r.previewId)
           if (r.programId) eng.assignToProgram(r.programId)
+          // Refreshed on every take, so a scene whose camera has since been
+          // moved does not go on showing the old shot.
+          if (!r.missing.length) void photograph(id)
         },
 
         addScene: (name) => set((s) => {
@@ -247,9 +304,10 @@ export const useSceneStore = create<SceneState>()(
           const { scenes, activeSceneId } = get()
           const i = scenes.findIndex(sc => sc.id === activeSceneId)
           const next = scenes[i + 1]
-          if (next) set({ activeSceneId: next.id }, false, 'advance')
+          if (next) get().setActiveScene(next.id)
         },
-      }),
+      }
+      },
       { name: 'glorycast-scenes' },
     ),
   ),

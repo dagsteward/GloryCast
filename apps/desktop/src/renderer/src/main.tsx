@@ -4,6 +4,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { startSourcePersistence } from './lib/sourcePersistence'
+import { startMixerSync } from './lib/mixerSync'
 
 // The window.glorycast bridge is declared once in types/global.d.ts.
 // A second declaration here diverged from the preload script and masked
@@ -12,10 +13,11 @@ import { startSourcePersistence } from './lib/sourcePersistence'
 // Bring back the sources the operator had last time, so scenes and overlays
 // resolve instead of showing "Missing source".
 //
-// Only in the main window. The stage display and the confidence monitor load
+// Only in the main window. The stage, confidence and Bible displays load
 // this same entry point, and restoring there would open every camera a second
 // time — a device already in use fails, so the main window would lose it.
-if (!location.hash.startsWith('#/stage-display') && !location.hash.startsWith('#/confidence')) {
+if (!/^#\/(stage-display|confidence|bible-display)/.test(location.hash)) {
+  startMixerSync()
   void startSourcePersistence()
 }
 

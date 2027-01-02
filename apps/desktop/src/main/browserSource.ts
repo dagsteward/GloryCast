@@ -1,42 +1,30 @@
 /**
- * Web pages as video sources.
+ * A web page as a source.
  *
- * The one source type every streamer expects and GloryCast did not have.
- * Alert boxes, chat overlays, scoreboards, countdown widgets, lower thirds
- * built in HTML — all of it is a URL, and OBS has had this for years.
- *
- * An offscreen BrowserWindow renders the page and emits a bitmap per frame;
- * the renderer paints that onto a canvas and captures it as a stream, the
- * same route every other source already takes.
- *
- * Measured before being built, on Intel UHD Graphics / Electron 29:
- *
- *   1280x720 @ 30fps   3.52 MB/frame
- *   main side          5.65 ms/frame (getBitmap + send)
- *   renderer side      0.66 ms/frame (putImageData)
- *
- * That is affordable for a page or two. It is not free, and it scales with
- * area: the cost is dominated by moving the bitmap, so a source is capped
- * below and its frame rate is the caller's to choose. A full-frame 1080p60
- * browser source would cost more than the programme it decorates, which is
- * why the ceiling exists rather than trusting everyone to be sensible.
+ * The page runs in a hidden window and the renderer captures that window
+ * directly, picture and sound together. It used to render offscreen and copy
+ * every frame through this process: measured on a 1080p60 YouTube video that
+ * delivered 23 frames a second and starved the page until YouTube dropped
+ * itself to 480p. Captured directly the same video stays at 1080p and arrives
+ * at about twice the rate, because the frames never leave the GPU process.
  */
 import { BrowserWindow, ipcMain } from 'electron'
+import { resolveWebVideo, commandScript, STATE_SCRIPT, type WebVideoCommand } from './webVideo'
 
 interface Source {
   win: BrowserWindow
-  /** Who to send frames to — the renderer that asked for this source. */
+  /** The window this page's events are reported to. */
   host: BrowserWindow
+  /** Set for an online video: the poll that reports its player. */
+  poll?: ReturnType<typeof setInterval>
+  /** The first page is in place. Captured sooner, the capture can attach to
+   *  the blank page that is about to be replaced. */
+  ready: Promise<unknown>
 }
 
 const _sources = new Map<string, Source>()
 
-/**
- * Above this the bitmap cost stops being worth it: 1920x1080 is 8.3 MB a
- * frame, which measured at roughly four times the cost of 720p and eats a
- * 30fps budget on its own. Overlays are small by nature; a page that truly
- * needs the full frame is better rendered as a full-screen graphic.
- */
+/** The programme is never larger than this, so a larger page is only cost. */
 const MAX_WIDTH = 1920
 const MAX_HEIGHT = 1080
 
@@ -50,9 +38,12 @@ export function createBrowserSource(
   url: string,
   width: number,
   height: number,
-  fps: number,
+  player = false,
 ): { ok: true } | { ok: false; error: string } {
-  if (_sources.has(id)) return { ok: false, error: 'That source already exists.' }
+  // The renderer only asks for an id it does not hold, so one that exists
+  // here was left by a renderer that has since reloaded. Refusing it left
+  // the restored card dead for the rest of the session.
+  destroyBrowserSource(id)
 
   // Only http(s). A file:// or data: URL here would let a page reach the
   // user's disk through a field that looks like a browser address bar.
@@ -73,8 +64,11 @@ export function createBrowserSource(
     width: w,
     height: h,
     show: false,
+    frame: false,
+    useContentSize: true,
+    // A 1080p page on a laptop screen would otherwise be cut to fit it.
+    enableLargerThanScreen: true,
     webPreferences: {
-      offscreen: true,
       // A browser source runs someone else's page. It gets no preload, no
       // Node, and its own session partition, so it cannot reach GloryCast's
       // IPC or share cookies with anything else the app loads.
@@ -87,19 +81,20 @@ export function createBrowserSource(
     },
   })
 
-  win.webContents.setFrameRate(clamp(fps, 1, 60))
+  // Muted to the speakers only. The renderer captures the page's audio and
+  // gives it a mixer channel, and capture is taken before this mute: played
+  // here as well it would be heard twice, and could not be faded.
   win.webContents.setAudioMuted(true)
-
-  win.webContents.on('paint', (_event, _dirty, image) => {
-    if (host.isDestroyed()) return
-    const size = image.getSize()
-    host.webContents.send('browser-source:frame', {
-      id,
-      width: size.width,
-      height: size.height,
-      bitmap: image.getBitmap(),
-    })
+  // The page is someone else's, and a session with no handler allows
+  // everything - including the camera and microphone in this room. The one
+  // request let through is GloryCast's own capture of this page, which is
+  // raised here but carries our origin rather than the page's.
+  win.webContents.session.setPermissionRequestHandler((_wc, p, cb, details) => {
+    const origin = (details as { securityOrigin?: string }).securityOrigin
+    cb(p === 'mediaKeySystem'
+      || (p === 'media' && !!origin && !host.isDestroyed() && host.webContents.getURL().startsWith(origin)))
   })
+  win.webContents.session.setPermissionCheckHandler((_wc, p) => p === 'mediaKeySystem')
 
   win.webContents.on('did-fail-load', (_e, code, desc) => {
     if (host.isDestroyed()) return
@@ -135,14 +130,33 @@ export function createBrowserSource(
   win.webContents.on('did-start-loading', tellNav)
   win.webContents.on('did-stop-loading', tellNav)
 
-  void win.loadURL(url)
-  _sources.set(id, { win, host })
+  const target = player ? resolveWebVideo(url) : { url }
+  void win.loadURL(target.url, target.referrer ? { httpReferrer: target.referrer } : undefined)
+    .catch(() => { /* reported by did-fail-load */ })
+  const source: Source = {
+    win, host,
+    ready: new Promise<void>(done => {
+      win.webContents.once('dom-ready', () => done())
+      win.webContents.once('did-fail-load', () => done())
+      setTimeout(done, 8000)
+    }),
+  }
+  if (player) {
+    source.poll = setInterval(() => {
+      if (win.isDestroyed() || host.isDestroyed()) return
+      win.webContents.executeJavaScript(STATE_SCRIPT, true)
+        .then(state => { if (!host.isDestroyed()) host.webContents.send('browser-source:media', { id, ...state }) })
+        .catch(() => { /* between pages */ })
+    }, 500)
+  }
+  _sources.set(id, source)
   return { ok: true }
 }
 
 export function destroyBrowserSource(id: string): void {
   const s = _sources.get(id)
   if (!s) return
+  clearInterval(s.poll)
   try { if (!s.win.isDestroyed()) s.win.destroy() } catch { /* already gone */ }
   _sources.delete(id)
 }
@@ -159,11 +173,21 @@ export function destroyAllBrowserSources(): void {
 
 export function registerBrowserSources(getHost: () => BrowserWindow | null): void {
   ipcMain.handle('browser-source:create',
-    (_e, id: string, url: string, width: number, height: number, fps: number) => {
+    (_e, id: string, url: string, width: number, height: number, player?: boolean) => {
       const host = getHost()
       if (!host) return { ok: false, error: 'No window to render into.' }
-      return createBrowserSource(host, id, url, width, height, fps)
+      return createBrowserSource(host, id, url, width, height, player === true)
     })
+  // Only the window that asked can redeem this, and only for ten seconds.
+  ipcMain.handle('browser-source:capture-id', async (e, id: string) => {
+    const s = _sources.get(id)
+    await s?.ready
+    return s && !s.win.isDestroyed() ? s.win.webContents.getMediaSourceId(e.sender) : null
+  })
+  ipcMain.handle('browser-source:media', (_e, id: string, cmd: WebVideoCommand) => {
+    const s = _sources.get(id)
+    if (s && !s.win.isDestroyed()) void s.win.webContents.executeJavaScript(commandScript(cmd), true).catch(() => {})
+  })
   ipcMain.handle('browser-source:destroy', (_e, id: string) => { destroyBrowserSource(id) })
   ipcMain.handle('browser-source:reload', (_e, id: string) => { reloadBrowserSource(id) })
   ipcMain.handle('browser-source:input', (_e, id: string, event: unknown) => { sendBrowserSourceInput(id, event) })
@@ -175,7 +199,7 @@ export function registerBrowserSources(getHost: () => BrowserWindow | null): voi
 /**
  * Send one input event to a browser source.
  *
- * The page renders offscreen, so nothing it draws is ever under the mouse -
+ * The page's window is hidden, so nothing it draws is ever under the mouse -
  * which is why a browser source was a picture and not a page. The operator's
  * clicks and keystrokes happen on a canvas in the renderer, are turned into
  * page coordinates there, and arrive here to be replayed into the page.

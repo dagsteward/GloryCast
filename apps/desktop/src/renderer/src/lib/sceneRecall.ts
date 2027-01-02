@@ -19,8 +19,21 @@ export interface Recall {
   /** Per channel: the source to show, or null to leave the channel empty. */
   overlays: { sourceId: string | null; visible: boolean }[]
   pipSourceId: string | null
+  layout: NonNullable<SceneShot['layout']>
   /** Ids the scene wanted that are no longer here, for telling the operator. */
   missing: string[]
+}
+
+/** Is this scene what Program is showing right now? */
+export function isShowing(
+  shot: SceneShot, desk: { programId: string | null; layout: string; slots: (string | null)[] }, alive: Set<string>,
+): boolean {
+  const boxes = (id: string, slots: (string | null)[]): string =>
+    id === 'solo' || !slots.some(Boolean) ? 'solo' : id + ':' + slots.map(s => s ?? '').join()
+  const want = resolveShot(shot, alive)
+  const now = boxes(desk.layout, desk.slots)
+  if (boxes(want.layout.id, want.layout.slots) !== now) return false
+  return now !== 'solo' || (want.programId !== null && want.programId === desk.programId)
 }
 
 export function resolveShot(shot: SceneShot, alive: Set<string>): Recall {
@@ -32,7 +45,7 @@ export function resolveShot(shot: SceneShot, alive: Set<string>): Recall {
     return null
   }
 
-  return {
+  const recall: Omit<Recall, 'missing'> = {
     // Programme is the one case where losing the source must NOT clear the
     // slot. Cutting the programme to black because a scene referenced a
     // camera that has gone would take the broadcast down; leaving what is
@@ -48,6 +61,9 @@ export function resolveShot(shot: SceneShot, alive: Set<string>): Recall {
       return { sourceId, visible: sourceId ? c.visible : false }
     }),
     pipSourceId: keep(shot.pip.sourceId),
-    missing: [...missing],
+    layout: shot.layout
+      ? { id: shot.layout.id, slots: shot.layout.slots.map(keep) }
+      : { id: 'solo', slots: [] },
   }
+  return { ...recall, missing: [...missing] }
 }

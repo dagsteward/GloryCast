@@ -108,6 +108,7 @@ export function registerMediaScheme(): void {
       stream: true,
       supportFetchAPI: true,
       bypassCSP: false,
+      corsEnabled: true,
       standard: true,
       secure: true,
     },
@@ -126,9 +127,14 @@ export function registerMediaLibrary(): void {
         return new Response('Not in library', { status: 403 })
       }
       // Forward the request headers so Range survives and the player can seek.
-      return await net.fetch(pathToFileURL(raw).toString(), {
+      const res = await net.fetch(pathToFileURL(raw).toString(), {
         headers: request.headers,
       })
+      // Without this the clip plays but its pixels are off limits to the
+      // compositor, so it can be seen in the rack and not put on air.
+      const headers = new Headers(res.headers)
+      headers.set('Access-Control-Allow-Origin', '*')
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
     } catch (err) {
       console.error('[media] serve failed:', err)
       return new Response('Error', { status: 500 })
@@ -136,6 +142,16 @@ export function registerMediaLibrary(): void {
   })
 
   ipcMain.handle('media:list', () => assets)
+
+  // A clip or picture added straight to the rack, reopened on the next launch.
+  // Media files only: this is not a way to read anything else on the disk.
+  ipcMain.handle('media:open', (_e, filePath: unknown) => {
+    if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return null
+    if (![...VIDEO, ...IMAGE, ...AUDIO].includes(path.extname(filePath).toLowerCase())) return null
+    try { if (!fs.statSync(filePath).isFile()) return null } catch { return null }
+    allowed.add(keyOf(filePath))
+    return `gcmedia://file/${encodeURIComponent(filePath)}`
+  })
 
   ipcMain.handle('media:add', async () => {
     const res = await dialog.showOpenDialog({

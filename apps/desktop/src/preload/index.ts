@@ -192,8 +192,17 @@ contextBridge.exposeInMainWorld('glorycast', {
   },
 
   browserSource: {
-    create: (id: string, url: string, width: number, height: number, fps: number) =>
-      ipcRenderer.invoke('browser-source:create', id, url, width, height, fps),
+    create: (id: string, url: string, width: number, height: number, player?: boolean) =>
+      ipcRenderer.invoke('browser-source:create', id, url, width, height, player),
+    /** A short-lived id this window can capture the page with. */
+    captureId: (id: string): Promise<string | null> => ipcRenderer.invoke('browser-source:capture-id', id),
+    /** Play, pause, seek or set the volume of an online video. */
+    media: (id: string, cmd: unknown) => ipcRenderer.invoke('browser-source:media', id, cmd),
+    onMedia: (cb: (f: { id: string }) => void) => {
+      const h = (_e: unknown, f: { id: string }) => cb(f)
+      ipcRenderer.on('browser-source:media', h)
+      return () => ipcRenderer.removeListener('browser-source:media', h)
+    },
     destroy: (id: string) => ipcRenderer.invoke('browser-source:destroy', id),
     reload: (id: string) => ipcRenderer.invoke('browser-source:reload', id),
     /** Replay one mouse or keyboard event into the offscreen page. */
@@ -206,12 +215,6 @@ contextBridge.exposeInMainWorld('glorycast', {
       const h = (_e: unknown, f: Parameters<typeof cb>[0]) => cb(f)
       ipcRenderer.on('browser-source:nav', h)
       return () => ipcRenderer.removeListener('browser-source:nav', h)
-    },
-    /** Raw RGBA frames from the offscreen page. Returns an unsubscribe. */
-    onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => {
-      const h = (_e: unknown, f: { id: string; width: number; height: number; bitmap: Uint8Array }) => cb(f)
-      ipcRenderer.on('browser-source:frame', h)
-      return () => ipcRenderer.removeListener('browser-source:frame', h)
     },
     /** A page that failed to load, so the operator is not left guessing. */
     onError: (cb: (f: { id: string; error: string }) => void) => {
@@ -265,6 +268,8 @@ contextBridge.exposeInMainWorld('glorycast', {
   },
 
   media: {
+    /** A playable address for a media file on disk, or null if it has gone. */
+    open: (filePath: string): Promise<string | null> => ipcRenderer.invoke('media:open', filePath),
     list: () => ipcRenderer.invoke('media:list'),
     add: () => ipcRenderer.invoke('media:add'),
     addFolder: () => ipcRenderer.invoke('media:addFolder'),

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { gradeStream } from '../lib/streamHealth'
 import { PRIMARY_OUTPUT } from '@glorycast/media-engine'
 import { VerticalMonitor, ClipButton, VerticalToggle } from '../components/production/VerticalMonitor'
@@ -14,13 +14,15 @@ import {
   Play, Radio, MonitorSmartphone, Plus,
   LayoutGrid, List, Eye, ThumbsUp, Clock, Mic, Brain, 
   RotateCw, Pause, Circle, Link2, ChevronLeft,
-  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock, MousePointerClick, Presentation, AlertTriangle, ChevronRight,} from 'lucide-react'
+  Camera, Monitor, Palette, Timer as TimerIcon, X, Trash2, Maximize2, Wand2, PhoneCall, Lock, Presentation, AlertTriangle, ChevronRight, ZoomIn,
+} from 'lucide-react'
 import {
   useCompositor, useProgramCanvas, usePreviewCanvas,
   type CompositorController,
 } from '../hooks/useCompositor'
 import { useMediaEngine, getStream, type SourceType, type NetworkProtocol, type SourceFit, NO_TRANSFORM} from '../hooks/useMediaEngine'
 import { getAudioMixer } from '../hooks/useAudioMixer'
+import { syncMixerChannels } from '../lib/mixerSync'
 import { useServiceStore } from '../stores/serviceStore'
 import { AsrEngineBadge } from '../components/ai/AsrEngineBadge'
 import { useAppStore } from '../stores/appStore'
@@ -37,7 +39,7 @@ import { cn } from '../lib/utils'
 import { GfxRow } from '../components/production/GfxRow'
 import { OverlayBus } from '../components/production/OverlayBus'
 import { ChromaControl } from '../components/production/ChromaControl'
-import BrowserInteract from '../components/production/BrowserInteract'
+import SourcePanel from '../components/production/SourcePanel'
 import { useRecorder } from '../hooks/useRecorder'
 import { CallPanel } from '../components/production/CallPanel'
 import { useGraphicsStore } from '../stores/graphicsStore'
@@ -712,13 +714,15 @@ const SOURCE_ICON: Record<string, typeof Camera> = {
  * area. An operator putting a small alert box on at 15fps should not pay
  * for a full-frame 60fps page they never asked for.
  */
-function BrowserConnectForm({ onCancel, onConnect }: {
+function BrowserConnectForm({ onCancel, onConnect, video = false }: {
+  /** An online video to play, rather than a page to show. */
+  video?: boolean
   onCancel: () => void
   onConnect: (url: string, label: string, w: number, h: number, fps: number) => Promise<string | null>
 }) {
   const [url, setUrl]   = useState('')
   const [name, setName] = useState('')
-  const [size, setSize] = useState('1280x720')
+  const [size, setSize] = useState(video ? '1920x1080' : '1280x720')
   const [fps, setFps]   = useState(30)
   const [busy, setBusy] = useState(false)
   const [err, setErr]   = useState<string | null>(null)
@@ -727,7 +731,7 @@ function BrowserConnectForm({ onCancel, onConnect }: {
     if (!url.trim() || busy) return
     setBusy(true); setErr(null)
     const [w, h] = size.split('x').map(Number)
-    const failure = await onConnect(url.trim(), name, w, h, fps)
+    const failure = await onConnect(/^[a-z]+:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`, name, w, h, fps)
     setBusy(false)
     if (failure) setErr(failure)
   }
@@ -740,7 +744,7 @@ function BrowserConnectForm({ onCancel, onConnect }: {
         value={url}
         onChange={e => setUrl(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') void go() }}
-        placeholder="https://..."
+        placeholder={video ? 'Paste a YouTube, Vimeo or video link' : 'https://...'}
         className="w-full px-2 py-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] text-white/90 placeholder:text-white/25 outline-none focus:border-purple-400/40"
       />
       <input
@@ -771,8 +775,9 @@ function BrowserConnectForm({ onCancel, onConnect }: {
         </select>
       </div>
       <p className="text-[9px] leading-snug text-white/35">
-        Larger and faster costs more: every frame is copied out of the page.
-        1280 x 720 at 30 fps suits most overlays.
+        {video
+          ? 'Starts paused, with its own play and volume controls. Make sure you have the right to broadcast it.'
+          : '1280 x 720 at 30 fps suits most overlays. Larger and faster asks more of this computer.'}
       </p>
       {err && <p className="text-[10px] text-red-400 leading-snug">{err}</p>}
       <button
@@ -780,7 +785,7 @@ function BrowserConnectForm({ onCancel, onConnect }: {
         disabled={!url.trim() || busy}
         className="w-full py-1.5 rounded-md bg-purple-600/25 text-purple-200 text-[11px] font-medium hover:bg-purple-600/35 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
       >
-        {busy ? 'Opening…' : 'Add Browser Source'}
+        {busy ? 'Opening…' : video ? 'Add Video' : 'Add Browser Source'}
       </button>
     </div>
   )
@@ -800,6 +805,9 @@ function SourcesPanel() {
   const setSourceFit    = useMediaEngine(s => s.setSourceFit)
   const [keyFor, setKeyFor] = useState<string | null>(null)
   const [browseId, setBrowseId] = useState<string | null>(null)
+  const closePanel = useCallback(() => setBrowseId(null), [])
+  /** A card on air whose bin has been pressed once. */
+  const [binArmed, setBinArmed] = useState<string | null>(null)
   const [deckError, setDeckError] = useState<string | null>(null)
   const addPresentation = useMediaEngine(st => st.addPresentation)
   const showSlide = useMediaEngine(st => st.showSlide)
@@ -853,7 +861,7 @@ function SourcesPanel() {
 
   // After adding, reveal it: jump to ALL, load it onto Preview, and reset the
   // Add Source menu back to its root so the next open doesn't resume mid-flow.
-  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network' | 'color' | 'browser'>('root')
+  const [menuView, setMenuView] = useState<'root' | 'camera' | 'mic' | 'network' | 'color' | 'browser' | 'webvideo'>('root')
   const [customColor, setCustomColor] = useState('#1e293b')
   const [networkProtocol, setNetworkProtocol] = useState<NetworkProtocol | null>(null)
   const reveal = (id: string | null) => {
@@ -949,8 +957,8 @@ function SourcesPanel() {
   // (addNetworkSource) but no way to reach it from Add Source — the entire
   // category could show sources yet never gain one.
   /** Returns an error string to show on the form, or null when it worked. */
-  const connectBrowser = async (url: string, label: string, w: number, h: number, fps: number) => {
-    const res = await useMediaEngine.getState().addBrowserSource(url, label, w, h, fps)
+  const connectBrowser = async (url: string, label: string, w: number, h: number, fps: number, player = false) => {
+    const res = await useMediaEngine.getState().addBrowserSource(url, label, w, h, fps, player)
     if (!res.ok) return res.error
     reveal(res.id)
     return null
@@ -1011,6 +1019,7 @@ function SourcesPanel() {
                     <AddItem icon={Mic}     label="Microphone"    onClick={openMicPicker} locked={sourceLocked} />
                     <AddItem icon={Monitor} label="Screen Share"  onClick={addScreen} locked={sourceLocked} />
                     <AddItem icon={Link2}   label="NDI / Network" onClick={() => setMenuView('network')} locked={ndiLocked} />
+                    <AddItem icon={Play}    label="YouTube / Web Video" onClick={() => setMenuView('webvideo')} locked={sourceLocked} />
                     <AddItem icon={Globe}   label="Browser Source" onClick={() => setMenuView('browser')} locked={sourceLocked} />
                     <AddItem icon={Film}    label="Media File"    onClick={() => fileRef.current?.click()} locked={sourceLocked} />
                     <AddItem icon={ImageIcon} label="Image"       onClick={() => imageRef.current?.click()} locked={sourceLocked} />
@@ -1157,6 +1166,14 @@ function SourcesPanel() {
                   </div>
                 )}
 
+                {menuView === 'webvideo' && (
+                  <BrowserConnectForm
+                    video
+                    onCancel={() => setMenuView('root')}
+                    onConnect={(u, l, w, h, f) => connectBrowser(u, l, w, h, f, true)}
+                  />
+                )}
+
                 {menuView === 'browser' && (
                   <BrowserConnectForm
                     onCancel={() => setMenuView('root')}
@@ -1263,10 +1280,6 @@ function SourcesPanel() {
                 )}
                 {onPgm && <span className="absolute top-1 right-1 px-1 py-px rounded bg-red-600 text-[7px] font-bold text-white">PGM</span>}
                 {onPvw && <span className="absolute top-1 right-1 px-1 py-px rounded bg-emerald-600 text-[7px] font-bold text-white">PVW</span>}
-                <button
-                  onClick={e => { e.stopPropagation(); removeSource(s.id) }}
-                  className="absolute top-1 left-1 w-4 h-4 rounded bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
-                ><Trash2 size={9} className="text-white/70" /></button>
                 {/* Media transport. Imported clips now start paused and
                     silent, so the operator cues them rather than having audio
                     hit the room the instant a file is added. */}
@@ -1318,21 +1331,16 @@ function SourcesPanel() {
                       setSourceFit(s.id, next)
                     }}
                     title={`Fit: ${s.fit ?? 'contain'} — click to change`}
-                    className="absolute top-1 left-6 h-4 px-1 rounded bg-black/60 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity"
+                    className="absolute top-1 left-8 h-5 px-1 rounded bg-black/70 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity"
                   >
-                    <Maximize2 size={8} className="text-white/70" />
-                    <span className="text-[7px] font-bold uppercase text-white/70">{s.fit ?? 'contain'}</span>
+                    <Maximize2 size={9} className="text-white" />
+                    <span className="text-[8px] font-bold uppercase text-white">{s.fit ?? 'contain'}</span>
                   </button>
                 )}
                 {/* Key, beside Fit, because both answer "how does this shot
                     meet the frame" and both are reached mid-setup. A camera
                     source gets it; a colour or a clock has no background to
                     remove. */}
-                {/* A browser source is a page, so it should be usable as one.
-                    Offscreen rendering means nothing it draws is ever under
-                    the mouse, which left it a picture of a page - no use for
-                    a scoreboard behind a login or a site you have to search.
-                    This opens it where clicks and keys reach it. */}
                 {/* A deck is useless if you cannot change slide without leaving
                     the switcher, so the controls live on the card itself.
                     Repainting the canvas moves the stream, so the deck stays
@@ -1343,7 +1351,7 @@ function SourcesPanel() {
                   const page = sp?.page ?? 1
                   return (
                     <div onClick={e => e.stopPropagation()}
-                         className="absolute bottom-1 left-1 right-1 flex items-center justify-center gap-1
+                         className="absolute bottom-7 left-1 right-1 flex items-center justify-center gap-1
                                     rounded bg-black/70 px-1 py-0.5">
                       <button onClick={() => showSlide(s.id, page - 1)} disabled={page <= 1}
                               title="Previous slide"
@@ -1362,19 +1370,15 @@ function SourcesPanel() {
                   )
                 })()}
 
-                {s.type === 'browser' && (
-                  <button
-                    onClick={e => { e.stopPropagation(); setBrowseId(s.id) }}
-                    title="Open this page to click, scroll and type in it"
-                    className="absolute top-1 left-1 h-5 px-1.5 rounded flex items-center gap-1
-                               bg-black/60 opacity-80 transition-opacity hover:opacity-100"
-                  >
-                    <MousePointerClick size={11} className="text-white" />
-                    <span className="text-[9px] font-bold uppercase text-white tracking-wide">
-                      {viewMode === 'list' ? 'Interact' : 'USE'}
-                    </span>
-                  </button>
-                )}
+                <button
+                  onClick={e => { e.stopPropagation(); setBrowseId(s.id) }}
+                  onDoubleClick={e => e.stopPropagation()}
+                  title={s.type === 'browser'
+                    ? 'Open large — click, scroll and type in the page, with all its controls'
+                    : 'Open large, with all its controls'}
+                  className="absolute top-1 left-1 h-5 w-6 rounded flex items-center justify-center
+                             bg-black/70 text-white transition-colors hover:bg-purple-600"
+                ><ZoomIn size={12} /></button>
 
                 {/* 'image' belongs here as much as a camera does: a still of a
                     presenter on a backdrop, or a logo on a flat colour, is
@@ -1446,7 +1450,22 @@ function SourcesPanel() {
                 )}
                 <div className="px-1.5 py-1 bg-chrome flex items-center gap-1">
                   <Icon size={9} className="text-white/40 shrink-0" />
-                  <span className="text-[9.5px] font-medium text-white/75 truncate">{s.label}</span>
+                  <span className="flex-1 text-[9.5px] font-medium text-white/90 truncate">{s.label}</span>
+                  {/* In the bar rather than on the picture, where each new
+                      badge was one more thing that could land on top of it. */}
+                  <button
+                    onClick={e => {
+                      e.stopPropagation()
+                      // On air, one press would take the picture off the stream.
+                      if (onPgm && binArmed !== s.id) { setBinArmed(s.id); return }
+                      setBinArmed(null); removeSource(s.id)
+                    }}
+                    onDoubleClick={e => e.stopPropagation()}
+                    onBlur={() => setBinArmed(null)}
+                    title={onPgm ? 'On air — press twice to remove' : 'Remove this source'}
+                    className={cn('h-5 shrink-0 rounded px-1 flex items-center gap-1 text-[9px] font-bold transition-colors',
+                      binArmed === s.id ? 'bg-red-600 text-white' : 'text-white/80 hover:bg-red-600 hover:text-white')}
+                  ><Trash2 size={11} />{binArmed === s.id && 'Sure?'}</button>
                 </div>
               </div>
             )
@@ -1473,7 +1492,7 @@ function SourcesPanel() {
           the document, so it is not clipped by the rack's own scrolling. */}
       {browseId && (() => {
         const b = list.find(x => x.id === browseId)
-        return b ? <BrowserInteract source={b} onClose={() => setBrowseId(null)} /> : null
+        return b ? <SourcePanel source={b} onClose={closePanel} /> : null
       })()}
 
     </Panel>
@@ -1882,12 +1901,7 @@ function AudioMixer() {
   useEffect(() => {
     const mixer = getAudioMixer()
     if (!mixer) return
-    for (const source of sources) {
-      const stream = getStream(source.id)
-      if (stream && !mixer.hasChannel(source.id)) {
-        mixer.addChannel(source.id, source.label, stream)
-      }
-    }
+    syncMixerChannels()
     setStrips(mixer.getChannels())
   }, [sources])
 

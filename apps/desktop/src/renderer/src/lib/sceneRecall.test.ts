@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveShot } from './sceneRecall'
+import { resolveShot, isShowing } from './sceneRecall'
 import type { SceneShot } from '../stores/sceneStore'
 
 const shot = (over: Partial<SceneShot> = {}): SceneShot => ({
@@ -72,5 +72,32 @@ describe('resolveShot', () => {
     )
     expect(r.programId).toBeNull()
     expect(r.missing).toEqual([])
+  })
+
+  it('puts a layout back, leaving the box of a missing source empty', () => {
+    const r = resolveShot(shot({ layout: { id: 'side', slots: ['cam-1', 'gone'] } }), new Set(['cam-1', 'cam-2', 'gfx-1']))
+    expect(r.layout).toEqual({ id: 'side', slots: ['cam-1', null] })
+    expect(r.missing).toContain('gone')
+  })
+
+  it('treats a scene saved before layouts existed as full frame', () => {
+    expect(resolveShot(shot(), new Set(['cam-1'])).layout).toEqual({ id: 'solo', slots: [] })
+  })
+})
+
+describe('isShowing', () => {
+  const alive = new Set(['cam-1', 'cam-2'])
+  const side = shot({ layout: { id: 'side', slots: ['cam-1', 'cam-2'] } })
+  it('is false after a restart, when Program is empty', () => {
+    expect(isShowing(shot(), { programId: null, layout: 'solo', slots: [] }, alive)).toBe(false)
+  })
+  it('is true while Program has its source, and false after a cut away', () => {
+    expect(isShowing(shot(), { programId: 'cam-1', layout: 'solo', slots: [] }, alive)).toBe(true)
+    expect(isShowing(shot(), { programId: 'cam-2', layout: 'solo', slots: [] }, alive)).toBe(false)
+  })
+  it('compares the boxes when a layout is up', () => {
+    expect(isShowing(side, { programId: null, layout: 'side', slots: ['cam-1', 'cam-2'] }, alive)).toBe(true)
+    expect(isShowing(side, { programId: 'cam-1', layout: 'side', slots: ['cam-2', 'cam-1'] }, alive)).toBe(false)
+    expect(isShowing(shot(), { programId: 'cam-1', layout: 'side', slots: ['cam-1', 'cam-2'] }, alive)).toBe(false)
   })
 })

@@ -1,26 +1,24 @@
 /**
- * Using a browser source as a browser.
+ * One source, large, with every control it has at a readable size.
  *
- * The page renders in an offscreen window, so nothing it draws is ever under
- * the operator's mouse: a browser source was a picture of a page, and a page
- * you cannot click is no use for a scoreboard you have to log into, a lyrics
- * site you have to search, or a dashboard behind a sign-in.
- *
- * This panel shows the source's own stream - the same frames going to air, so
- * what is clicked is exactly what is being broadcast - and replays clicks,
- * scrolls and keystrokes into the page through the main process. Coordinates
- * are scaled from the element to the page's own size, because the panel is
- * almost never the size the page renders at.
+ * Opened from the magnifier on any source card. For a web page it is also
+ * the page: that runs in a hidden window, so nothing it draws is ever
+ * under the operator's mouse, and a page you cannot click is no use for a
+ * scoreboard you have to log into or a lyrics site you have to search. The
+ * picture is the source's own stream - the same frames going to air - and
+ * clicks, scrolls and keys are replayed into the page through the main
+ * process, scaled from the element to the page's own size.
  */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, RotateCw, X, Globe, Loader2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RotateCw, X, Globe, Loader2, Mic } from 'lucide-react'
 import { getStream, type MediaSourceMeta } from '../../hooks/useMediaEngine'
+import { SourceControls } from './SourceControls'
 import { cn } from '../../lib/utils'
 
 interface Props { source: MediaSourceMeta; onClose: () => void }
 
-export default function BrowserInteract({ source, onClose }: Props): JSX.Element {
+export default function SourcePanel({ source, onClose }: Props): JSX.Element {
   const videoRef = useRef<HTMLVideoElement>(null)
   const spec = source.spec as { url?: string; width?: number; height?: number } | undefined
   const pageW = spec?.width ?? 1280
@@ -29,7 +27,14 @@ export default function BrowserInteract({ source, onClose }: Props): JSX.Element
   const [address, setAddress] = useState(spec?.url ?? '')
   const [nav, setNav] = useState({ canGoBack: false, canGoForward: false, loading: false })
   const [typing, setTyping] = useState(false)
+  const page = source.type === 'browser'
   const api = window.glorycast?.browserSource
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
 
   useEffect(() => {
     const v = videoRef.current
@@ -101,20 +106,22 @@ export default function BrowserInteract({ source, onClose }: Props): JSX.Element
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] grid place-items-center bg-black/70 p-6"
+    <div className="fixed inset-0 z-[200] grid place-items-center bg-black/80 p-4"
          onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="card-premium w-full max-w-5xl overflow-hidden">
+      <div className="card-premium flex max-h-full w-full max-w-5xl flex-col overflow-y-auto" role="dialog" aria-label={source.label}>
         <div className="flex items-center gap-2 border-b border-white/10 bg-chrome px-3 py-2">
+          <span className="max-w-[16rem] truncate px-1 text-[14px] font-semibold text-white">{source.label}</span>
+          {page ? <>
           <button onClick={() => api?.history?.(source.id, 'back')} disabled={!nav.canGoBack}
-                  title="Back" className="rounded p-1.5 text-white/60 hover:bg-white/10 disabled:opacity-30">
+                  title="Back" className="rounded p-2 text-white/90 hover:bg-white/15 disabled:opacity-30">
             <ArrowLeft className="h-4 w-4" />
           </button>
           <button onClick={() => api?.history?.(source.id, 'forward')} disabled={!nav.canGoForward}
-                  title="Forward" className="rounded p-1.5 text-white/60 hover:bg-white/10 disabled:opacity-30">
+                  title="Forward" className="rounded p-2 text-white/90 hover:bg-white/15 disabled:opacity-30">
             <ArrowRight className="h-4 w-4" />
           </button>
           <button onClick={() => api?.reload?.(source.id)} title="Reload"
-                  className="rounded p-1.5 text-white/60 hover:bg-white/10">
+                  className="rounded p-2 text-white/90 hover:bg-white/15">
             {nav.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCw className="h-4 w-4" />}
           </button>
           <form onSubmit={go} className="flex-1">
@@ -123,26 +130,34 @@ export default function BrowserInteract({ source, onClose }: Props): JSX.Element
               <input value={address} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
                      onChange={e => setAddress(e.target.value)}
                      placeholder="Address"
-                     className="w-full bg-transparent text-[12px] text-white/80 outline-none placeholder:text-white/30" />
+                     className="w-full bg-transparent text-[13px] text-white outline-none placeholder:text-white/50" />
             </div>
           </form>
+          </> : <span className="flex-1" />}
           <button onClick={onClose} title="Done (Esc)"
-                  className="rounded p-1.5 text-white/60 hover:bg-white/10">
+                  className="rounded p-2 text-white/90 hover:bg-white/15">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="relative bg-black" style={{ aspectRatio: `${pageW} / ${pageH}` }}>
-          <video ref={videoRef} autoPlay muted playsInline tabIndex={0}
-                 onClick={click} onMouseMove={move} onWheel={wheel} onKeyDown={key}
-                 className={cn('h-full w-full cursor-pointer outline-none')} />
-        </div>
-
-        <div className="flex items-center justify-between border-t border-white/10 bg-chrome px-3 py-2
-                        text-[11px] text-white/45">
-          <span>Click, scroll and type — this is the page going to air, so changes show on the stream.</span>
-          <span>Click the picture first, then type · Esc closes</span>
-        </div>
+        {source.hasVideo ? (
+          // Sized by height as well as width, so the controls below it stay
+          // on screen on a laptop.
+          <div className="relative mx-auto shrink-0 bg-black"
+               style={{ aspectRatio: page ? `${pageW} / ${pageH}` : '16 / 9', width: `min(100%, calc(52vh * ${page ? pageW / pageH : 16 / 9}))` }}>
+            <video ref={videoRef} autoPlay muted playsInline tabIndex={page ? 0 : -1}
+                   {...(page ? { onClick: click, onMouseMove: move, onWheel: wheel, onKeyDown: key } : {})}
+                   className={cn('h-full w-full object-contain outline-none', page && 'cursor-pointer focus:ring-2 focus:ring-purple-400')} />
+          </div>
+        ) : (
+          <div className="grid h-32 shrink-0 place-items-center text-white/70"><Mic size={40} /></div>
+        )}
+        {page && (
+          <p className="bg-chrome px-4 pt-2 text-[12px] text-white/70">
+            Click the picture to use the page, then type. This is what goes to air.
+          </p>
+        )}
+        <SourceControls source={source} onRemoved={onClose} />
       </div>
     </div>,
     document.body,

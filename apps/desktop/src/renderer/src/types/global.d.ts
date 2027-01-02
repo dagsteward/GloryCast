@@ -141,9 +141,16 @@ export interface GloryCastAPI {
   }
 
   browserSource?: {
-    create: (id: string, url: string, width: number, height: number, fps: number)
+    create: (id: string, url: string, width: number, height: number, player?: boolean)
       => Promise<{ ok: true } | { ok: false; error: string }>
     destroy: (id: string) => Promise<void>
+    captureId: (id: string) => Promise<string | null>
+    media: (id: string, cmd:
+      { do: 'play' } | { do: 'pause' } | { do: 'seek'; to: number } | { do: 'volume'; to: number } | { do: 'live' }) => Promise<void>
+    onMedia: (cb: (f: {
+      id: string; found: boolean; playing: boolean; time: number; duration: number
+      live: boolean; volume: number; title: string; error?: string
+    }) => void) => () => void
     reload: (id: string) => Promise<void>
     /** Replay one mouse or keyboard event into the offscreen page. */
     input: (id: string, event: unknown) => Promise<void>
@@ -154,7 +161,6 @@ export interface GloryCastAPI {
       id: string; url: string; title: string
       canGoBack: boolean; canGoForward: boolean; loading: boolean
     }) => void) => () => void
-    onFrame: (cb: (f: { id: string; width: number; height: number; bitmap: Uint8Array }) => void) => () => void
     onError: (cb: (f: { id: string; error: string }) => void) => () => void
   }
 
@@ -282,6 +288,7 @@ export interface GloryCastAPI {
       remove(id: string): Promise<boolean>
       reveal(id: string): Promise<void>
       rescan(): Promise<MediaAsset[]>
+      open(filePath: string): Promise<string | null>
     }
     shell: {
     openPath: (path: string) => Promise<string>

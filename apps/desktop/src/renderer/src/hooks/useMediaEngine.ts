@@ -24,6 +24,9 @@ import {
  * crammed together — which reads as broken/overlapping text, not as three
  * legitimately different microphones.
  */
+const isVirtualCamera = (d: MediaDeviceInfo): boolean =>
+  d.kind === 'videoinput' && /virtual|\bNDI\b|vMix|ManyCam|\bOBS\b|LSVCam|XSplit|Snap Camera/i.test(d.label)
+
 function dedupeDevices(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
   const isSynthetic = (d: MediaDeviceInfo) =>
     d.deviceId === 'default' || d.deviceId === 'communications'
@@ -42,7 +45,10 @@ function dedupeDevices(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
     seen.add(key)
     out.push(d)
   }
-  return out
+  // Physical cameras ahead of virtual ones. The first entry is what "default"
+  // means to the rest of the app, and NDI Webcam, vMix and ManyCam register
+  // cameras that exist but cannot start until something feeds them.
+  return out.sort((a, b) => Number(isVirtualCamera(a)) - Number(isVirtualCamera(b)))
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -113,7 +119,7 @@ const _streams = new Map<string, MediaStream>()
 // Hidden video elements for media file playback
 const _mediaVideos = new Map<string, HTMLVideoElement>()
 /** Frame-listener teardown per browser source, so removing one stops it. */
-const _browserDetach = new Map<string, () => void>()
+const _pages = new Set<string>()
 
 /* ── NDI ──────────────────────────────────────────────────────────────────
  * The main process pulls RGBA frames off the wire and ships them here. We
@@ -313,51 +319,24 @@ function makeCanvasStream(
 }
 
 /**
- * A web page as a video source.
+ * Capture a browser source's page, picture and sound together.
  *
- * Unlike the other generated sources there is no draw callback: the frames
- * arrive from an offscreen window in the main process and are painted
- * straight onto the canvas. Everything downstream — fit, transform, chroma,
- * the compositor — sees an ordinary MediaStream and needs to know nothing
- * about where it came from.
- *
- * Measured at 0.66 ms per frame for the paint at 720p, so the renderer side
- * is close to free; the cost is in main, moving the bitmap.
+ * The stream is an ordinary one, so the page is scaled, keyed, faded,
+ * monitored, recorded and streamed exactly like a camera.
  */
-function createBrowserStream(
-  id: string,
-  width: number,
-  height: number,
-  fps: number,
-): { stream: MediaStream; detach: () => void } {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')!
-
-  // Until the first frame lands the canvas is transparent black, which as an
-  // overlay is exactly right: an alert box that has not fired yet should
-  // show nothing rather than a placeholder.
-  ctx.clearRect(0, 0, width, height)
-
-  let image: ImageData | null = null
-  const off = window.glorycast?.browserSource?.onFrame?.(f => {
-    if (f.id !== id) return
-    // The page can resize itself; follow it rather than stretching.
-    if (canvas.width !== f.width || canvas.height !== f.height) {
-      canvas.width = f.width
-      canvas.height = f.height
-      image = null
-    }
-    if (!image || image.width !== f.width || image.height !== f.height) {
-      image = new ImageData(f.width, f.height)
-    }
-    image.data.set(new Uint8ClampedArray(f.bitmap.buffer, f.bitmap.byteOffset, f.bitmap.byteLength))
-    ctx.putImageData(image, 0, 0)
-  })
-
-  const stream = canvas.captureStream(fps)
-  return { stream, detach: () => { try { off?.() } catch { /* already gone */ } } }
+async function capturePage(id: string, width: number, height: number, fps: number): Promise<MediaStream> {
+  const mediaId = await window.glorycast?.browserSource?.captureId?.(id)
+  if (!mediaId) throw new Error('The page closed before it could be shown.')
+  // Electron's page capture takes Chromium's older constraint form, which
+  // the DOM types no longer describe.
+  const from = { chromeMediaSource: 'tab', chromeMediaSourceId: mediaId }
+  return navigator.mediaDevices.getUserMedia({
+    audio: { mandatory: from },
+    video: { mandatory: {
+      ...from, maxFrameRate: fps,
+      minWidth: width, maxWidth: width, minHeight: height, maxHeight: height,
+    } },
+  } as unknown as MediaStreamConstraints)
 }
 
 function createColorStream(color: string): MediaStream {
@@ -415,6 +394,29 @@ export interface SavedSource {
   chroma?: ChromaKey
   background?: VirtualBackground
   removeBackground?: boolean
+  /** How a clip was set up: a walk-in track left unmuted comes back unmuted. */
+  clip?: { volume: number; muted: boolean; loop: boolean }
+}
+
+/** Where a picked file lives, or undefined for one that is not on disk. */
+const pathOf = (file: File): string | undefined => (file as File & { path?: string }).path || undefined
+
+/**
+ * A clip behind a <video> element, captured as a stream.
+ *
+ * Always starts paused, and muted unless the operator had already unmuted it,
+ * so adding or restoring one never puts sound on air by surprise.
+ */
+function openClip(id: string, url: string, clip = { volume: 1, muted: true, loop: true }): MediaStream | null {
+  const video = document.createElement('video')
+  video.crossOrigin = 'anonymous'
+  video.src = url
+  video.loop = clip.loop
+  video.muted = clip.muted
+  video.volume = clip.volume
+  _mediaVideos.set(id, video)
+  primePosterFrame(video)
+  return video.captureStream?.(30) ?? null
 }
 
 export type SourceSpec =
@@ -426,10 +428,14 @@ export type SourceSpec =
   | { kind: 'countdown';  minutes: number; label: string }
   | { kind: 'text';       text: string; label: string }
   | { kind: 'network';    protocol: NetworkProtocol; url?: string; label: string }
-  | { kind: 'browser';    url: string; width: number; height: number; fps: number; label: string }
+  | { kind: 'browser';    url: string; width: number; height: number; fps: number; label: string
+      /** An online video with its own transport, rather than a page. */
+      player?: boolean }
   // The path is the CONVERTED pdf, not what the operator picked: restoring a
   // deck must not depend on a converter still being installed, or on the
   // original .pptx still sitting where it was when the service was built.
+  /** A clip, sound file or picture, by where it is on disk. */
+  | { kind: 'file'; path: string; media: 'video' | 'audio' | 'image'; label: string }
   | { kind: 'presentation'; path: string; label: string; pages: number; page?: number }
 
 export const NO_TRANSFORM: SourceTransform = { x: 0, y: 0, scale: 1 }
@@ -620,7 +626,7 @@ interface MediaEngineState {
   /** Move a deck source to a slide. Out of range is clamped, not an error. */
   showSlide:         (id: string, page: number) => void
   /** A web page as a source: alert boxes, chat overlays, HTML graphics. */
-  addBrowserSource:  (url: string, label?: string, width?: number, height?: number, fps?: number)
+  addBrowserSource:  (url: string, label?: string, width?: number, height?: number, fps?: number, player?: boolean)
     => Promise<{ ok: true; id: string } | { ok: false; error: string }>
   /** Reload a browser source whose page has gone stale or failed. */
   reloadBrowser:     (id: string) => void
@@ -714,6 +720,10 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           cameras:     dedupeDevices(devices.filter(d => d.kind === 'videoinput')),
           microphones: dedupeDevices(devices.filter(d => d.kind === 'audioinput')),
         })
+        // Chromium withholds device names until access is allowed, so a name
+        // is proof of it. Nothing read that before, and Settings went on
+        // asking for a permission the app already had.
+        if (devices.some(d => d.label)) set({ permissionState: 'granted' })
       } catch (e) {
         console.warn('[MediaEngine] enumerateDevices:', e)
       }
@@ -721,16 +731,23 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
 
     // ── requestPermission ───────────────────────────────────────────────────
     requestPermission: async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-        stream.getTracks().forEach(t => t.stop())
-        set({ permissionState: 'granted' })
-        await get().enumerateDevices()
-        return true
-      } catch {
-        set({ permissionState: 'denied' })
-        return false
+      // One at a time, and only a refusal counts as one. Asked for together,
+      // a default camera that was busy - or a virtual one with no source
+      // picked - failed the whole request and was reported as "denied", on a
+      // machine where access had been allowed all along.
+      let refused = 0
+      for (const ask of [{ audio: true }, { video: true }]) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia(ask)
+          stream.getTracks().forEach(t => t.stop())
+        } catch (e) {
+          if (e instanceof DOMException && e.name === 'NotAllowedError') refused++
+        }
       }
+      const ok = refused < 2
+      set({ permissionState: ok ? 'granted' : 'denied' })
+      await get().enumerateDevices()
+      return ok
     },
 
     // ── addCamera ───────────────────────────────────────────────────────────
@@ -879,27 +896,18 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     addMediaFile: (file) => {
       const id = uid('media')
       const url = URL.createObjectURL(file)
-      const video = document.createElement('video')
-      video.src = url
-      video.loop = true
-      // Starts paused and silent. Previously this auto-played unmuted, so the
-      // moment a file was imported its audio went straight out of the local
-      // speakers — bypassing the mixer entirely, with no fader, mute or level
-      // that could touch it. The operator cues it, then plays it.
-      video.muted = true
-      video.volume = 1
-      _mediaVideos.set(id, video)
+      const path = pathOf(file)
+      const audio = file.type.startsWith('audio/')
       _fits.set(id, get().defaultFit)
-      primePosterFrame(video)
-
-      const stream: MediaStream | null = video.captureStream?.(30) ?? null
+      const stream = openClip(id, url)
       if (stream) _streams.set(id, stream)
 
       set(s => ({
         sources: [...s.sources, {
           id, label: file.name.replace(/\.[^.]+$/, ''), type: 'media',
-          active: !!stream, hasVideo: true, hasAudio: true,
+          active: !!stream, hasVideo: !audio, hasAudio: true,
           fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true,
+          ...(path ? { spec: { kind: 'file', path, media: audio ? 'audio' : 'video', label: file.name } } : {}),
         }],
       }))
       return id
@@ -911,6 +919,8 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
     // restart and is never pulled into memory whole.
     addLibraryAsset: (url, name, kind) => {
       const id = uid(kind === 'image' ? 'img' : 'media')
+      const at = /^gcmedia:\/\/file\/(.+)$/.exec(url)?.[1]
+      const from = at ? { spec: { kind: 'file' as const, path: decodeURIComponent(at), media: kind, label: name } } : {}
 
       if (kind === 'image') {
         // Same path as a dropped image: a canvas stream the compositor can
@@ -920,26 +930,16 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         set(s => ({
           sources: [...s.sources, {
             id, label: name.replace(/\.[^.]+$/, ''), type: 'image',
-            active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
+            active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit, ...from,
           }],
         }))
         return id
       }
 
-      const video = document.createElement('video')
-      video.src = url
-      video.loop = true
-      // Paused and silent until cued, so adding a clip never puts audio on
-      // air or out of the local speakers by surprise.
-      video.muted = true
-      video.volume = 1
       // An audio-only file still rides a <video> element — it is the same
       // transport, and captureStream gives the mixer a channel either way.
-      _mediaVideos.set(id, video)
       _fits.set(id, get().defaultFit)
-      primePosterFrame(video)
-
-      const stream: MediaStream | null = video.captureStream?.(30) ?? null
+      const stream = openClip(id, url)
       if (stream) _streams.set(id, stream)
 
       set(s => ({
@@ -949,7 +949,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           active: !!stream,
           hasVideo: kind !== 'audio',
           hasAudio: true,
-          fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true,
+          fit: get().defaultFit, playing: false, loop: true, volume: 1, muted: true, ...from,
         }],
       }))
       return id
@@ -1026,9 +1026,9 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       return id
     },
 
-    addBrowserSource: async (url, label, width = 1280, height = 720, fps = 30) => {
+    addBrowserSource: async (url, label, width = 1280, height = 720, fps = 30, player = false) => {
       const id = uid('web')
-      const res = await window.glorycast?.browserSource?.create?.(id, url, width, height, fps)
+      const res = await window.glorycast?.browserSource?.create?.(id, url, width, height, player)
       if (!res?.ok) {
         // Nothing is added on a bad address: a dead tile in the deck that can
         // never produce a frame is worse than a refused click. The reason
@@ -1036,9 +1036,15 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
         return { ok: false as const, error: res?.error ?? 'Browser sources are not available in this build.' }
       }
 
-      const { stream, detach } = createBrowserStream(id, width, height, fps)
-      _streams.set(id, stream)
-      _browserDetach.set(id, detach)
+      _pages.add(id)
+      try {
+        _streams.set(id, await capturePage(id, width, height, fps))
+      } catch (err) {
+        console.warn('[MediaEngine] page capture:', err)
+        _pages.delete(id)
+        void window.glorycast?.browserSource?.destroy?.(id)
+        return { ok: false as const, error: 'That page opened but could not be captured. Try adding it again.' }
+      }
       _fits.set(id, get().defaultFit)
 
       let name = label?.trim()
@@ -1050,9 +1056,21 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
 
       set(s => ({ sources: [...s.sources, {
         id, label: name!, type: 'browser',
-        active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
-        spec: { kind: 'browser', url, width, height, fps, label: name! },
+        active: true, hasVideo: true, hasAudio: true, fit: get().defaultFit,
+        spec: { kind: 'browser', url, width, height, fps, label: name!, ...(player ? { player } : {}) },
       }] }))
+      // A rack of videos all called "youtube.com" is no use, so an unnamed
+      // one takes its title as soon as the player knows it.
+      if (player && !label?.trim()) {
+        const off = window.glorycast?.browserSource?.onMedia?.(f => {
+          const title = f.id === id ? f.title.replace(/ - YouTube$/, '').trim() : ''
+          if (!title || title === 'YouTube') return
+          off?.()
+          set(s => ({ sources: s.sources.map(x => x.id === id && x.spec?.kind === 'browser'
+            ? { ...x, label: title, spec: { ...x.spec, label: title } } : x) }))
+        })
+        setTimeout(() => off?.(), 15_000)
+      }
       return { ok: true as const, id }
     },
 
@@ -1069,6 +1087,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       set(s => ({ sources: [...s.sources, {
         id, label: file.name.replace(/\.[^.]+$/, ''), type: 'image',
         active: true, hasVideo: true, hasAudio: false, fit: get().defaultFit,
+        ...(pathOf(file) ? { spec: { kind: 'file', path: pathOf(file)!, media: 'image', label: file.name } } : {}),
       }] }))
       return id
     },
@@ -1331,12 +1350,9 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
       const video = _mediaVideos.get(id)
       if (video) { video.pause(); video.src = ''; _mediaVideos.delete(id) }
       detachNdi(id)
-      // An offscreen window keeps rendering, and keeps costing, until it is
+      // A page's window keeps rendering, and keeps costing, until it is
       // destroyed. Removing the tile has to take the window with it.
-      const detachWeb = _browserDetach.get(id)
-      if (detachWeb) {
-        detachWeb()
-        _browserDetach.delete(id)
+      if (_pages.delete(id)) {
         void window.glorycast?.browserSource?.destroy?.(id)
       }
       set(s => ({
@@ -1422,6 +1438,7 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
             case 'text':      stream = createTextStream(spec.text); break
             case 'network':   break // reconnected below, via addNetworkSource
             case 'browser':   break // reopened below, via addBrowserSource
+            case 'file':      break // reopened below, from the file on disk
             case 'presentation': break // reopened below, from the file on disk
           }
         } catch {
@@ -1440,16 +1457,27 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           // its original id — scenes pin sources by id, and handing this one a
           // new one would quietly break every scene that framed it.
           const res = await window.glorycast?.browserSource?.create?.(
-            id, spec.url, spec.width, spec.height, spec.fps)
+            id, spec.url, spec.width, spec.height, spec.player)
           if (res?.ok) {
-            const { stream: webStream, detach } = createBrowserStream(id, spec.width, spec.height, spec.fps)
-            _streams.set(id, webStream)
-            _browserDetach.set(id, detach)
+            _pages.add(id)
+            try {
+              _streams.set(id, await capturePage(id, spec.width, spec.height, spec.fps))
+            } catch (err) {
+              console.warn('[MediaEngine] page capture:', err)
+              missing = true
+            }
           } else {
             // The address no longer loads, or this build cannot render pages.
             // Kept in the deck, marked, so the scenes that use it survive.
             missing = true
           }
+        }
+
+        if (spec.kind === 'file') {
+          const url = await window.glorycast?.media?.open?.(spec.path)
+          if (item.fit) _fits.set(id, item.fit)
+          if (url) stream = spec.media === 'image' ? createImageStream(url, id) : openClip(id, url, item.clip)
+          missing = !stream
         }
 
         if (spec.kind === 'presentation') {
@@ -1487,8 +1515,9 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           type: item.type,
           deviceId: item.deviceId,
           active: !missing,
-          hasVideo: spec.kind !== 'microphone',
-          hasAudio: spec.kind === 'microphone',
+          hasVideo: spec.kind !== 'microphone' && !(spec.kind === 'file' && spec.media === 'audio'),
+          ...(item.type === 'media' ? { playing: false, loop: true, volume: 1, muted: true, ...item.clip } : {}),
+          hasAudio: spec.kind === 'microphone' || item.type === 'media' || (spec.kind === 'browser' && !missing),
           fit: item.fit,
           transform: item.transform,
           chroma: item.chroma,
@@ -1496,7 +1525,9 @@ export const useMediaEngine = create<MediaEngineState>((set, get) => {
           removeBackground: item.removeBackground,
           spec,
           missing,
-          ...(missing ? { error: 'Not found on this machine — reconnect the device, or remove this source.' } : {}),
+          ...(missing ? { error: spec.kind === 'file' || spec.kind === 'presentation'
+            ? 'The file has been moved or deleted. Put it back and restart, or remove this source.'
+            : 'Not found on this machine — reconnect the device, or remove this source.' } : {}),
         }] }))
       }
     },
