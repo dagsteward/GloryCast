@@ -1116,7 +1116,7 @@ type UpdateState =
   | { status: 'checking' }
   | { status: 'available'; version: string; notes: string }
   | { status: 'downloading'; percent: number; transferredMb: number; totalMb: number }
-  | { status: 'ready'; version: string }
+  | { status: 'ready'; version: string; manual?: boolean }
   | { status: 'current'; version: string }
   | { status: 'busy'; detail: string }
   | { status: 'error'; detail: string }
@@ -1154,7 +1154,9 @@ function UpdateSettings() {
               : state.status === 'available'
                 ? `Version ${state.version} is available.`
                 : state.status === 'ready'
-                  ? `Version ${state.version} is ready. It installs when you restart.`
+                  ? state.manual
+                    ? `Version ${state.version} is ready. GloryCast will close and the installer will open: drag GloryCast onto Applications, choose Replace, then open it again.`
+                    : `Version ${state.version} is ready. It installs when you restart.`
                   : 'Updates are never downloaded or installed on their own.'
         }
       >
@@ -1167,7 +1169,7 @@ function UpdateSettings() {
               onClick={() => void window.glorycast?.updates?.install()}
               className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-sm text-emerald-200"
             >
-              Restart &amp; install
+              {state.manual ? 'Close & open installer' : <>Restart &amp; install</>}
             </button>
           ) : state.status === 'available' ? (
             <button

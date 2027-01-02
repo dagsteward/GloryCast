@@ -1,7 +1,9 @@
-import { app, ipcMain, type BrowserWindow } from 'electron'
+import path from 'node:path'
+import { app, ipcMain, net, shell, type BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { API_BASE_URL } from './config'
 import { anythingEncoding } from './encoder'
+import { downloadDmg, pickDmg, type ReleaseFile } from './macUpdate'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Updates.
@@ -32,13 +34,18 @@ export type UpdateState =
   | { status: 'checking' }
   | { status: 'available'; version: string; notes: string }
   | { status: 'downloading'; percent: number; transferredMb: number; totalMb: number }
-  | { status: 'ready'; version: string }
+  /** `manual`: the installer opens and the operator drags it across (macOS). */
+  | { status: 'ready'; version: string; manual?: boolean }
   | { status: 'current'; version: string }
   | { status: 'busy'; detail: string }
   | { status: 'error'; detail: string }
 
 let _state: UpdateState = { status: 'idle' }
 let _send: (s: UpdateState) => void = () => {}
+
+/** macOS only: what the release offers, and the installer once it is here. */
+let _files: ReleaseFile[] = []
+let _dmg: string | null = null
 
 function setState(next: UpdateState): void {
   _state = next
@@ -94,17 +101,22 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
   // Default is the npm "latest" channel; a prerelease should never reach
   // someone who installed a stable build.
   autoUpdater.allowPrerelease = false
-  autoUpdater.setFeedURL({ provider: 'generic', url: `${API_BASE_URL.replace(/\/$/, '')}/updates` })
+  const feed = `${API_BASE_URL.replace(/\/$/, '')}/updates`
+  autoUpdater.setFeedURL({ provider: 'generic', url: feed })
 
   autoUpdater.on('error', err => setState({ status: 'error', detail: explain(err) }))
 
-  autoUpdater.on('update-available', info =>
+  autoUpdater.on('update-available', info => {
+    // Already downloaded and waiting: a routine check must not undo that.
+    if (_dmg && _state.status === 'ready' && _state.version === info.version) return
+    _files = info.files
     setState({
       status: 'available',
       version: info.version,
       // releaseNotes can be a string, an array of objects, or absent.
       notes: typeof info.releaseNotes === 'string' ? info.releaseNotes : '',
-    }))
+    })
+  })
 
   autoUpdater.on('update-not-available', () =>
     setState({ status: 'current', version: app.getVersion() }))
@@ -137,7 +149,7 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
   const EVERY_MS = 6 * 60 * 60 * 1000    // and periodically, for a machine left running
 
   const checkQuietly = async () => {
-    if (!packaged() || anythingEncoding()) return
+    if (!packaged() || anythingEncoding() || _state.status === 'downloading') return
     // Nothing is shown for a routine check that finds nothing: the operator
     // did not ask, so silence is the correct outcome.
     try { await autoUpdater.checkForUpdates() } catch { /* offline is normal */ }
@@ -172,11 +184,28 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
     if (anythingEncoding()) {
       return { ok: false as const, error: 'Not while you are on air.' }
     }
+    const { version } = _state
     try {
-      await autoUpdater.downloadUpdate()
+      if (process.platform === 'darwin') {
+        // An Intel copy on an Apple-chip Mac is running translated: offer the
+        // native one.
+        const dmg = pickDmg(_files, process.arch === 'arm64' || app.runningUnderARM64Translation)
+        if (!dmg) throw new Error('This release has no installer for this Mac. Get it from the GloryCast website.')
+        const report = (done: number, total: number) => setState({
+          status: 'downloading',
+          percent: total ? Math.min(100, Math.round(done / total * 100)) : 0,
+          transferredMb: done / 1048576,
+          totalMb: total / 1048576,
+        })
+        report(0, dmg.size ?? 0)
+        _dmg = await downloadDmg(dmg, feed, path.join(app.getPath('userData'), 'update'), report, url => net.fetch(url))
+        setState({ status: 'ready', version, manual: true })
+      } else {
+        await autoUpdater.downloadUpdate()
+      }
       return { ok: true as const }
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err)
+      const detail = explain(err)
       setState({ status: 'error', detail })
       return { ok: false as const, error: detail }
     }
@@ -188,12 +217,23 @@ export function registerUpdater(getWindow: () => BrowserWindow | null): void {
    * Guarded even here: the renderer should not offer this mid-stream, but a
    * stray click must not take a service off air either.
    */
-  ipcMain.handle('update:install', () => {
+  ipcMain.handle('update:install', async () => {
     if (_state.status !== 'ready') {
       return { ok: false as const, error: 'No update has finished downloading yet.' }
     }
     if (anythingEncoding()) {
       return { ok: false as const, error: 'Stop the stream before restarting to update.' }
+    }
+    if (process.platform === 'darwin') {
+      const problem = _dmg ? await shell.openPath(_dmg) : 'The installer is no longer there. Check for updates again.'
+      if (problem) {
+        setState({ status: 'error', detail: problem })
+        return { ok: false as const, error: problem }
+      }
+      // A running app cannot be replaced. Long enough for the installer
+      // window to appear first, so GloryCast does not seem to have crashed.
+      setTimeout(() => app.quit(), 2000)
+      return { ok: true as const }
     }
     // isSilent false so the installer is visible; isForceRunAfter true so the
     // operator gets the app back rather than a closed window.
